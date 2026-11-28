@@ -1,4 +1,5 @@
 local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -17,7 +18,11 @@ local AnimationController = Knit.GetController("AnimationController")
 
 local CameraController = Knit.GetController("CameraController")
 
-local CombatVFX = game.ReplicatedStorage.Assets.VFX.Combat
+local CombatVFX = ReplicatedStorage.Assets.VFX.Combat
+local Player = Players.LocalPlayer
+local GROUND_BLOOD_INTERVAL = 0.25
+
+local LastGroundBlood: { [Model]: number } = setmetatable({}, { __mode = "k" })
 
 local Engine = BloodEngine.new({
 	Limit = 500,
@@ -102,17 +107,15 @@ end
 function Combat.Blood(Data)
 	local CharacterToRender = Data.Character
 	local Attacker = Data.Attacker
-
-	local Player = Players:GetPlayerFromCharacter(CharacterToRender)
-
-	if Player and Player:GetAttribute("BloodFX") then
-		Engine:EmitAmount(CharacterToRender.PrimaryPart, nil, math.random(2, 5))
+	local RootPart = CharacterToRender.PrimaryPart
+	if not RootPart then
+		return
 	end
 
 	if not Data.Ranged then
 		RenderController:ExecuteForCharacter(CharacterToRender, function()
 			CameraController:ShakeOnce(2.5, 12, 0.03, 0.2)
-			ScreenParticleController:EmitParticle("Blood", 1.5)
+			ScreenParticleController:EmitBurst("Blood", 1.5)
 		end)
 	end
 
@@ -137,28 +140,45 @@ function Combat.Blood(Data)
 
 	Debris:AddItem(VFX, 2)
 
-	SoundEffectController:PlayRandomFromFolder("Hit", true, CharacterToRender.PrimaryPart)
+	SoundEffectController:PlayRandomFromFolder("Hit", true, RootPart)
+
+	local TargetPlayer = Players:GetPlayerFromCharacter(CharacterToRender)
+	local Now = os.clock()
+	if TargetPlayer and TargetPlayer:GetAttribute("BloodFX")
+		and Now - (LastGroundBlood[CharacterToRender] or -math.huge) >= GROUND_BLOOD_INTERVAL then
+		LastGroundBlood[CharacterToRender] = Now
+		task.defer(function()
+			if RootPart.Parent then
+				Engine:EmitAmount(RootPart, nil, math.random(2, 5))
+			end
+		end)
+	end
 end
 
-local Player = game.Players.LocalPlayer
-local PlayerGui = Player:WaitForChild("PlayerGui")
-local DeflectedCC: ColorCorrectionEffect = game.Lighting:WaitForChild("DeflectedCC")
-local DeflectedBlur: BlurEffect = game.Lighting:WaitForChild("DeflectedBlur")
-local Vignette: ScreenGui = PlayerGui:WaitForChild("Temporary", math.huge):WaitForChild("Vignette")
+local PlayerGui = Player:WaitForChild("PlayerGui") :: PlayerGui
+local DeflectedCC = Lighting:WaitForChild("DeflectedCC") :: ColorCorrectionEffect
+local DeflectedBlur = Lighting:WaitForChild("DeflectedBlur") :: BlurEffect
+local Vignette = PlayerGui:WaitForChild("Temporary", math.huge):WaitForChild("Vignette") :: ScreenGui
+
 function Combat.Deflect(Data)
 	local CharacterToRender = Data.Character
+	local RootPart = CharacterToRender.PrimaryPart
+	if not RootPart then
+		return
+	end
+
 	local IsCounter = Data.IsCounter
 
 	local VFX = CombatVFX.Deflect:Clone()
 	VFX:PivotTo(Data.RayCFrame or (CharacterToRender:GetPivot() * CFrame.new(0, 0, -1)))
-	VFX.Floor.WorldCFrame = CharacterToRender.HumanoidRootPart.CFrame * CFrame.new(0, -2.75, 0)
+	VFX.Floor.WorldCFrame = RootPart.CFrame * CFrame.new(0, -2.75, 0)
 	RenderController:EmitParticles(VFX)
 	VFX.Parent = workspace.VFX
 
 	if not IsCounter then
-		SoundEffectController:PlayRandomFromFolder("Deflect", true, CharacterToRender.PrimaryPart)
+		SoundEffectController:PlayRandomFromFolder("Deflect", true, RootPart)
 	else
-		SoundEffectController:PlaySoundEffect("Deflected", true, CharacterToRender.PrimaryPart)
+		SoundEffectController:PlaySoundEffect("Deflected", true, RootPart)
 	end
 
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
@@ -174,12 +194,12 @@ function Combat.Deflect(Data)
 
 	local function ScreenEffects(Char)
 		local Viewer = Players:GetPlayerFromCharacter(Char)
-		if not Viewer:GetAttribute("ScreenParticles") or Data.Ranged then
+		if not Viewer or not Viewer:GetAttribute("ScreenParticles") or Data.Ranged then
 			return
 		end
 
 		local Blur = DeflectedBlur:Clone()
-		Blur.Parent = game.Lighting
+		Blur.Parent = Lighting
 		Blur.Enabled = true
 
 		TweenService:Create(Blur, TweenInfo.new(0.3, Enum.EasingStyle.Linear), { Size = 0 }):Play()
@@ -187,7 +207,7 @@ function Combat.Deflect(Data)
 		Debris:AddItem(Blur, 0.3)
 
 		local CC = DeflectedCC:Clone()
-		CC.Parent = game.Lighting
+		CC.Parent = Lighting
 		CC.Enabled = true
 
 		TweenService:Create(

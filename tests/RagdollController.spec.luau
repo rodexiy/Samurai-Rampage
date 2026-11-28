@@ -34,6 +34,16 @@ return function(Source: string, AutoRotateSource: string): string
 	local function Character(AnimateEnabled: boolean): any
 		local RagdollChanged, RecoveryChanged, RotateChanged = Signal(), Signal(), Signal()
 		local Subject = { Attributes = {}, PrimaryPart = { CFrame = "replicated-frame" } }
+		local Root = Subject.PrimaryPart
+		Root.AssemblyRootPart, Root.Parent = Root, Subject
+		Root.Impulses = {}
+		function Root:ApplyImpulse(Impulse: any)
+			table.insert(self.Impulses, Impulse)
+		end
+		local Torso = { Parent = Subject, AssemblyRootPart = Root }
+		Subject.BodyMotor = { Part0 = Root, Part1 = Torso, Enabled = true }
+		Subject.LeftShoulder = { Name = "Left Shoulder", Part0 = Torso, Part1 = { Parent = Subject }, Enabled = false }
+		Subject.RagdollJoints = {}
 		local Animate = { Enabled = AnimateEnabled, Parent = Subject, IsA = function(_Self: any, Class: string): boolean
 			return Class == "LocalScript"
 		end }
@@ -73,6 +83,9 @@ return function(Source: string, AutoRotateSource: string): string
 		function Humanoid:ChangeState(State: string)
 			self.State = State
 		end
+		function Humanoid:GetState(): string?
+			return self.State
+		end
 		function Humanoid:GetAttribute(_Name: string): any
 			return nil
 		end
@@ -82,6 +95,15 @@ return function(Source: string, AutoRotateSource: string): string
 		end
 		function Subject:FindFirstChild(Name: string): any
 			return self[Name]
+		end
+		function Subject:FindFirstChildWhichIsA(Class: string): any
+			return if Class == "Humanoid" then self.Humanoid else nil
+		end
+		function Subject:QueryDescendants(Selector: string): { any }
+			if Selector == "Motor6D" then
+				return { self.BodyMotor, self.LeftShoulder }
+			end
+			return self.RagdollJoints
 		end
 		Subject.WaitForChild = Subject.FindFirstChild
 		function Subject:GetAttributeChangedSignal(Name: string): any
@@ -98,17 +120,27 @@ return function(Source: string, AutoRotateSource: string): string
 		return Subject
 	end
 	local Player = { CharacterAdded = Signal(), CharacterRemoving = Signal(), Character = Character(true) }
-	local Service = { PrepareRecovery = Signal(), RecoveryReady = Signal() }
+	local Service = { ApplyRagdollImpulse = Signal(), PrepareRecovery = Signal(), RecoveryReady = Signal() }
+	local PostSimulation = Signal()
 	local Modules = { Knit = { CreateController = function(Definition: any): any
 		return Definition
 	end, GetService = function(_Name: string): any
 		return Service
-	end }, SetAutoRotate = assert(loadstring(AutoRotateSource))() }
-	local Storage = { Packages = { Knit = "Knit" }, Shared = { Utils = { SetAutoRotate = "SetAutoRotate" } } }
+	end }, SetAutoRotate = assert(loadstring(AutoRotateSource))(),
+		RagdollConfig = { RecoverySyncTimeout = 1 }, Stances = { OneArm = { LeftArmRagdoll = true } } }
+	local Storage = {
+		Packages = { Knit = "Knit" },
+		Shared = { RagdollConfig = "RagdollConfig", Index = { Stances = "Stances" }, Utils = { SetAutoRotate = "SetAutoRotate" } },
+	}
 	local Load = assert(loadstring(Source))
 	setfenv(Load, setmetatable({
 		game = { GetService = function(_Self: any, Name: string): any
-			return if Name == "Players" then { LocalPlayer = Player } else Storage
+			if Name == "Players" then
+				return { LocalPlayer = Player }
+			elseif Name == "RunService" then
+				return { PostSimulation = PostSimulation }
+			end
+			return Storage
 		end },
 		require = function(Name: string): any
 			return Modules[Name]
@@ -130,16 +162,56 @@ return function(Source: string, AutoRotateSource: string): string
 	Check(Late.Stopped, "Late combat animations cannot restart during ragdoll")
 	Subject.Humanoid.AutoRotate = true
 	Check(not Subject.Humanoid.AutoRotate, "Camera rotation restoration cannot fight the ragdoll")
-	Service.PrepareRecovery:Fire(Subject, 1)
+	local Push = {}
+	Service.ApplyRagdollImpulse:Fire(Subject, 1, Push)
+	PostSimulation:Fire()
+	Check(#Subject.PrimaryPart.Impulses == 0, "An impulse waits for its replicated id")
+	Subject.Attributes.RagdollImpulseId = 1
+	PostSimulation:Fire()
+	Check(#Subject.PrimaryPart.Impulses == 0, "An impulse waits for the physical joints")
+	Subject.RagdollJoints = { { Attachment0 = {}, Attachment1 = {}, GetAttribute = function(): boolean
+		return true
+	end } }
+	PostSimulation:Fire()
+	PostSimulation:Fire()
+	Check(#Subject.PrimaryPart.Impulses == 1 and Subject.PrimaryPart.Impulses[1] == Push,
+		"The local physics owner applies the server-selected impulse once")
+	Subject.Attributes.RagdollImpulseId = nil
+	Subject.RagdollJoints = {}
+	Subject.Attributes.Stance = "OneArm"
+	Service.PrepareRecovery:Fire(Subject, 2)
+	PostSimulation:Fire()
 	Check(#Service.RecoveryReady.Calls == 0,
 		"Preparation arriving before its replicated recovery id waits for the correct session")
 	local LinearVelocity, AngularVelocity = {}, {}
 	Subject.PrimaryPart.CFrame = "updated-frame"
 	Subject.PrimaryPart.AssemblyLinearVelocity = LinearVelocity
 	Subject.PrimaryPart.AssemblyAngularVelocity = AngularVelocity
-	Subject:SetRecoveryId(1)
+	Subject.BodyMotor.Enabled = false
+	Subject:SetRecoveryId(2)
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 0, "A replicated id does not confirm while a body motor is disabled")
+	Subject.BodyMotor.Enabled = true
+	Subject.BodyMotor.Part1.AssemblyRootPart = Subject.BodyMotor.Part1
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 0, "Enabled motors must reconnect the body to the root assembly")
+	Subject.BodyMotor.Part1.AssemblyRootPart = Subject.PrimaryPart
+	Subject.RagdollJoints = { { GetAttribute = function(_Self: any, Name: string): boolean
+		return Name == "__Ragdoll"
+	end } }
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 0, "Confirmation waits for the server ragdoll constraints to disappear")
+	Subject.RagdollJoints = {}
+	Check(#Service.RecoveryReady.Calls == 0, "Confirmation waits for a simulation step after the rig is restored")
+	Subject.Humanoid:ChangeState("Running")
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 0 and Subject.Humanoid.State == "Physics",
+		"Recovery restores Physics before confirming a rig that became active during the transfer")
+	PostSimulation:Fire()
 	Check(#Service.RecoveryReady.Calls == 1 and Service.RecoveryReady.Calls[1][1] == Subject,
-		"The owner confirms the matching recovery session")
+		"The owner confirms a restored rig while allowing the intentional one-arm stance")
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 1, "Each preparation is confirmed only once")
 	Check(Subject.PrimaryPart.CFrame == "updated-frame"
 		and Subject.PrimaryPart.AssemblyLinearVelocity == LinearVelocity
 		and Subject.PrimaryPart.AssemblyAngularVelocity == AngularVelocity,
@@ -153,6 +225,7 @@ return function(Source: string, AutoRotateSource: string): string
 	Subject.Animator.AnimationPlayed:Fire(Resumed)
 	Check(not Resumed.Stopped, "Animations can play again after recovery")
 	Subject:SetRagdoll(true)
+	Service.PrepareRecovery:Fire(Subject, 2)
 	Player.CharacterRemoving:Fire(Subject)
 	local Replacement = Character(false)
 	Replacement.Attributes.Ragdoll = true
@@ -166,6 +239,9 @@ return function(Source: string, AutoRotateSource: string): string
 	local OldTrack = Track()
 	Subject.Animator.AnimationPlayed:Fire(OldTrack)
 	Check(not OldTrack.Stopped, "Character removal disconnects the old animation blocker")
+	Subject:SetRecoveryId(2)
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 1, "Character removal cancels a pending confirmation")
 	Service.PrepareRecovery:Fire(Subject, 2)
 	Check(#Service.RecoveryReady.Calls == 1, "The client ignores delayed preparation for a previous character")
 

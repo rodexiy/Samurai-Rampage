@@ -261,11 +261,11 @@ function HitService:MeleeHit(
 			return
 		end
 
-		-- The defender's guard was checked at the normal resolution time. Only delay the damage.
+		-- Recheck defense when the pending hit resolves. The guard can change during the clash window.
 		task.delay(Remaining, function()
 			UnregisterMeleeHit(Character, Attacker, Hit)
 			if not Hit.Clashed and Character:IsDescendantOf(workspace) and Attacker:IsDescendantOf(workspace) then
-				Publish(self:ResolveHitResult(Character, Attacker, Damage, Data, self:Hit(Character, Attacker, Damage, Data)))
+				ResolveNormally()
 			end
 		end)
 	end)

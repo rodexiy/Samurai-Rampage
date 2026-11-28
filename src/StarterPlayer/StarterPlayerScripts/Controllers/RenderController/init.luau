@@ -149,7 +149,7 @@ function RenderController:IsCacheEmpty(module: string, key: Model)
 	end
 end
 
-function RenderController:Emit(particle)
+function RenderController:Emit(particle: ParticleEmitter)
 	local function emitParticle()
 		if particle:GetAttribute("EmitDuration") and particle:GetAttribute("EmitDuration") > 0 then
 			particle.Enabled = true
@@ -199,13 +199,9 @@ function RenderController:GetPartsWithParent(Model: Model)
 	return Parts
 end
 
-function RenderController:EmitParticles(parent)
-	for i, v in ipairs(parent:GetDescendants()) do
-		if not v:IsA("ParticleEmitter") then
-			continue
-		end
-
-		RenderController:Emit(v)
+function RenderController:EmitParticles(Parent: Instance)
+	for _, Emitter in Parent:QueryDescendants("ParticleEmitter") :: { ParticleEmitter } do
+		RenderController:Emit(Emitter)
 	end
 end
 

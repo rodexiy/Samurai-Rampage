@@ -23,12 +23,13 @@ def main() -> None:
         parser.error("Pass the path to the Luau CLI executable.")
 
     service = (ROOT / "src/ServerStorage/Services/RagdollService.luau").read_text(encoding="utf-8")
+    rig = (ROOT / "src/ServerStorage/Services/RagdollRig.luau").read_text(encoding="utf-8")
     config = (ROOT / "src/ReplicatedStorage/RagdollConfig.luau").read_text(encoding="utf-8")
     spec = (ROOT / "tests/RagdollRecovery.spec.luau").read_text(encoding="utf-8")
     bundle = (
         f"local Run = assert(loadstring({literal(spec)}))()\n"
         f"local Config = assert(loadstring({literal(config)}))()\n"
-        f"print(Run({literal(service)}, Config))\n"
+        f"print(Run({literal(service)}, {literal(rig)}, Config))\n"
     )
     controller = (ROOT / "src/StarterPlayer/StarterPlayerScripts/Controllers/RagdollController.luau").read_text(encoding="utf-8")
     auto_rotate = (ROOT / "src/ReplicatedStorage/Utils/SetAutoRotate.luau").read_text(encoding="utf-8")

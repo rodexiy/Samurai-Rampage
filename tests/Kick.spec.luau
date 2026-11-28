@@ -270,19 +270,18 @@ return function(Sources: { [string]: string }): string
 		end,
 	}
 	local Ragdolls = 0
-	local LegacyForces = {}
+	local KnockdownRequests = 0
 	Services.RagdollService = {
-		Ragdoll = function(_Self: any, Subject: any, Impulse: number, Direction: any, Duration: number)
-			Ragdolls += 1
+		Ragdoll = function(_Self: any, Subject: any, Impulse: number, Direction: any, Duration: number, ...: any)
+			KnockdownRequests += 1
+			if not Subject:GetAttribute("Ragdoll") then
+				Ragdolls += 1
+			end
 			Subject:SetAttribute("Ragdoll", true)
 			Check(
-				Impulse == 0 and Direction.Magnitude == 0 and Duration == 1,
-				"Ragdoll creates the physical state without applying a competing legacy impulse"
+				Impulse == 0 and Direction == nil and Duration == 1 and select("#", ...) == 0,
+				"Combat requests a timed ragdoll with the normal ownership and no competing impulse"
 			)
-			local LegacyForce = Object("BodyVelocity")
-			LegacyForce.Parent = Subject.PrimaryPart
-			table.insert(Subject.PrimaryPart.Children, LegacyForce)
-			table.insert(LegacyForces, LegacyForce)
 		end,
 	}
 	local DoorChecks = 0
@@ -547,10 +546,6 @@ return function(Sources: { [string]: string }): string
 		Created[#Created].ClassName == "LinearVelocity" and Created[#Created].VectorVelocity.Z == -35,
 		"The first hit applies Push after entering ragdoll"
 	)
-	Check(
-		LegacyForces[#LegacyForces].Parent == nil,
-		"The legacy ragdoll BodyVelocity is removed before applying the knockback"
-	)
 	Step(0.1)
 	Check(Target:GetAttribute("Health") == 96 and Impacts == 1, "Each target is hit once per kick")
 	Check(Attacker:GetAttribute("Kicking"), "Kick remains active during the 0.25 second hitbox window")
@@ -637,12 +632,13 @@ return function(Sources: { [string]: string }): string
 	Knockback:Fling(Target, Attacker)
 	local LightTargetVelocity = Created[#Created].VectorVelocity.Z
 	local BeforePushes = Pushes()
+	local BeforeKnockdowns = KnockdownRequests
 	Target.Mass = 200
 	Knockback:Fling(Target, Attacker)
 	local DefaultVelocity = Created[#Created].VectorVelocity.Z
 	Check(
-		Pushes() == BeforePushes + 1 and DefaultVelocity < 0,
-		"An already ragdolled target still receives the combo push"
+		Pushes() == BeforePushes + 1 and KnockdownRequests == BeforeKnockdowns + 1 and DefaultVelocity < 0,
+		"An already ragdolled target receives the combo push and restarts the recovery delay"
 	)
 	Check(DefaultVelocity == LightTargetVelocity, "Heavy targets receive the same combo speed as light targets")
 	Knockback:FlingInDirection(Target, Vector.new(1, 0, 0))

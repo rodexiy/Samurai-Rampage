@@ -73,8 +73,9 @@ local function SendInput(State: BlockState, Held: boolean)
 	State.Sequence = NextSequence
 	State.Held = Held
 	State.Accepted = if Held then nil else false
-	UpdateVisual(State)
+
 	PostureService.BlockRequest:Fire(State.Character, Held, State.Sequence)
+	UpdateVisual(State)
 end
 
 function BlockController:HandleInput(InputState: Enum.UserInputState)

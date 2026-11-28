@@ -1,14 +1,19 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.RagdollConfig)
-local Ragdoll = require(ReplicatedStorage.Assets.Libraries.Ragdoll)
+local RagdollRig = require(ServerStorage.Services.Services.RagdollRig)
 
 local RagdollService = Knit.CreateService({
 	Name = "RagdollService",
-	Client = { PrepareRecovery = Knit.CreateSignal(), RecoveryReady = Knit.CreateSignal() },
+	Client = {
+		ApplyRagdollImpulse = Knit.CreateSignal(),
+		PrepareRecovery = Knit.CreateSignal(),
+		RecoveryReady = Knit.CreateSignal(),
+	},
 })
 
 local PendingRecovery: { [Model]: number } = {}
@@ -16,27 +21,7 @@ local RecoveryTimers: { [Model]: thread } = {}
 local RecoveryConnection: RBXScriptConnection?
 type Handoff = { Id: number, Player: Player?, SentAt: number? }
 local Handoffs: { [Model]: Handoff } = {}
-local NextRecoveryId = 0
-
-local HipSides = { TorsoRightLegAttachment = 1, TorsoLeftLegAttachment = -1 }
-
-local function ConfigureRagdollPhysics(Character: Model)
-	for _, Joint: BallSocketConstraint in Character:QueryDescendants("BallSocketConstraint") do
-		if not Joint:GetAttribute("__Ragdoll") then
-			continue
-		end
-
-		Joint.MaxFrictionTorque = Config.JointFrictionTorque
-		for _, Attachment in { Joint.Attachment0, Joint.Attachment1 } do
-			local Side = HipSides[Attachment.Name]
-			if Side then
-				-- The legacy library attaches each leg to the opposite side of the torso.
-				local Position = Attachment.Position
-				Attachment.Position = Vector3.new(math.abs(Position.X) * Side, Position.Y, Position.Z)
-			end
-		end
-	end
-end
+local NextRagdollId = 0
 
 local function StopMonitoringIfIdle()
 	if next(PendingRecovery) == nil and next(Handoffs) == nil and RecoveryConnection then
@@ -51,9 +36,16 @@ local function SetCharacterOwner(Character: Model, Owner: Player?)
 		local Root = Part.AssemblyRootPart or Part
 		if not Assemblies[Root] and Root:CanSetNetworkOwnership() then
 			Assemblies[Root] = true
-			Root:SetNetworkOwner(Owner)
+			if Root:GetNetworkOwner() ~= Owner or Root:GetNetworkOwnershipAuto() then
+				Root:SetNetworkOwner(Owner)
+			end
 		end
 	end
+end
+
+local function HasRecoveryOwner(Character: Model, Player: Player): boolean
+	local Root = Character.PrimaryPart
+	return Root ~= nil and Root:CanSetNetworkOwnership() and Root:GetNetworkOwner() == Player
 end
 
 local function ClearVelocity(Character: Model)
@@ -61,22 +53,6 @@ local function ClearVelocity(Character: Model)
 		Part.AssemblyLinearVelocity = Vector3.zero
 		Part.AssemblyAngularVelocity = Vector3.zero
 	end
-end
-
-local function RestoreRig(Character: Model)
-	SetCharacterOwner(Character, nil)
-	for _, Object in Character:QueryDescendants("Attachment, Constraint, NoCollisionConstraint") do
-		if Object:GetAttribute("__Ragdoll") then
-			Object:Destroy()
-		end
-	end
-	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
-		Motor.Transform = CFrame.identity
-		Motor.Enabled = true
-	end
-	-- Enabling motors merges assemblies. Keep the rebuilt rig on the server too.
-	SetCharacterOwner(Character, nil)
-	ClearVelocity(Character)
 end
 
 local function CancelTimer(Character: Model)
@@ -105,8 +81,6 @@ local function FinishRecovery(Character: Model, State: Handoff)
 		return
 	end
 
-	-- Carry the current server simulation through the ownership transfer.
-	SetCharacterOwner(Character, State.Player)
 	Handoffs[Character] = nil
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid") :: Humanoid
 	Humanoid.AutoRotate = true
@@ -120,28 +94,42 @@ local function FinishRecovery(Character: Model, State: Handoff)
 end
 
 local function BeginRecovery(Character: Model)
-	NextRecoveryId += 1
-	Handoffs[Character] = { Id = NextRecoveryId, Player = Players:GetPlayerFromCharacter(Character) }
-	Character:SetAttribute("RagdollRecoveryId", NextRecoveryId)
-	RestoreRig(Character)
+	local Player = Players:GetPlayerFromCharacter(Character)
+	local Owner = if Player and HasRecoveryOwner(Character, Player) then Player else nil
+
+	NextRagdollId += 1
+	Handoffs[Character] = { Id = NextRagdollId, Player = Player }
+	Character:SetAttribute("RagdollImpulseId", nil)
+	Character:SetAttribute("RagdollRecoveryId", NextRagdollId)
+	RagdollRig.Restore(Character)
+	SetCharacterOwner(Character, Owner)
+	if not Owner then
+		ClearVelocity(Character)
+	end
 end
 
 local function StepRecovery(DeltaTime: number)
 	-- Process handoffs first so newly rebuilt rigs always get a full physics step.
 	for Character, State in Handoffs do
 		if not CanRecover(Character) or (State.Player and State.Player.Character ~= Character) then
+			Handoffs[Character] = nil
+			Character:SetAttribute("RagdollRecoveryId", nil)
 			if Character:IsDescendantOf(workspace) and Character:GetAttribute("Ragdoll") then
-				RagdollService:Ragdoll(Character)
-			else
-				Handoffs[Character] = nil
-				Character:SetAttribute("RagdollRecoveryId", nil)
+				RagdollService:Ragdoll(Character, 0)
 			end
-		elseif not State.Player or (State.SentAt and os.clock() - State.SentAt >= Config.RecoverySyncTimeout) then
-			-- A missing acknowledgement must not leave the character stuck forever.
+		elseif not State.Player then
 			FinishRecovery(Character, State)
 		elseif not State.SentAt then
+			-- Return simulation ownership while the character is still held in Physics.
+			SetCharacterOwner(Character, State.Player)
 			State.SentAt = os.clock()
 			RagdollService.Client.PrepareRecovery:Fire(State.Player, Character, State.Id)
+		elseif os.clock() - State.SentAt >= Config.RecoverySyncTimeout then
+			-- Recover even if the client never confirms or another system claimed ownership.
+			if not HasRecoveryOwner(Character, State.Player) then
+				SetCharacterOwner(Character, State.Player)
+			end
+			FinishRecovery(Character, State)
 		end
 	end
 
@@ -170,27 +158,86 @@ local function StepRecovery(DeltaTime: number)
 	StopMonitoringIfIdle()
 end
 
+local function GetRagdollBody(Character: Model): BasePart?
+	local Torso = Character:FindFirstChild("Torso")
+	return if Torso and Torso:IsA("BasePart") then Torso else Character.PrimaryPart
+end
+
+function RagdollService:ApplyRagdollImpulse(Character: Model, Impulse: Vector3)
+	local Body = GetRagdollBody(Character)
+	if not Body or not Character:IsDescendantOf(workspace) or not Character:GetAttribute("Ragdoll")
+		or Character:GetAttribute("RagdollRecoveryId") or Character:GetAttribute("Carried") then
+		return
+	end
+
+	local Player = Players:GetPlayerFromCharacter(Character)
+	if Player and HasRecoveryOwner(Character, Player) then
+		NextRagdollId += 1
+		Character:SetAttribute("RagdollImpulseId", NextRagdollId)
+		self.Client.ApplyRagdollImpulse:Fire(Player, Character, NextRagdollId, Impulse)
+	else
+		Body:ApplyImpulse(Impulse)
+	end
+end
+
 function RagdollService:Ragdoll(Character: Model, Impulse: number?, Direction: Vector3?, ImpulseDuration: number?)
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	local Root = Character.PrimaryPart
+	if not Humanoid or not Root or not Character:IsDescendantOf(workspace) then
+		return
+	end
+
 	CancelTimer(Character)
 	PendingRecovery[Character] = nil
-	if Handoffs[Character] then
-		Handoffs[Character] = nil
-		Character:SetAttribute("Ragdoll", false)
-	end
+	Handoffs[Character] = nil
 	StopMonitoringIfIdle()
 
-	-- Keep timed recovery here so the legacy library cannot bypass the speed check.
-	-- The library yields after making its joints; fix them before the first physics step.
-	local Preparation = RunService.PreSimulation:Once(function()
-		ConfigureRagdollPhysics(Character)
-	end)
-	Ragdoll:Ragdoll(Character, Impulse, Direction)
-	Preparation:Disconnect()
-	ConfigureRagdollPhysics(Character)
-	SetCharacterOwner(Character, nil)
+	local Carried = Character:GetAttribute("Carried")
+	local Owner = if Humanoid.Health > 0 and not Character:GetAttribute("Died")
+		then Players:GetPlayerFromCharacter(Character) else nil
+	if Impulse == 0 then
+		Character:SetAttribute("RagdollImpulseId", nil)
+	end
+
+	local NewRig = RagdollRig.Enable(Character, Humanoid, Root)
+	if NewRig then
+		local Animator = Humanoid:FindFirstChildWhichIsA("Animator")
+		if Animator then
+			for _, Track in Animator:GetPlayingAnimationTracks() do
+				Track:Stop(0)
+			end
+		end
+
+		Humanoid.AutoRotate = false
+	end
+	if not Carried then
+		-- Keep the player simulating the same character through the impact and recovery.
+		SetCharacterOwner(Character, Owner)
+	end
+	Character:SetAttribute("Ragdoll", true)
 	Character:SetAttribute("RagdollRecoveryId", nil)
 
-	if ImpulseDuration and Character:GetAttribute("Ragdoll") then
+	if NewRig and not Carried then
+		local PlayerOwnsRig = Owner and HasRecoveryOwner(Character, Owner)
+		if not PlayerOwnsRig then
+			Humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			RunService.PreSimulation:Once(function()
+				if Character:IsDescendantOf(workspace) and Character:GetAttribute("Ragdoll")
+					and not Character:GetAttribute("RagdollRecoveryId")
+					and Humanoid.Health > 0 and Root:CanSetNetworkOwnership() and not Root:GetNetworkOwner()
+					and Humanoid:GetState() ~= Enum.HumanoidStateType.Physics then
+					Humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+				end
+			end)
+		end
+
+		if Impulse ~= 0 then
+			local Body = GetRagdollBody(Character) or Root
+			self:ApplyRagdollImpulse(Character, (Direction or -Body.CFrame.LookVector) * (Impulse or Config.FallImpulse))
+		end
+	end
+
+	if ImpulseDuration then
 		RecoveryTimers[Character] = task.delay(ImpulseDuration, function()
 			RecoveryTimers[Character] = nil
 			self:Unragdoll(Character)
@@ -213,13 +260,14 @@ end
 function RagdollService.KnitInit() end
 
 function RagdollService.KnitStart()
+	RagdollRig.ConfigureCollision()
 	RagdollService.Client.RecoveryReady:Connect(function(Player: Player, Character: Model, Id: number)
 		if typeof(Character) ~= "Instance" or not Character:IsA("Model") or Player.Character ~= Character then
 			return
 		end
 
 		local State = Handoffs[Character]
-		if State and State.Player == Player and State.Id == Id and State.SentAt then
+		if State and State.Player == Player and State.Id == Id and State.SentAt and HasRecoveryOwner(Character, Player) then
 			FinishRecovery(Character, State)
 		end
 	end)

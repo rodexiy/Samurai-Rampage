@@ -31,6 +31,71 @@ local TalentService
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
+local HEAVY_RECOIL_DURATION = 0.5
+
+type HeavyRecoil = {
+	Force: BodyVelocity,
+	PreviousOwner: Player?,
+	WasAutomatic: boolean?,
+}
+local HeavyRecoils: { [BasePart]: HeavyRecoil } = setmetatable({}, { __mode = "k" })
+
+local function PushHeavyDeflect(Character: Model, Direction: Vector3)
+	local RootPart = Character.PrimaryPart
+	if not RootPart or RootPart.Anchored then
+		return
+	end
+
+	local Mass = RootPart.AssemblyMass
+	if Mass <= 0 or Mass == math.huge then
+		return
+	end
+
+	local Previous = HeavyRecoils[RootPart]
+	local PreviousOwner = Previous and Previous.PreviousOwner
+	local WasAutomatic = if Previous then Previous.WasAutomatic else nil
+	if Previous then
+		Previous.Force:Destroy()
+	end
+
+	if RootPart:CanSetNetworkOwnership() then
+		local Owner = RootPart:GetNetworkOwner()
+		local Automatic = RootPart:GetNetworkOwnershipAuto()
+		if Owner or Automatic then
+			PreviousOwner = Owner
+			WasAutomatic = Automatic
+			RootPart:SetNetworkOwner(nil)
+		end
+	end
+
+	local BodyVelocity = Instance.new("BodyVelocity")
+	BodyVelocity.MaxForce = Vector3.new(1, 0, 1) * 5000 * Mass
+	BodyVelocity.Velocity = Direction * 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
+	BodyVelocity.P = 850
+	BodyVelocity.Parent = RootPart
+
+	local Recoil: HeavyRecoil = { Force = BodyVelocity, PreviousOwner = PreviousOwner, WasAutomatic = WasAutomatic }
+	HeavyRecoils[RootPart] = Recoil
+	task.delay(HEAVY_RECOIL_DURATION, function()
+		if HeavyRecoils[RootPart] ~= Recoil then
+			return
+		end
+		HeavyRecoils[RootPart] = nil
+		BodyVelocity:Destroy()
+
+		if WasAutomatic == nil or not RootPart.Parent or Character.PrimaryPart ~= RootPart
+			or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted")
+			or not RootPart:CanSetNetworkOwnership() or RootPart:GetNetworkOwner() or RootPart:GetNetworkOwnershipAuto() then
+			return
+		end
+
+		if WasAutomatic or not PreviousOwner or PreviousOwner.Parent ~= Players then
+			RootPart:SetNetworkOwnershipAuto()
+		else
+			RootPart:SetNetworkOwner(PreviousOwner)
+		end
+	end)
+end
 
 local function ApplyHeavyDeflect(
 	Character: Model,
@@ -40,6 +105,7 @@ local function ApplyHeavyDeflect(
 	PlaySound: boolean?
 )
 	DebounceService:AddDebounce(Character, "HeavyDeflect", HEAVY_DEFLECT_DURATION)
+	PushHeavyDeflect(Character, Direction)
 	AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
 	if ShowEffect then
 		RenderService:RenderForAllPlayers("Combat", "HeavyDeflect", {
@@ -48,18 +114,6 @@ local function ApplyHeavyDeflect(
 			PlaySound = PlaySound,
 		})
 	end
-
-	local RootPart = Character.PrimaryPart
-	if not RootPart then
-		return
-	end
-
-	local BodyVelocity = Instance.new("BodyVelocity")
-	BodyVelocity.MaxForce = Vector3.new(1, 0, 1) * 5000 * GetModelMass(Attacker)
-	BodyVelocity.Velocity = Direction * 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
-	BodyVelocity.P = 850
-	BodyVelocity.Parent = RootPart
-	Debris:AddItem(BodyVelocity, 0.5)
 end
 
 function PostureService:CanAutoParryShot(Character: Model): boolean
@@ -268,7 +322,8 @@ function PostureService:Block(Character: Model, State: boolean): boolean
 			return true
 		end
 
-		if Character:GetAttribute("IsAI") then
+		local IsAI = Character:GetAttribute("IsAI") == true
+		if IsAI then
 			Character:SetAttribute("Attacking", false)
 			Character:SetAttribute("Attack", false)
 		end
@@ -277,44 +332,31 @@ function PostureService:Block(Character: Model, State: boolean): boolean
 			return false
 		end
 
-		AnimationService:StopAttackAnimations(Character)
+		local AlreadyDeflecting = Character:GetAttribute("DeflectTime") == true
+		if not AlreadyDeflecting then
+			local TimeSinceRelease = tick() - (Character:GetAttribute("StopBlockingTick") or 0)
+			if not IsAI and TimeSinceRelease < 0.07 then
+				Character:SetAttribute("AppliedPenality", true)
+			else
+				DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
+			end
+		end
 
 		Character:SetAttribute("Blocking", true)
+		AnimationService:StopAttackAnimations(Character)
 
 		local Player = Players:GetPlayerFromCharacter(Character)
 		if Player then
 			QuestService:CallQuestFunction(Player, "CombatAction", "Block")
 		end
 
-		if Character:GetAttribute("DeflectTime") then
-			return true
-		end
-
-		if Character:GetAttribute("IsAI") then
+		if IsAI and not AlreadyDeflecting then
 			local CombatFolder = WeaponService:GetCombatAnimationFolder(Character)
 			if CombatFolder then
 				AnimationService:PlayAnimation(Character, CombatFolder.Block)
 			end
 		end
 
-		local Penality = 0
-		local difference = tick() - (Character:GetAttribute("StopBlockingTick") or 0)
-
-		if difference < 0.07 then
-			Penality = 0.15
-		end
-
-		if Character:GetAttribute("IsAI") then
-			Penality = 0
-		end
-
-		if Penality > 0 then
-			Character:SetAttribute("AppliedPenality", true)
-		end
-
-		if Penality == 0 then
-			DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
-		end
 		return true
 	else
 		if not Character:GetAttribute("Blocking") then

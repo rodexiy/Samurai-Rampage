@@ -105,6 +105,22 @@ return function(Sources: { [string]: string }): string
 			Model.PrimaryPart.CFrame = { LookVector = V(1, 0, 0) }
 			Model.PrimaryPart.AssemblyMass = 10
 			Model.PrimaryPart.Anchored = false
+			Model.PrimaryPart.AutomaticOwnership = false
+			function Model.PrimaryPart:CanSetNetworkOwnership(): boolean
+				return not self.Anchored
+			end
+			function Model.PrimaryPart:GetNetworkOwner(): any
+				return self.Owner
+			end
+			function Model.PrimaryPart:GetNetworkOwnershipAuto(): boolean
+				return self.AutomaticOwnership
+			end
+			function Model.PrimaryPart:SetNetworkOwner(Owner: any)
+				self.Owner, self.AutomaticOwnership = Owner, false
+			end
+			function Model.PrimaryPart:SetNetworkOwnershipAuto()
+				self.AutomaticOwnership = true
+			end
 			function Model:GetPivot(): any
 				return {
 					Position = self.PrimaryPart.Position,
@@ -134,6 +150,8 @@ return function(Sources: { [string]: string }): string
 		local Players = {}
 		Players.PlayerRemoving = Signal()
 		Player.Parent = Players
+		Character.PrimaryPart.Owner = Player
+		Character.PrimaryPart.AutomaticOwnership = true
 		function Players:GetPlayerFromCharacter(Model: any): any
 			return PlayerByCharacter[Model]
 		end
@@ -342,7 +360,7 @@ return function(Sources: { [string]: string }): string
 					return { Effects = {} }
 				elseif Module == "Mass" then
 					return function(Model: any): number
-						return Model.PrimaryPart.AssemblyMass
+						return Model:GetAttribute("MockModelMass") or Model.PrimaryPart.AssemblyMass
 					end
 				end
 				return {}
@@ -387,17 +405,21 @@ return function(Sources: { [string]: string }): string
 			Created = Created,
 			PlayerData = PlayerData,
 		}
-		function F:EnableMeleeClashes(Allied: boolean?)
+		function F:EnableMeleeClashes(SecondPlayer: ("Ally" | "Enemy")?)
 			for _, Model in { Character, Boss } do
 				Model:SetAttribute("IntroHealthFloor", nil)
 				Model:SetAttribute("Health", 100)
 			end
-			if Allied then
+			if SecondPlayer then
+				Boss:SetAttribute("IsAI", false)
 				local OtherPlayer = Object()
-				OtherPlayer.Character = Boss
+				OtherPlayer.Character, OtherPlayer.Parent = Boss, Players
 				PlayerByCharacter[Boss] = OtherPlayer
-				Services.PartyService.GetPlayerParty = function(): any
-					return { Members = { Player, OtherPlayer } }
+				Boss.PrimaryPart:SetNetworkOwner(OtherPlayer)
+				if SecondPlayer == "Ally" then
+					Services.PartyService.GetPlayerParty = function(): any
+						return { Members = { Player, OtherPlayer } }
+					end
 				end
 			end
 
@@ -422,6 +444,9 @@ return function(Sources: { [string]: string }): string
 			end
 			Posture.Deflected = function(): string
 				return "Deflect"
+			end
+			Posture.Blocked = function(): string
+				return "Block"
 			end
 			Posture.Dodged = function(): string
 				return "Dodge"
@@ -560,9 +585,14 @@ return function(Sources: { [string]: string }): string
 
 	for _, FirstPing in { 0, 0.16 } do
 		local F = Fixture()
-		F:EnableMeleeClashes()
+		F:EnableMeleeClashes(if FirstPing > 0 then "Enemy" else nil)
 		F.Boss:SetAttribute("Ping", FirstPing)
 		F.Character:SetAttribute("Ping", if FirstPing == 0 then 0.14 else 0)
+		F.Boss:SetAttribute("MockModelMass", 0)
+		F.Boss.PrimaryPart.AssemblyMass = 2.8
+		F.Character.PrimaryPart.AssemblyMass = 15
+		local PlayerRoot, OpponentRoot = F.Character.PrimaryPart, F.Boss.PrimaryPart
+		local OpponentOwner = OpponentRoot:GetNetworkOwner()
 		local Results = {}
 		local function Record(Result: string?)
 			table.insert(Results, Result)
@@ -579,13 +609,22 @@ return function(Sources: { [string]: string }): string
 		local Recoils = {}
 		for _, Created in F.Created do
 			if Created.ClassName == "BodyVelocity" then
-				Recoils[Created.Parent] = Created.Velocity.X
+				Recoils[Created.Parent] = Created
 			end
 		end
-		Check(Recoils[F.Character.PrimaryPart] < 0 and Recoils[F.Boss.PrimaryPart] > 0, "The fighters recoil away from their opponent")
+		local PlayerRecoil, OpponentRecoil = Recoils[PlayerRoot], Recoils[OpponentRoot]
+		Check(PlayerRecoil.Velocity.X < 0 and OpponentRecoil.Velocity.X > 0, "The fighters recoil away from their opponent")
+		Check(PlayerRecoil.MaxForce.X == 75000 and OpponentRecoil.MaxForce.X == 14000,
+			"Recoil uses each fighter's assembly mass even when the opponent has no non-massless parts")
+		Check(not PlayerRoot:GetNetworkOwner() and not OpponentRoot:GetNetworkOwner()
+			and not PlayerRoot:GetNetworkOwnershipAuto(), "The server owns both assemblies while they recoil")
 		F:Advance(0.2)
 		Check(F.Character:GetAttribute("Health") == 100 and F.Boss:GetAttribute("Health") == 100
 			and F.Effects.Damage == 0 and #F.Hit.HitResolved.Event.Calls == 2, "Neither clashed hit may apply damage when its old timer elapses")
+		F:Advance(0.31)
+		Check(PlayerRecoil.Parent == nil and OpponentRecoil.Parent == nil, "Both forces expire at the end of the recoil")
+		Check(PlayerRoot:GetNetworkOwnershipAuto() and OpponentRoot:GetNetworkOwner() == OpponentOwner
+			and not OpponentRoot:GetNetworkOwnershipAuto(), "Recoil restores the original automatic or manual ownership")
 	end
 
 	for _, FirstPing in { 0, 0.16 } do
@@ -628,8 +667,21 @@ return function(Sources: { [string]: string }): string
 		Check(#F.MeleeAnimations == 0, "A defended contact cannot later become a reciprocal clash")
 	end
 
+	for _, Defense in { "DeflectTime", "Blocking" } do
+		local F = Fixture()
+		F:EnableMeleeClashes()
+		F.Hit:MeleeHit(F.Boss, F.Character, 10, { By = "Weapon" })
+		F:Advance(0.02)
+		Check(#F.Hit.HitResolved.Event.Calls == 0, "An open guard leaves the hit pending during the clash window")
+		F.Boss:SetAttribute(Defense, true)
+		F:Advance(0.04)
+		local Result = F.Hit.HitResolved.Event.Calls[1]
+		Check(Result and Result[3] == (if Defense == "DeflectTime" then "Deflect" else "Block")
+			and F.Boss:GetAttribute("Health") == 100, "A front guard raised before delayed damage must protect the defender")
+	end
+
 	local Allies = Fixture()
-	Allies:EnableMeleeClashes(true)
+	Allies:EnableMeleeClashes("Ally")
 	Allies.Hit:MeleeHit(Allies.Boss, Allies.Character, 10, { By = "Weapon" })
 	Allies.Hit:MeleeHit(Allies.Character, Allies.Boss, 10, { By = "Weapon" })
 	Allies:Advance(0.06)

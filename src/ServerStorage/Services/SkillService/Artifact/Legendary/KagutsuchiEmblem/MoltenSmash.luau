@@ -73,30 +73,27 @@ function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame })
 			continue
 		end
 
-		local position = CFrame.new(ray.Position + Vector3.new(0, 3, 0)) * CFrame.Angles(position:ToOrientation())
+		local ImpactFrame = CFrame.new(ray.Position + Vector3.new(0, 3, 0)) * CFrame.Angles(position:ToOrientation())
 
 		RenderService:RenderForAllPlayers(
 			"MoltenSmash",
 			"Stomp",
-			{ Character = Character, Position = position, Size = size }
+			{ Character = Character, Position = ImpactFrame, Size = size }
 		)
 
 		task.wait(0.1)
 
 		HitboxService:CreatePartHitbox(
 			Character,
-			{ Size = size, CFrame = position, Frames = 20, DontWeld = true },
+			{ Size = size, CFrame = ImpactFrame, Frames = 20, DontWeld = true },
 			function(Enemy)
 				task.delay(LagCompensationService:GetCompensation(Enemy), function()
 					local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact" })
 					local Context = HitService:DodgeOnly(Enemy, Character, Damage, { Type = "Skill" })
 
 					if Context == "Hit" then
-						RagdollService:Ragdoll(Enemy)
-						Enemy.HumanoidRootPart:ApplyImpulse(Vector3.new(0, 50, 0) * GetModelMass(Enemy))
-						task.delay(1, function()
-							RagdollService:Unragdoll(Enemy)
-						end)
+						RagdollService:Ragdoll(Enemy, 0, nil, 1)
+						RagdollService:ApplyRagdollImpulse(Enemy, Vector3.yAxis * (50 * GetModelMass(Enemy)))
 
 						BuffService:AddBuff(Enemy, "Burn", "Burn", 2, 5, "int")
 					end

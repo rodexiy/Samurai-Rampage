@@ -13,19 +13,6 @@ local FlingSpeed = 50
 local FlingForceDuration = 0.2
 local FlingRagdollDuration = 1
 
-local function ClaimRagdollPhysics(Character: Model)
-	local Assemblies: { [BasePart]: boolean } = {}
-	for _, Part: BasePart in Character:QueryDescendants("BasePart") do
-		local Root = Part.AssemblyRootPart or Part
-		if not Assemblies[Root] then
-			Assemblies[Root] = true
-			if Root:CanSetNetworkOwnership() then
-				Root:SetNetworkOwner(nil)
-			end
-		end
-	end
-end
-
 function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: number)
 	local Root = Character.PrimaryPart
 	if not Root or Root.Anchored then
@@ -34,7 +21,6 @@ function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: nu
 
 	local Attachment = Instance.new("Attachment")
 	Attachment.Name = "Knockback"
-	Attachment.Parent = Root
 
 	local Force = Instance.new("LinearVelocity")
 	Force.Attachment0 = Attachment
@@ -43,6 +29,7 @@ function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: nu
 	Force.VectorVelocity = Velocity
 	Force.ForceLimitsEnabled = false
 	Force.Parent = Attachment
+	Attachment.Parent = Root
 	Debris:AddItem(Attachment, Duration)
 end
 
@@ -51,27 +38,8 @@ local function PrepareFling(Character: Model, ShouldRagdoll: boolean?): boolean
 		return false
 	end
 
-	if ShouldRagdoll ~= false and not Character:GetAttribute("Ragdoll") then
-		local Root = Character.PrimaryPart
-		local ExistingForces: { [Instance]: boolean } = {}
-		for _, Force in Root:GetChildren() do
-			if Force:IsA("BodyVelocity") then
-				ExistingForces[Force] = true
-			end
-		end
-
-		RagdollService:Ragdoll(Character, 0, Vector3.zero, FlingRagdollDuration)
-
-		-- The legacy ragdoll creates a BodyVelocity; movement is handled by Push instead.
-		for _, Force in Root:GetChildren() do
-			if Force:IsA("BodyVelocity") and not ExistingForces[Force] then
-				Force:Destroy()
-			end
-		end
-	end
-
-	if Character:GetAttribute("Ragdoll") then
-		ClaimRagdollPhysics(Character)
+	if ShouldRagdoll ~= false or Character:GetAttribute("Ragdoll") then
+		RagdollService:Ragdoll(Character, 0, nil, FlingRagdollDuration)
 	end
 	return Character.PrimaryPart ~= nil and not Character.PrimaryPart.Anchored
 end

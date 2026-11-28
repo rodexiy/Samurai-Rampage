@@ -1,23 +1,102 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Config = require(ReplicatedStorage.Shared.RagdollConfig)
+local Stances = require(ReplicatedStorage.Shared.Index.Stances)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
 local Player = Players.LocalPlayer
 local RagdollController = Knit.CreateController({ Name = "RagdollController" })
 local RagdollService
-local PendingRecovery: { Character: Model, Id: number }?
-local ConfirmRecovery: (() -> ())?
 
 local Connections: { RBXScriptConnection } = {}
+local RecoveryConnection: RBXScriptConnection?
+local ImpulseConnection: RBXScriptConnection?
 
 local function StopTrack(Track: AnimationTrack)
 	Track:Stop(0)
 end
 
+local function IsRigRestored(Character: Model): boolean
+	local Root = Character.PrimaryPart
+	local AssemblyRoot = Root and Root.AssemblyRootPart
+	if not AssemblyRoot or AssemblyRoot.Anchored then
+		return false
+	end
+
+	local Stance = Stances[Character:GetAttribute("Stance")]
+	local HasBodyMotor = false
+	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
+		local Part0, Part1 = Motor.Part0, Motor.Part1
+		if not Part0 or not Part1 or Part0.Parent ~= Character or Part1.Parent ~= Character then
+			continue
+		end
+		if Motor.Name == "Left Shoulder" and Stance and Stance.LeftArmRagdoll then
+			continue
+		end
+		if not Motor.Enabled or Part0.AssemblyRootPart ~= AssemblyRoot or Part1.AssemblyRootPart ~= AssemblyRoot then
+			return false
+		end
+		HasBodyMotor = true
+	end
+
+	for _, Object in Character:QueryDescendants("BallSocketConstraint, NoCollisionConstraint, BasePart") do
+		if Object:GetAttribute("__Ragdoll") then
+			return false
+		end
+	end
+	return HasBodyMotor
+end
+
+local function StopRecoveryConfirmation()
+	if RecoveryConnection then
+		RecoveryConnection:Disconnect()
+		RecoveryConnection = nil
+	end
+end
+
+local function StopImpulse()
+	if ImpulseConnection then
+		ImpulseConnection:Disconnect()
+		ImpulseConnection = nil
+	end
+end
+
+local function ApplyRagdollImpulse(Character: Model, Id: number, Impulse: Vector3)
+	if Character ~= Player.Character then
+		return
+	end
+
+	StopImpulse()
+	local Deadline = os.clock() + Config.RecoverySyncTimeout
+	ImpulseConnection = RunService.PostSimulation:Connect(function()
+		local ImpulseId = Character:GetAttribute("RagdollImpulseId")
+		local RecoveryId = Character:GetAttribute("RagdollRecoveryId")
+		if os.clock() >= Deadline or Character:GetAttribute("Carried") or Character:GetAttribute("Died")
+			or (ImpulseId and ImpulseId > Id) or (RecoveryId and RecoveryId > Id) then
+			StopImpulse()
+			return
+		end
+		if ImpulseId ~= Id or not Character:GetAttribute("Ragdoll") then
+			return
+		end
+
+		local Torso = Character:FindFirstChild("Torso")
+		local Body = if Torso and Torso:IsA("BasePart") then Torso else Character.PrimaryPart
+		for _, Socket: BallSocketConstraint in Character:QueryDescendants("BallSocketConstraint") do
+			if Body and Socket:GetAttribute("__Ragdoll") and Socket.Attachment0 and Socket.Attachment1 then
+				StopImpulse()
+				Body:ApplyImpulse(Impulse)
+				break
+			end
+		end
+	end)
+end
+
 local function UnbindCharacter()
-	PendingRecovery = nil
-	ConfirmRecovery = nil
+	StopRecoveryConfirmation()
+	StopImpulse()
 	for _, Connection in Connections do
 		Connection:Disconnect()
 	end
@@ -36,18 +115,6 @@ local function BindCharacter(Character: Model)
 	local AnimateWasEnabled = false
 	local GettingUpWasEnabled = true
 	local IsRagdolled = false
-
-	ConfirmRecovery = function()
-		local State = PendingRecovery
-		if not State or State.Character ~= Character or not Character.PrimaryPart
-			or Character:GetAttribute("RagdollRecoveryId") ~= State.Id then
-			return
-		end
-
-		-- A delayed confirmation must leave the latest replicated physics intact.
-		PendingRecovery = nil
-		RagdollService.RecoveryReady:Fire(Character, State.Id)
-	end
 
 	local function UpdateRagdoll()
 		if Character:GetAttribute("Ragdoll") or Character:GetAttribute("RagdollRecoveryId") then
@@ -99,12 +166,7 @@ local function BindCharacter(Character: Model)
 	end
 
 	table.insert(Connections, Character:GetAttributeChangedSignal("Ragdoll"):Connect(UpdateRagdoll))
-	table.insert(Connections, Character:GetAttributeChangedSignal("RagdollRecoveryId"):Connect(function()
-		UpdateRagdoll()
-		if ConfirmRecovery then
-			ConfirmRecovery()
-		end
-	end))
+	table.insert(Connections, Character:GetAttributeChangedSignal("RagdollRecoveryId"):Connect(UpdateRagdoll))
 	table.insert(Connections, Humanoid:GetPropertyChangedSignal("AutoRotate"):Connect(function()
 		if IsRagdolled and Humanoid.AutoRotate then
 			Humanoid.AutoRotate = false
@@ -115,15 +177,40 @@ end
 
 function RagdollController.KnitStart()
 	RagdollService = Knit.GetService("RagdollService")
+	RagdollService.ApplyRagdollImpulse:Connect(ApplyRagdollImpulse)
 	RagdollService.PrepareRecovery:Connect(function(Character: Model, Id: number)
 		if Character ~= Player.Character then
 			return
 		end
 
-		PendingRecovery = { Character = Character, Id = Id }
-		if ConfirmRecovery then
-			ConfirmRecovery()
-		end
+		StopRecoveryConfirmation()
+		local Deadline = os.clock() + Config.RecoverySyncTimeout
+		local SawRecoveryId = false
+		RecoveryConnection = RunService.PostSimulation:Connect(function()
+			local RecoveryId = Character:GetAttribute("RagdollRecoveryId")
+			if os.clock() >= Deadline or (RecoveryId and RecoveryId > Id) or (SawRecoveryId and RecoveryId ~= Id) then
+				StopRecoveryConfirmation()
+				return
+			end
+			if RecoveryId ~= Id then
+				return
+			end
+
+			SawRecoveryId = true
+			if Character:GetAttribute("Ragdoll") and IsRigRestored(Character) then
+				local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+				if not Humanoid then
+					return
+				end
+				if Humanoid:GetState() ~= Enum.HumanoidStateType.Physics then
+					Humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+					return
+				end
+
+				StopRecoveryConfirmation()
+				RagdollService.RecoveryReady:Fire(Character, Id)
+			end
+		end)
 	end)
 	Player.CharacterRemoving:Connect(UnbindCharacter)
 	Player.CharacterAdded:Connect(BindCharacter)

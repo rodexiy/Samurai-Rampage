@@ -26,6 +26,7 @@ local SHOULDER_RESPONSE = 10
 local ANIMATION_INFLUENCE = 0.18
 local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
+local POST_ATTACK_FACING_DURATION = 2
 local COLLISION_RADIUS = 0.35
 
 local Player = Players.LocalPlayer
@@ -46,6 +47,8 @@ local ShoulderBlend = 0
 local CameraRoll = 0
 local CharacterRotation: CFrame? = nil
 local RotationAutoRotate: boolean? = nil
+local WasMeleeAttacking = false
+local AttackFacingUntil = 0
 local TransitionCapture: CFrame? = nil
 local TransitionFocusCapture: Vector3? = nil
 local TransitionOffset: CFrame? = nil
@@ -103,8 +106,19 @@ local function IsShiftLocked(): boolean
 end
 
 function CameraController:IsFacingCamera(): boolean
-	return Character ~= nil and not IsMenuMouseUnlocked()
-		and (ShouldFaceAim(Character) or Character:GetAttribute("LockedOnEnemy") == true)
+	if not Character then
+		return false
+	end
+
+	local FacingAim, MeleeAttacking = ShouldFaceAim(Character)
+	local Now = os.clock()
+	if WasMeleeAttacking and not MeleeAttacking then
+		AttackFacingUntil = Now + POST_ATTACK_FACING_DURATION
+	end
+	WasMeleeAttacking = MeleeAttacking
+
+	return not IsMenuMouseUnlocked()
+		and (FacingAim or Now < AttackFacingUntil or Character:GetAttribute("LockedOnEnemy") == true)
 end
 
 local function ReleaseFirstPersonRotation()
@@ -758,6 +772,8 @@ local function ResetCharacter()
 	ShoulderBlend = 0
 	CameraRoll = 0
 	CharacterRotation = nil
+	WasMeleeAttacking = false
+	AttackFacingUntil = 0
 	ClearTransition()
 	ClearAppliedFrame()
 	RestoreZoomBounds()

@@ -13,6 +13,7 @@ return function(Player: Player): { [string]: any }
 	local OriginalPivot = Character:GetPivot()
 	local OriginalCombo = Character:GetAttribute("ComboCounter")
 	local OriginalOwner = Root:GetNetworkOwner()
+	local OriginalOwnershipAuto = Root:GetNetworkOwnershipAuto()
 	local Created: { Model } = {}
 	local Results = {}
 	local Checks = 0
@@ -38,6 +39,7 @@ return function(Player: Player): { [string]: any }
 
 	local function Observe(Label: string, Target: Model, Attacker: Model, Apply: () -> ())
 		local TargetRoot = assert(Target.PrimaryPart, Label .. " must have a root part")
+		local ExpectedOwner = if Target == Character then Player else nil
 		local Initial = TargetRoot.Position
 		local Direction = (Initial - assert(Attacker.PrimaryPart, "Attacker must have a root part").Position).Unit
 		Apply()
@@ -51,24 +53,21 @@ return function(Player: Player): { [string]: any }
 			TargetRoot:FindFirstChildWhichIsA("BodyVelocity") == nil,
 			Label .. " has no competing legacy BodyVelocity"
 		)
-		Check(TargetRoot:GetNetworkOwner() == nil, Label .. " physics is owned by the server")
+		Check(TargetRoot:GetNetworkOwner() == ExpectedOwner, Label .. " uses the target's simulator at impact")
 		local Speed = Force and Force.VectorVelocity.Magnitude or 0
 		task.wait(0.35)
+		Check(TargetRoot:GetNetworkOwner() == ExpectedOwner, Label .. " keeps the simulator during the fall")
 		local Distance = (TargetRoot.Position - Initial):Dot(Direction)
 		Check(Distance > 0.5, Label .. " must physically move away")
-		task.wait(0.85)
+		task.wait(2.2)
 		Check(not Target:GetAttribute("Ragdoll"), Label .. " recovers from timed ragdoll")
-		if Target == Character then
-			Check(
-				TargetRoot:GetNetworkOwner() == Player,
-				Label .. " returns physics ownership to the player after recovery"
-			)
-		end
+		Check(TargetRoot:GetNetworkOwner() == ExpectedOwner, Label .. " keeps the simulator after recovery")
 		table.insert(Results, { Case = Label, Mass = Mass, Speed = Speed, Distance = Distance })
 	end
 
 	local Success, Failure = pcall(function()
 		Character:PivotTo(Origin)
+		Player:RequestStreamAroundAsync(Origin.Position, 5)
 		local Dummy = Spawn(Vector3.new(10, 0, 0))
 		task.wait(0.3)
 		Character:SetAttribute("ComboCounter", #WeaponService:GetStanceAnimationFolder(Character).M1:GetChildren())
@@ -100,7 +99,11 @@ return function(Player: Player): { [string]: any }
 			Part.AssemblyAngularVelocity = Vector3.zero
 		end
 		if Root:CanSetNetworkOwnership() then
-			Root:SetNetworkOwner(OriginalOwner)
+			if OriginalOwnershipAuto then
+				Root:SetNetworkOwnershipAuto()
+			else
+				Root:SetNetworkOwner(OriginalOwner)
+			end
 		end
 	end
 	for _, Dummy in Created do

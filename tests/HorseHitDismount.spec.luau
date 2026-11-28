@@ -79,7 +79,7 @@ return function(Player: Player): { [string]: any }
 			Check(HorseRoot:FindFirstChild("RiderWeld") == nil, "Detach before ragdoll")
 			Check(Character:GetAttribute("Ragdoll") == true, "Hits ragdoll the rider")
 			Check(HorseRoot:GetNetworkOwner() == nil, "Server simulates the riderless horse")
-			Check(Root:GetNetworkOwner() == nil, "Server simulates the thrown rider")
+			Check(Root:GetNetworkOwner() == Player, "The thrown rider keeps simulation ownership")
 			Check(Root:FindFirstChildWhichIsA("BodyVelocity") == nil, "No legacy force competes with the launch")
 			local Forces = Root:QueryDescendants("LinearVelocity") :: { LinearVelocity }
 			Check(#Forces == 1, "Only one force launches the rider, including kicks and last combo hits")

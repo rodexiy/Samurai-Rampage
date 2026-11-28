@@ -11,6 +11,7 @@ return function(ProductionSource: string): string
 	Character.PrimaryPart = Root
 	local Attributes = {}
 	local FirstPerson, Menu, RightMouse = false, false, false
+	local Now = 0
 	local Player = {
 		GetAttribute = function(_Self: any, Name: string): any return Attributes[Name] end,
 		FindFirstChildWhichIsA = function(): any return nil end,
@@ -49,6 +50,7 @@ return function(ProductionSource: string): string
 		Knit = { CreateController = function(Controller: any): any return Controller end },
 		CameraUtils = Utils,
 		FirstPerson = { IsFirstPerson = function(): boolean return FirstPerson end },
+		Clock = function(): number return Now end,
 		Character = Character, Root = Root, Humanoid = Humanoid,
 		Hotbar = { IsSelectingSlot = function(): boolean return Menu end },
 	}
@@ -69,7 +71,8 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 ]])
 	local Module = Instance.new("ModuleScript")
 	Module.Name = "CameraControlsValidation"
-	Module.Source = "return function(Dependencies)\nlocal workspace=Dependencies.Workspace\n" .. Source .. "\nend"
+	Module.Source = "return function(Dependencies)\nlocal workspace=Dependencies.Workspace\n"
+		.. "local os={clock=Dependencies.Clock}\n" .. Source .. "\nend"
 	Module.Parent = ReplicatedStorage
 	local function Check(Condition: boolean, Message: string)
 		assert(Condition, Message)
@@ -79,9 +82,9 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		local Test = require(ReplicatedStorage.CameraControlsValidation)(Dependencies)
 		Check(not Test.Controller:IsFacingCamera(), "Free camera does not select directional combat dashes")
 		Character:SetAttribute("WeaponEquipped", true)
-		for _, Attribute in { "ClientAttacking", "Blocking", "ClientBlocking" } do
+		for _, Attribute in { "Attack", "Blocking", "ClientBlocking" } do
 			Character:SetAttribute(Attribute, true)
-			Check(Test.Controller:IsFacingCamera(), "Attack and block count as facing locks even with a free mouse")
+			Check(Test.Controller:IsFacingCamera(), "Skills and blocking count as facing locks even with a free mouse")
 			Character:SetAttribute(Attribute, false)
 		end
 		Character:SetAttribute("LockedOnEnemy", true)
@@ -108,27 +111,53 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Attributes.MouseLocked = false
 		FirstPerson = true
 		Root.CFrame = CFrame.Angles(0, math.rad(40), 0)
-		local Entry = Root.CFrame.Rotation
 		Camera.CFrame = CFrame.Angles(0, math.rad(-90), 0)
 		Test.Rotate(1)
-		Check(not Humanoid.AutoRotate and Root.CFrame.LookVector:Dot(Entry.LookVector) > 0.999,
-			"Entering first person captures the body heading and disables movement rotation")
+		Check(not Humanoid.AutoRotate and Root.CFrame.LookVector:Dot(Humanoid.MoveDirection) > 0.999,
+			"Entering first person uses movement direction without humanoid auto-rotation")
 		Root.CFrame = CFrame.new(5, 0, 0) * CFrame.Angles(0, math.rad(-45), 0)
 		Test.Rotate(1)
-		Check(Root.Position.X == 5 and Root.CFrame.LookVector:Dot(Entry.LookVector) > 0.999,
-			"Walking and looking around in first person preserve the captured body rotation")
+		Check(Root.Position.X == 5 and Root.CFrame.LookVector:Dot(Humanoid.MoveDirection) > 0.999,
+			"Walking in first person faces movement without changing position")
+		Camera.CFrame = CFrame.identity
 		Character:SetAttribute("ClientAttacking", true)
 		Test.Rotate(1)
 		Check(Root.CFrame.LookVector:Dot(Camera.CFrame.LookVector) > 0.999,
 			"An attack can still turn the body toward the aim direction")
+		Character:SetAttribute("Attacking", true)
 		Character:SetAttribute("ClientAttacking", false)
-		local CombatHeading = Root.CFrame.LookVector
-		Camera.CFrame = CFrame.identity
+		Now = 3
 		Test.Rotate(1)
-		Check(Root.CFrame.LookVector:Dot(CombatHeading) > 0.999, "Ending combat holds the last heading instead of snapping toward movement")
+		Check(Test.Controller:IsFacingCamera(), "The server attack keeps aim active after the local flag clears")
+		Character:SetAttribute("Attacking", false)
+		Test.Rotate(1)
+		Now = 4.99
+		Camera.CFrame = CFrame.Angles(0, math.rad(90), 0)
+		Test.Rotate(1)
+		Check(Root.CFrame.LookVector:Dot(Camera.CFrame.LookVector) > 0.999,
+			"The body still follows the camera just before the two-second hold expires")
+		Now = 5
+		Test.Rotate(1)
+		Check(not Test.Controller:IsFacingCamera() and Root.CFrame.LookVector:Dot(Humanoid.MoveDirection) > 0.999,
+			"First person returns to facing movement after two seconds")
 		FirstPerson = false
 		Test.Rotate(1)
 		Check(Humanoid.AutoRotate, "Leaving first person restores movement rotation")
+		Character:SetAttribute("StrongAttack", true)
+		Test.Rotate(1)
+		Character:SetAttribute("StrongAttack", false)
+		Test.Rotate(1)
+		Now = 6
+		Character:SetAttribute("ClientStrongAttack", true)
+		Test.Rotate(1)
+		Character:SetAttribute("ClientStrongAttack", false)
+		Test.Rotate(1)
+		Now = 7
+		Test.Rotate(1)
+		Check(not Humanoid.AutoRotate and Test.Controller:IsFacingCamera(), "A new heavy attack restarts the hold")
+		Now = 8
+		Test.Rotate(1)
+		Check(Humanoid.AutoRotate and not Test.Controller:IsFacingCamera(), "Third person restores auto-rotation after the hold")
 		Character:SetAttribute("ClientBlocking", true)
 		Test.Rotate(1)
 		Check(not Humanoid.AutoRotate and Root.CFrame.LookVector:Dot(Camera.CFrame.LookVector) > 0.999,

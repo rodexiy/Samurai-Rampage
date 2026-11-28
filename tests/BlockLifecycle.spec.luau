@@ -126,6 +126,12 @@ return function(Sources: { [string]: string }): string
 						F.Starts += 1
 					end }
 				end
+				if Name == "QuestService" then
+					return { CallQuestFunction = function()
+						F.ParryAtQuestCallback = ServerCharacter:GetAttribute("DeflectTime") == true
+							and ServerCharacter:GetAttribute("Blocking") == true
+					end }
+				end
 
 				return Noop
 			end,
@@ -202,7 +208,10 @@ return function(Sources: { [string]: string }): string
 		local Animation = {
 			GetCombatAnimationFolder = function(): any return { Block = {} } end,
 			GetAnimationFind = function(): any return F.Playing end,
-			PlayAnimation = function() F.Playing = true end,
+			PlayAnimation = function()
+				F.RequestsAtAnimationStart = #F.Requests
+				F.Playing = true
+			end,
 			StopAnimationFind = function() F.Playing = false end,
 		}
 		local KnitClient = {
@@ -281,9 +290,11 @@ return function(Sources: { [string]: string }): string
 	F:Press()
 	Check(F.Playing, "Prediction must show block without waiting for the network")
 	Check(#F.Requests == 1, "Press must send one request")
+	Check(F.RequestsAtAnimationStart == 1, "Send guard input before loading the animation")
 	F:Request()
 	F:ResultsToClient()
 	Check(F.ServerCharacter:GetAttribute("Blocking") == true, "Server must enable valid block")
+	Check(F.ParryAtQuestCallback, "A fresh block must be able to parry before quest callbacks run")
 	F:Release()
 	CheckReleased(F)
 	F:Request()

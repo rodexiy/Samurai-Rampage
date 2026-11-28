@@ -79,6 +79,16 @@ local function StopParticle(Entry: Entry)
 	end)
 end
 
+local function ScheduleStop(Entry: Entry, Duration: number)
+	if Entry.DurationTask then
+		task.cancel(Entry.DurationTask)
+	end
+	Entry.DurationTask = task.delay(Duration, function()
+		Entry.DurationTask = nil
+		StopParticle(Entry)
+	end)
+end
+
 local function Render()
 	local Camera = workspace.CurrentCamera
 	if not Camera then
@@ -173,13 +183,33 @@ function ScreenParticleController:EmitParticle(ParticleName: string, Duration: n
 		RunService:BindToRenderStep(RENDER_BINDING, Enum.RenderPriority.Camera.Value + 6, Render)
 	end
 	if Duration then
-		Entry.DurationTask = task.delay(Duration, function()
-			Entry.DurationTask = nil
-			StopParticle(Entry)
-		end)
+		ScheduleStop(Entry, Duration)
 	end
 
 	return Particle, Entry.Id
+end
+
+function ScreenParticleController:EmitBurst(ParticleName: string, Duration: number)
+	local Camera = workspace.CurrentCamera
+	if not Player:GetAttribute("ScreenParticles") or not Camera then
+		return
+	end
+
+	for _, Entry in Particles do
+		if Entry.Particle.Name == ParticleName then
+			if Entry.CleanupTask then
+				task.cancel(Entry.CleanupTask)
+				Entry.CleanupTask = nil
+			end
+			Entry.Stopping = false
+			Entry.Offset = ConfigureParticle(Entry.Particle, Camera)
+			RenderController:EmitParticles(Entry.Particle)
+			ScheduleStop(Entry, Duration)
+			return
+		end
+	end
+
+	self:EmitParticle(ParticleName, Duration)
 end
 
 function ScreenParticleController:ClearAllParticles()

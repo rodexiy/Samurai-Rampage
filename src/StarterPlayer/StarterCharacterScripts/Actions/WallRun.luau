@@ -60,7 +60,7 @@ local RayParams = RaycastParams.new()
 RayParams.FilterDescendantsInstances = { Character }
 RayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-local function checkWall()
+local function checkWall(): (string?, RaycastResult?)
 	local root = Character.PrimaryPart
 	if not root then
 		return nil, nil
@@ -71,12 +71,12 @@ local function checkWall()
 	local rightVec = root.CFrame.RightVector
 
 	local right = workspace:Raycast(origin + look * 1, rightVec * WallCheckDistance, RayParams)
-	if right then
+	if right and right.Instance ~= workspace.Terrain then
 		return "Right", right
 	end
 
 	local left = workspace:Raycast(origin + look * 1, -rightVec * WallCheckDistance, RayParams)
-	if left then
+	if left and left.Instance ~= workspace.Terrain then
 		return "Left", left
 	end
 
@@ -189,7 +189,7 @@ local wallrun = {
 				return
 			end
 			local sideCheck, newRay = checkWall()
-			if not sideCheck or sideCheck ~= sideRunning then
+			if not newRay or sideCheck ~= sideRunning then
 				stopRun()
 				return
 			end

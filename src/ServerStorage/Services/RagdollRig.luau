@@ -1,0 +1,184 @@
+local PhysicsService = game:GetService("PhysicsService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.RagdollConfig)
+
+local RagdollRig = {}
+local ColliderGroup = "RagdollCollider"
+
+local AttachmentCFrames = {
+	Neck = {
+		CFrame.new(0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
+		CFrame.new(0, -0.5, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
+	},
+	["Left Shoulder"] = {
+		CFrame.new(-1.3, 0.75, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1),
+		CFrame.new(0.2, 0.75, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1),
+	},
+	["Right Shoulder"] = { CFrame.new(1.3, 0.75, 0), CFrame.new(-0.2, 0.75, 0) },
+	["Left Hip"] = {
+		CFrame.new(-0.5, -1, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+		CFrame.new(0, 1, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+	},
+	["Right Hip"] = {
+		CFrame.new(0.5, -1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
+		CFrame.new(0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
+	},
+}
+
+type RigState = {
+	Humanoid: Humanoid,
+	RequiresNeck: boolean,
+	BreakJointsOnDeath: boolean,
+	Root: BasePart,
+	RootCanCollide: boolean,
+	Motors: { Motor6D },
+	Objects: { Instance },
+	Colliders: { BasePart },
+	CarryConnection: RBXScriptConnection?,
+	DestroyConnection: RBXScriptConnection?,
+}
+
+local Active: { [Model]: RigState } = setmetatable({}, { __mode = "k" })
+
+function RagdollRig.ConfigureCollision()
+	if not PhysicsService:IsCollisionGroupRegistered(ColliderGroup) then
+		PhysicsService:RegisterCollisionGroup(ColliderGroup)
+	end
+	for _, Group in { ColliderGroup, "Entity", "BigEntity", "ForceField", "Carried", "Debris" } do
+		if PhysicsService:IsCollisionGroupRegistered(Group) then
+			PhysicsService:CollisionGroupSetCollidable(ColliderGroup, Group, false)
+		end
+	end
+end
+
+local function Attach(Part: BasePart, Frame: CFrame): Attachment
+	local Attachment = Instance.new("Attachment")
+	Attachment.Name = "RagdollAttachment"
+	Attachment.CFrame = Frame
+	Attachment.Parent = Part
+	return Attachment
+end
+
+local function CreateCollider(Part: BasePart): BasePart
+	local Collider = Instance.new("Part")
+	Collider.Name = "RagdollCollider"
+	Collider.Size = Part.Size / 1.7
+	Collider.CFrame = Part.CFrame
+	Collider.Transparency = 1
+	Collider.Massless = true
+	Collider.CanTouch = false
+	Collider.CollisionGroup = ColliderGroup
+	Collider:SetAttribute("__Ragdoll", true)
+
+	local Weld = Instance.new("WeldConstraint")
+	Weld.Part0 = Part
+	Weld.Part1 = Collider
+	Weld.Parent = Collider
+	Collider.Parent = Part
+	return Collider
+end
+
+local function ReplaceJoint(Motor: Motor6D, Part0: BasePart, Part1: BasePart, Frames: { CFrame }, State: RigState)
+	local Attachment0 = Attach(Part0, Frames[1])
+	local Attachment1 = Attach(Part1, Frames[2])
+	local Socket = Instance.new("BallSocketConstraint")
+	Socket.Name = "RagdollConstraint"
+	Socket.Attachment0 = Attachment0
+	Socket.Attachment1 = Attachment1
+	Socket.Radius = 0.15
+	Socket.LimitsEnabled = true
+	Socket.UpperAngle = 45
+	Socket.TwistLimitsEnabled = true
+	Socket.TwistLowerAngle = -70
+	Socket.TwistUpperAngle = 70
+	Socket.MaxFrictionTorque = Config.JointFrictionTorque
+	Socket:SetAttribute("__Ragdoll", true)
+	Socket.Parent = Motor.Parent
+
+	local Collider = CreateCollider(Part1)
+	table.insert(State.Objects, Socket)
+	table.insert(State.Objects, Attachment0)
+	table.insert(State.Objects, Attachment1)
+	table.insert(State.Objects, Collider)
+	table.insert(State.Colliders, Collider)
+
+	Motor.Enabled = false
+	table.insert(State.Motors, Motor)
+end
+
+function RagdollRig.Enable(Character: Model, Humanoid: Humanoid, Root: BasePart): boolean
+	if Active[Character] then
+		return false
+	end
+
+	local State: RigState = {
+		Humanoid = Humanoid,
+		RequiresNeck = Humanoid.RequiresNeck,
+		BreakJointsOnDeath = Humanoid.BreakJointsOnDeath,
+		Root = Root,
+		RootCanCollide = Root.CanCollide,
+		Motors = {},
+		Objects = {},
+		Colliders = {},
+	}
+	Active[Character] = State
+	State.DestroyConnection = Character.Destroying:Once(function()
+		Active[Character] = nil
+	end)
+	Humanoid.RequiresNeck = false
+	Humanoid.BreakJointsOnDeath = false
+	Root.CanCollide = false
+
+	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
+		local Frames = AttachmentCFrames[Motor.Name]
+		local Part0, Part1 = Motor.Part0, Motor.Part1
+		if Frames and Part0 and Part1 and Part0.Parent == Character and Part1.Parent == Character
+			and Motor.Enabled and not Motor:GetAttribute("NotRagdoll") then
+			ReplaceJoint(Motor, Part0, Part1, Frames, State)
+		end
+	end
+
+	local function UpdateColliders()
+		local CanCollide = not Character:GetAttribute("Carried")
+		for _, Collider in State.Colliders do
+			Collider.CanCollide = CanCollide
+		end
+	end
+	State.CarryConnection = Character:GetAttributeChangedSignal("Carried"):Connect(UpdateColliders)
+	UpdateColliders()
+	return true
+end
+
+function RagdollRig.Restore(Character: Model)
+	local State = Active[Character]
+	if not State then
+		return
+	end
+	Active[Character] = nil
+	if State.CarryConnection then
+		State.CarryConnection:Disconnect()
+	end
+	if State.DestroyConnection then
+		State.DestroyConnection:Disconnect()
+	end
+
+	for _, Object in State.Objects do
+		Object:Destroy()
+	end
+	for _, Motor in State.Motors do
+		if Motor:IsDescendantOf(Character) then
+			Motor.Transform = CFrame.identity
+			Motor.Enabled = true
+		end
+	end
+	if State.Root.Parent then
+		State.Root.CanCollide = State.RootCanCollide
+	end
+	if State.Humanoid.Parent then
+		State.Humanoid.RequiresNeck = State.RequiresNeck
+		State.Humanoid.BreakJointsOnDeath = State.BreakJointsOnDeath
+	end
+end
+
+return RagdollRig
