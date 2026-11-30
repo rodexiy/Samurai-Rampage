@@ -191,10 +191,11 @@ function RealmFreecamController:Start(Realm: Model): boolean
 	local PlayerModule = require(Players.LocalPlayer.PlayerScripts:WaitForChild("PlayerModule") :: ModuleScript)
 	local Controls = PlayerModule:GetControls()
 	local Pitch, Yaw = Camera.CFrame:ToOrientation()
+	local CameraController = Knit.GetController("CameraController")
 	State = {
 		Realm = Realm, Character = Character, Camera = Camera,
 		CameraType = Camera.CameraType, Subject = Camera.CameraSubject,
-		Frame = Camera.CFrame, Focus = Camera.Focus, FieldOfView = Camera.FieldOfView,
+		Frame = Camera.CFrame, Focus = Camera.Focus, FieldOfView = CameraController:GetBaseFieldOfView(Camera),
 		MouseBehavior = UserInputService.MouseBehavior, MouseIconEnabled = UserInputService.MouseIconEnabled,
 		MouseIcon = Mouse.Icon,
 		Cutscene = Character:GetAttribute("CameraCutscene"), Controls = Controls,

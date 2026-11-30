@@ -86,10 +86,23 @@ return function(Sources: { [string]: string }): string
 
 	local function Fixture(): any
 		local Now, Jobs, Created, Services = 0, {}, {}, {}
-		local Space = { NPCs = {}, Entity = {} }
+		local Space = { NPCs = {}, Entity = {}, Walls = {} }
 		function Space:FindFirstChild(Name: string): any
 			return self[Name]
 		end
+		function Space:Blockcast(Frame: any, Size: any, Direction: any, Params: any): any
+			table.insert(self.Casts, { Frame = Frame, Size = Size, Direction = Direction, Params = Params })
+			local Sign = math.sign(Direction.X)
+			local Wall = self.Walls[Sign]
+			if Wall then
+				local Distance = (Wall - Frame.Position.X) * Sign - Size.Z / 2
+				if Distance >= 0 and Distance <= Direction.Magnitude then
+					return { Distance = Distance }
+				end
+			end
+			return nil
+		end
+		Space.Casts = {}
 		Space.Important = Object()
 		Space.Important.BeachSpawn = Object()
 		Space.Important.BeachSpawn.ClassName = "BasePart"
@@ -102,7 +115,10 @@ return function(Sources: { [string]: string }): string
 			Model.Parent = Space.Entity
 			Model.PrimaryPart = Object()
 			Model.PrimaryPart.Position = V(Position, 0, 0)
-			Model.PrimaryPart.CFrame = { LookVector = V(1, 0, 0) }
+			Model.PrimaryPart.CFrame = { LookVector = V(1, 0, 0), RightVector = V(0, 0, 1) }
+			Model.PrimaryPart.Size = V(2, 2, 1)
+			Model.PrimaryPart.CollisionGroup = "Entity"
+			Model.PrimaryPart.AssemblyLinearVelocity = V(0, 0, 0)
 			Model.PrimaryPart.AssemblyMass = 10
 			Model.PrimaryPart.Anchored = false
 			Model.PrimaryPart.AutomaticOwnership = false
@@ -307,7 +323,7 @@ return function(Sources: { [string]: string }): string
 		local RobloxServices = {
 			Players = Players,
 			ReplicatedStorage = Replicated,
-			RunService = { Heartbeat = Signal() },
+			RunService = { Heartbeat = Signal(), PreSimulation = Signal() },
 			HttpService = {},
 			Debris = {
 				AddItem = function(_: any, Item: any, Duration: number)
@@ -325,17 +341,23 @@ return function(Sources: { [string]: string }): string
 			},
 			workspace = Space,
 			Instance = Instance,
-			Enum = { AnimationPriority = { Action = { Value = 2 }, Action4 = { Value = 5 } } },
+			Enum = {
+				AnimationPriority = { Action = { Value = 2 }, Action4 = { Value = 5 } },
+				RaycastFilterType = { Exclude = "Exclude" },
+			},
+			RaycastParams = { new = function(): any
+				return {}
+			end },
 			Vector3 = { new = V, zero = V(0, 0, 0) },
 			CFrame = {
 				new = function(): any
 					return {}
 				end,
 				Angles = function(): any
-					return {}
+					return { LookVector = V(0, 0, -1) }
 				end,
-				lookAt = function(): any
-					return {}
+				lookAt = function(Position: any): any
+					return { Position = Position }
 				end,
 			},
 			math = setmetatable({ noise = function() return 0.25 end }, { __index = math }),
@@ -404,7 +426,13 @@ return function(Sources: { [string]: string }): string
 			Effects = Effects,
 			Created = Created,
 			PlayerData = PlayerData,
+			Posture = Posture,
+			Walls = Space.Walls,
+			Casts = Space.Casts,
 		}
+		function F:StepPhysics(DeltaTime: number)
+			RobloxServices.RunService.PreSimulation:Fire(DeltaTime)
+		end
 		function F:EnableMeleeClashes(SecondPlayer: ("Ally" | "Enemy")?)
 			for _, Model in { Character, Boss } do
 				Model:SetAttribute("IntroHealthFloor", nil)
@@ -614,6 +642,12 @@ return function(Sources: { [string]: string }): string
 		end
 		local PlayerRecoil, OpponentRecoil = Recoils[PlayerRoot], Recoils[OpponentRoot]
 		Check(PlayerRecoil.Velocity.X < 0 and OpponentRecoil.Velocity.X > 0, "The fighters recoil away from their opponent")
+		PlayerRoot.AssemblyLinearVelocity = V(17, 3, 2)
+		OpponentRoot.AssemblyLinearVelocity = V(17, -4, 2)
+		F:StepPhysics(1 / 60)
+		Check(PlayerRoot.AssemblyLinearVelocity.X == -25 and OpponentRoot.AssemblyLinearVelocity.X == 25
+			and PlayerRoot.AssemblyLinearVelocity.Y == 3 and OpponentRoot.AssemblyLinearVelocity.Y == -4,
+			"The first physics step sets opposite horizontal velocities and preserves vertical momentum")
 		Check(PlayerRecoil.MaxForce.X == 75000 and OpponentRecoil.MaxForce.X == 14000,
 			"Recoil uses each fighter's assembly mass even when the opponent has no non-massless parts")
 		Check(not PlayerRoot:GetNetworkOwner() and not OpponentRoot:GetNetworkOwner()
@@ -625,7 +659,40 @@ return function(Sources: { [string]: string }): string
 		Check(PlayerRecoil.Parent == nil and OpponentRecoil.Parent == nil, "Both forces expire at the end of the recoil")
 		Check(PlayerRoot:GetNetworkOwnershipAuto() and OpponentRoot:GetNetworkOwner() == OpponentOwner
 			and not OpponentRoot:GetNetworkOwnershipAuto(), "Recoil restores the original automatic or manual ownership")
+		local CastCount = #F.Casts
+		F:StepPhysics(1 / 60)
+		Check(#F.Casts == CastCount, "Recovery disconnects the wall checks")
 	end
+
+	local AgainstWall = Fixture()
+	AgainstWall:EnableMeleeClashes()
+	local BlockedRoot, FreeRoot = AgainstWall.Character.PrimaryPart, AgainstWall.Boss.PrimaryPart
+	AgainstWall.Walls[-1] = -1.7
+	BlockedRoot.AssemblyLinearVelocity = V(-45, 4, 0)
+	AgainstWall.Posture:Clash(AgainstWall.Character, AgainstWall.Boss)
+	AgainstWall:StepPhysics(0.1)
+	local Allowed = BlockedRoot.AssemblyLinearVelocity.X
+	Check(math.abs(Allowed + 11) < 0.001 and BlockedRoot.AssemblyLinearVelocity.Y == 4
+		and FreeRoot.AssemblyLinearVelocity.X == 25,
+		"A nearby wall limits only the fighter moving toward it and preserves vertical movement")
+	local Params = AgainstWall.Casts[1].Params
+	Check(Params.RespectCanCollide and Params.CollisionGroup == "Entity"
+		and Params.FilterDescendantsInstances[1] == AgainstWall.Character
+		and Params.FilterDescendantsInstances[2] == AgainstWall.Boss, "Wall casts respect collisions and exclude both fighters")
+	BlockedRoot.Position += V(Allowed * 0.1, 0, 0)
+	AgainstWall:StepPhysics(0.1)
+	Check(math.abs(BlockedRoot.AssemblyLinearVelocity.X) < 0.001, "The recoil stops at the wall without crossing it")
+	AgainstWall.Walls[1] = 10.5
+	AgainstWall:StepPhysics(0.1)
+	Check(FreeRoot.AssemblyLinearVelocity.X == 0, "A wall introduced after the recoil started also stops the fighter")
+
+	local Overlap = Fixture()
+	Overlap:EnableMeleeClashes()
+	Overlap.Boss.PrimaryPart.Position = Overlap.Character.PrimaryPart.Position
+	Overlap.Posture:Clash(Overlap.Character, Overlap.Boss)
+	Overlap:StepPhysics(1 / 60)
+	Check(Overlap.Character.PrimaryPart.AssemblyLinearVelocity.Z == 25 and Overlap.Boss.PrimaryPart.AssemblyLinearVelocity.Z == -25,
+		"Fighters at the same point use a single facing axis and still recoil in opposite directions")
 
 	for _, FirstPing in { 0, 0.16 } do
 		local Outside = Fixture()

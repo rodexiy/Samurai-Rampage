@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local Trigger = {}
@@ -173,10 +174,11 @@ function Trigger.Enter(TriggerController, TriggerInstance: Instance)
 
 	local ResumePlayer = StopPlayer(Character)
 	local Camera = GetCurrentCamera()
+	local CameraController = Knit.GetController("CameraController")
 	local OriginalState = {
 		CameraType = if Character:GetAttribute("LockedOnEnemy") then Enum.CameraType.Custom else Camera.CameraType,
 		CameraSubject = Camera.CameraSubject,
-		FieldOfView = Camera.FieldOfView,
+		FieldOfView = CameraController:GetBaseFieldOfView(Camera),
 		CFrame = Camera.CFrame,
 	}
 	local WasCutscene = Character:GetAttribute("CameraCutscene")

@@ -10,6 +10,9 @@ FILES = {
     "Service": "src/ServerStorage/Services/FearService.luau",
     "Controller": "src/StarterPlayer/StarterPlayerScripts/Controllers/FearController.luau",
     "Command": "src/ServerStorage/Cmdr/Commands/setFearServer.luau",
+    "CharacterShared": "src/ReplicatedStorage/CharacterShared.luau",
+    "Validate": "src/ReplicatedStorage/Validate.luau",
+    "MovementService": "src/ServerStorage/Services/MovementService.luau",
 }
 
 

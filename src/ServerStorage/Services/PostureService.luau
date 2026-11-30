@@ -1,6 +1,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local PostureService = Knit.CreateService({
@@ -32,17 +33,77 @@ local TalentService
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
 local HEAVY_RECOIL_DURATION = 0.5
+local RECOIL_WALL_CLEARANCE = 0.1
+local RECOIL_PROBE_DEPTH = 0.1
 
 type HeavyRecoil = {
 	Force: BodyVelocity,
 	PreviousOwner: Player?,
 	WasAutomatic: boolean?,
+	Connection: RBXScriptConnection?,
 }
 local HeavyRecoils: { [BasePart]: HeavyRecoil } = setmetatable({}, { __mode = "k" })
 
-local function PushHeavyDeflect(Character: Model, Direction: Vector3)
+local function FinishHeavyRecoil(Character: Model, RootPart: BasePart, Recoil: HeavyRecoil)
+	if HeavyRecoils[RootPart] ~= Recoil then
+		return
+	end
+	HeavyRecoils[RootPart] = nil
+	if Recoil.Connection then
+		Recoil.Connection:Disconnect()
+	end
+	Recoil.Force:Destroy()
+
+	if Recoil.WasAutomatic == nil or not RootPart.Parent or not Character:IsDescendantOf(workspace)
+		or Character.PrimaryPart ~= RootPart
+		or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted")
+		or not RootPart:CanSetNetworkOwnership() or RootPart:GetNetworkOwner() or RootPart:GetNetworkOwnershipAuto() then
+		return
+	end
+
+	local PreviousOwner = Recoil.PreviousOwner
+	if Recoil.WasAutomatic or not PreviousOwner or PreviousOwner.Parent ~= Players then
+		RootPart:SetNetworkOwnershipAuto()
+	else
+		RootPart:SetNetworkOwner(PreviousOwner)
+	end
+end
+
+local function GetWallHit(RootPart: BasePart, Direction: Vector3, Travel: number, Params: RaycastParams): (RaycastResult?, number)
+	local RootFrame = RootPart.CFrame
+	local Size = RootPart.Size
+	local Across = Vector3.new(-Direction.Z, 0, Direction.X)
+	local Width = math.abs(RootFrame.RightVector:Dot(Across)) * Size.X
+		+ math.abs(RootFrame.LookVector:Dot(Across)) * Size.Z
+	local HalfDepth = (math.abs(RootFrame.RightVector:Dot(Direction)) * Size.X
+		+ math.abs(RootFrame.LookVector:Dot(Direction)) * Size.Z) / 2
+	local Clearance = math.max(0, HalfDepth - RECOIL_PROBE_DEPTH / 2) + RECOIL_WALL_CLEARANCE
+
+	-- Sweep from the center so a wall already touching the front of the character is still detected.
+	local Probe = Vector3.new(math.max(Width, RECOIL_PROBE_DEPTH), Size.Y, RECOIL_PROBE_DEPTH)
+	local Frame = CFrame.lookAt(RootPart.Position, RootPart.Position + Direction)
+	Params.CollisionGroup = RootPart.CollisionGroup
+	return workspace:Blockcast(Frame, Probe, Direction * (Travel + Clearance), Params), Clearance
+end
+
+function PostureService:GetClashDirection(First: Model, Second: Model): Vector3
+	local FirstRoot, SecondRoot = First.PrimaryPart, Second.PrimaryPart
+	local FirstPosition = if FirstRoot then FirstRoot.Position else First:GetPivot().Position
+	local SecondPosition = if SecondRoot then SecondRoot.Position else Second:GetPivot().Position
+	local Offset = FirstPosition - SecondPosition
+	local Horizontal = Vector3.new(Offset.X, 0, Offset.Z)
+	if Horizontal.Magnitude > 0.001 then
+		return Horizontal.Unit
+	end
+
+	local _, Yaw = First:GetPivot():ToOrientation()
+	return -CFrame.Angles(0, Yaw, 0).LookVector
+end
+
+function PostureService:PushHeavyDeflect(Character: Model, Opponent: Model, Direction: Vector3, Speed: number, Duration: number)
 	local RootPart = Character.PrimaryPart
-	if not RootPart or RootPart.Anchored then
+	if not RootPart or RootPart.Anchored or not Character:IsDescendantOf(workspace)
+		or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted") then
 		return
 	end
 
@@ -55,6 +116,9 @@ local function PushHeavyDeflect(Character: Model, Direction: Vector3)
 	local PreviousOwner = Previous and Previous.PreviousOwner
 	local WasAutomatic = if Previous then Previous.WasAutomatic else nil
 	if Previous then
+		if Previous.Connection then
+			Previous.Connection:Disconnect()
+		end
 		Previous.Force:Destroy()
 	end
 
@@ -70,30 +134,43 @@ local function PushHeavyDeflect(Character: Model, Direction: Vector3)
 
 	local BodyVelocity = Instance.new("BodyVelocity")
 	BodyVelocity.MaxForce = Vector3.new(1, 0, 1) * 5000 * Mass
-	BodyVelocity.Velocity = Direction * 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
+	BodyVelocity.Velocity = Direction * Speed
 	BodyVelocity.P = 850
 	BodyVelocity.Parent = RootPart
 
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	Params.FilterDescendantsInstances = { Character, Opponent }
+	Params.RespectCanCollide = true
+	Params.IgnoreWater = true
+
 	local Recoil: HeavyRecoil = { Force = BodyVelocity, PreviousOwner = PreviousOwner, WasAutomatic = WasAutomatic }
 	HeavyRecoils[RootPart] = Recoil
-	task.delay(HEAVY_RECOIL_DURATION, function()
-		if HeavyRecoils[RootPart] ~= Recoil then
+	local Started = false
+	Recoil.Connection = RunService.PreSimulation:Connect(function(DeltaTime: number)
+		if HeavyRecoils[RootPart] ~= Recoil or DeltaTime <= 0 then
 			return
 		end
-		HeavyRecoils[RootPart] = nil
-		BodyVelocity:Destroy()
-
-		if WasAutomatic == nil or not RootPart.Parent or Character.PrimaryPart ~= RootPart
-			or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted")
-			or not RootPart:CanSetNetworkOwnership() or RootPart:GetNetworkOwner() or RootPart:GetNetworkOwnershipAuto() then
+		if not RootPart.Parent or not BodyVelocity.Parent or not Character:IsDescendantOf(workspace)
+			or Character.PrimaryPart ~= RootPart or RootPart.Anchored
+			or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted") then
+			FinishHeavyRecoil(Character, RootPart, Recoil)
 			return
 		end
 
-		if WasAutomatic or not PreviousOwner or PreviousOwner.Parent ~= Players then
-			RootPart:SetNetworkOwnershipAuto()
-		else
-			RootPart:SetNetworkOwner(PreviousOwner)
+		local Velocity = RootPart.AssemblyLinearVelocity
+		local Travel = math.max(Speed, Velocity:Dot(Direction)) * DeltaTime
+		local Hit, Clearance = GetWallHit(RootPart, Direction, Travel, Params)
+		local AllowedSpeed = if Hit then math.clamp((Hit.Distance - Clearance) / DeltaTime, 0, Speed) else Speed
+		local RecoilVelocity = Direction * AllowedSpeed
+		BodyVelocity.Velocity = RecoilVelocity
+		if Hit or not Started then
+			Started = true
+			RootPart.AssemblyLinearVelocity = Vector3.new(RecoilVelocity.X, Velocity.Y, RecoilVelocity.Z)
 		end
+	end)
+	task.delay(Duration, function()
+		FinishHeavyRecoil(Character, RootPart, Recoil)
 	end)
 end
 
@@ -105,7 +182,8 @@ local function ApplyHeavyDeflect(
 	PlaySound: boolean?
 )
 	DebounceService:AddDebounce(Character, "HeavyDeflect", HEAVY_DEFLECT_DURATION)
-	PushHeavyDeflect(Character, Direction)
+	local Speed = 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
+	PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION)
 	AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
 	if ShowEffect then
 		RenderService:RenderForAllPlayers("Combat", "HeavyDeflect", {
@@ -139,9 +217,7 @@ function PostureService:Clash(First: Model, Second: Model)
 		AnimationService:StopAnimationFind(Character, "Deflected")
 	end
 
-	local Offset = (First:GetPivot().Position - Second:GetPivot().Position) * Vector3.new(1, 0, 1)
-	local _, Yaw = First:GetPivot():ToOrientation()
-	local Direction = if Offset.Magnitude > 0.001 then Offset.Unit else -CFrame.Angles(0, Yaw, 0).LookVector
+	local Direction = self:GetClashDirection(First, Second)
 	ApplyHeavyDeflect(First, Second, Direction, true, true)
 	ApplyHeavyDeflect(Second, First, -Direction, true)
 end

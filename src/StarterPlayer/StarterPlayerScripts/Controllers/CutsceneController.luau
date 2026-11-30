@@ -47,12 +47,13 @@ function CutsceneController:Begin(Character: Model, Transform: FrameTransform?)
 	self:Finish(true)
 	local Camera = workspace.CurrentCamera
 	assert(Camera, "Cutscene requires a camera")
+	local CameraController = Knit.GetController("CameraController")
 	State = {
 		Camera = Camera,
 		Character = Character,
 		Frame = Camera.CFrame,
 		Focus = Camera.Focus,
-		Fov = Camera.FieldOfView,
+		Fov = CameraController:GetBaseFieldOfView(Camera),
 		Subject = Camera.CameraSubject,
 		MouseBehavior = UserInputService.MouseBehavior,
 		MouseIcon = UserInputService.MouseIconEnabled,

@@ -263,6 +263,12 @@ return function(Sources: { [string]: string }): string
 	Movement.Character:SetAttribute("BeenHitted", true)
 	assert(Movement.Step() == 4, "Hitstun should take priority immediately")
 
+	local Slowed = Fixture()
+	Slowed.Character:SetAttribute("FearWalkSpeedMultiplier", 0.5)
+	Slowed.Press()
+	assert(math.abs(Slowed.Attributes.TargetWalkSpeed - 4.8) < 0.001, "Fear should halve the attack movement target")
+	assert(Slowed.Step() == 11, "The windup should still ease into the lower target with fear")
+
 	local Early = Fixture()
 	Early.Press()
 	Early.Advance(0.74)

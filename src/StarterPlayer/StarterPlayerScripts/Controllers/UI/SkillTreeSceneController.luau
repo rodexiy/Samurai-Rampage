@@ -535,12 +535,13 @@ function SkillTreeSceneController:OpenScene()
 	end
 
 	SceneCamera = workspace.CurrentCamera
+	local CameraController = Knit.GetController("CameraController")
 	CameraState = {
 		Camera = SceneCamera,
 		CameraType = SceneCamera.CameraType,
 		CFrame = SceneCamera.CFrame,
 		Focus = SceneCamera.Focus,
-		FieldOfView = SceneCamera.FieldOfView,
+		FieldOfView = CameraController:GetBaseFieldOfView(SceneCamera),
 		Subject = SceneCamera.CameraSubject,
 		MouseBehavior = UserInputService.MouseBehavior,
 		MouseIconEnabled = UserInputService.MouseIconEnabled,

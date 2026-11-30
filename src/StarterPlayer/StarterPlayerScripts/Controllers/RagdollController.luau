@@ -26,19 +26,34 @@ local function IsRigRestored(Character: Model): boolean
 	end
 
 	local Stance = Stances[Character:GetAttribute("Stance")]
+	local HasLeftArmRagdoll = Stance and Stance.LeftArmRagdoll
+	local LeftArmAssembly: BasePart?
+	if HasLeftArmRagdoll then
+		local LeftArm = Character:FindFirstChild("Left Arm")
+		if LeftArm and LeftArm:IsA("BasePart") then
+			LeftArmAssembly = LeftArm.AssemblyRootPart
+		end
+	end
+
 	local HasBodyMotor = false
 	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
 		local Part0, Part1 = Motor.Part0, Motor.Part1
 		if not Part0 or not Part1 or Part0.Parent ~= Character or Part1.Parent ~= Character then
 			continue
 		end
-		if Motor.Name == "Left Shoulder" and Stance and Stance.LeftArmRagdoll then
+		if Motor.Name == "Left Shoulder" and HasLeftArmRagdoll then
 			continue
 		end
-		if not Motor.Enabled or Part0.AssemblyRootPart ~= AssemblyRoot or Part1.AssemblyRootPart ~= AssemblyRoot then
+
+		local MotorAssembly = Part0.AssemblyRootPart
+		if not Motor.Enabled or not MotorAssembly or MotorAssembly.Anchored or Part1.AssemblyRootPart ~= MotorAssembly then
 			return false
 		end
-		HasBodyMotor = true
+		if MotorAssembly == AssemblyRoot then
+			HasBodyMotor = true
+		elseif MotorAssembly ~= LeftArmAssembly then
+			return false
+		end
 	end
 
 	for _, Object in Character:QueryDescendants("BallSocketConstraint, NoCollisionConstraint, BasePart") do

@@ -1,5 +1,4 @@
 local Players = game:GetService("Players")
-local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
@@ -51,6 +50,7 @@ local InventoryService
 local ItemService
 local SkillService
 local RagdollService
+local PostureService
 local DebounceService
 local BuffService
 local IntroCombatTutorialService
@@ -97,24 +97,6 @@ local function SetOpeningLock(Character: Model, Locked: boolean)
 		Root.AssemblyAngularVelocity = Vector3.zero
 		Root.Anchored = Locked
 	end
-end
-
-local function ApplyParryRecoil(Actor: Model, Opponent: Model, Duration: number)
-	local Root = Actor.PrimaryPart
-	if not Root then
-		return
-	end
-
-	Root.Anchored = false
-	local Away = (Root.Position - Opponent:GetPivot().Position) * Vector3.new(1, 0, 1)
-	Away = if Away.Magnitude > 0.001 then Away.Unit else -Root.CFrame.LookVector
-	local Recoil = Instance.new("BodyVelocity")
-	Recoil.Name = "IntroHeavyParryKnockback"
-	Recoil.MaxForce = Vector3.new(1, 0, 1) * 5000 * Root.AssemblyMass
-	Recoil.Velocity = Away * 25
-	Recoil.P = 850
-	Recoil.Parent = Root
-	Debris:AddItem(Recoil, math.min(0.5, Duration))
 end
 
 local function FindPath(Root: Instance, Path: { string }): Instance?
@@ -318,9 +300,15 @@ function IntroCutsceneService:StartTsunami(Player: Player, Reason: string): bool
 	local Duration = IntroCutsceneConfig.Tsunami.HeavyParryTime
 	for _, Actor in { Character, Boss } do
 		DebounceService:AddDebounce(Actor, "HeavyDeflect", Duration)
-		local Opponent = if Actor == Character then Boss else Character
-		ApplyParryRecoil(Actor, Opponent, Duration)
+		local Root = Actor.PrimaryPart
+		if Root then
+			Root.Anchored = false
+		end
 	end
+	local RecoilDirection = PostureService:GetClashDirection(Character, Boss)
+	local RecoilDuration = math.min(0.5, Duration)
+	PostureService:PushHeavyDeflect(Character, Boss, RecoilDirection, 25, RecoilDuration)
+	PostureService:PushHeavyDeflect(Boss, Character, -RecoilDirection, 25, RecoilDuration)
 	self.Client.TsunamiParry:Fire(Player, Session.Token, Character, Boss)
 
 	local Token = Session.Token
@@ -711,6 +699,7 @@ function IntroCutsceneService.KnitInit()
 	ItemService = Knit.GetService("ItemService")
 	SkillService = Knit.GetService("SkillService")
 	RagdollService = Knit.GetService("RagdollService")
+	PostureService = Knit.GetService("PostureService")
 	DebounceService = Knit.GetService("DebounceService")
 	BuffService = Knit.GetService("BuffService")
 	IntroCombatTutorialService = Knit.GetService("IntroCombatTutorialService")

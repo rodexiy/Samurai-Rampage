@@ -72,6 +72,8 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 			Speed = math.min(Speed, CrouchConfig.WalkSpeed)
 		end
 
+		Speed *= Character:GetAttribute("FearWalkSpeedMultiplier") or 1
+
 		if Character:GetAttribute("IsAI") then
 			humanoid.WalkSpeed = Speed
 		else

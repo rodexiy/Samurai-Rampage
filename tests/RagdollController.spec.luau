@@ -41,8 +41,15 @@ return function(Source: string, AutoRotateSource: string): string
 			table.insert(self.Impulses, Impulse)
 		end
 		local Torso = { Parent = Subject, AssemblyRootPart = Root }
+		local LeftArm = { Parent = Subject, IsA = function(_Self: any, Class: string): boolean
+			return Class == "BasePart"
+		end }
+		LeftArm.AssemblyRootPart = LeftArm
+		local LeftHand = { Parent = Subject, AssemblyRootPart = LeftArm }
 		Subject.BodyMotor = { Part0 = Root, Part1 = Torso, Enabled = true }
-		Subject.LeftShoulder = { Name = "Left Shoulder", Part0 = Torso, Part1 = { Parent = Subject }, Enabled = false }
+		Subject.LeftShoulder = { Name = "Left Shoulder", Part0 = Torso, Part1 = LeftArm, Enabled = false }
+		Subject.LeftHand = { Name = "LeftHand", Part0 = LeftArm, Part1 = LeftHand, Enabled = true }
+		Subject["Left Arm"] = LeftArm
 		Subject.RagdollJoints = {}
 		local Animate = { Enabled = AnimateEnabled, Parent = Subject, IsA = function(_Self: any, Class: string): boolean
 			return Class == "LocalScript"
@@ -101,7 +108,7 @@ return function(Source: string, AutoRotateSource: string): string
 		end
 		function Subject:QueryDescendants(Selector: string): { any }
 			if Selector == "Motor6D" then
-				return { self.BodyMotor, self.LeftShoulder }
+				return { self.BodyMotor, self.LeftShoulder, self.LeftHand }
 			end
 			return self.RagdollJoints
 		end
@@ -203,13 +210,17 @@ return function(Source: string, AutoRotateSource: string): string
 	Check(#Service.RecoveryReady.Calls == 0, "Confirmation waits for the server ragdoll constraints to disappear")
 	Subject.RagdollJoints = {}
 	Check(#Service.RecoveryReady.Calls == 0, "Confirmation waits for a simulation step after the rig is restored")
+	Subject.LeftHand.Part1.AssemblyRootPart = Subject.LeftHand.Part1
+	PostSimulation:Fire()
+	Check(#Service.RecoveryReady.Calls == 0, "The one-arm hand must still reconnect to its arm")
+	Subject.LeftHand.Part1.AssemblyRootPart = Subject.LeftShoulder.Part1
 	Subject.Humanoid:ChangeState("Running")
 	PostSimulation:Fire()
 	Check(#Service.RecoveryReady.Calls == 0 and Subject.Humanoid.State == "Physics",
 		"Recovery restores Physics before confirming a rig that became active during the transfer")
 	PostSimulation:Fire()
 	Check(#Service.RecoveryReady.Calls == 1 and Service.RecoveryReady.Calls[1][1] == Subject,
-		"The owner confirms a restored rig while allowing the intentional one-arm stance")
+		"The owner confirms the restored rig with the hand still attached to the separate one-arm assembly")
 	PostSimulation:Fire()
 	Check(#Service.RecoveryReady.Calls == 1, "Each preparation is confirmed only once")
 	Check(Subject.PrimaryPart.CFrame == "updated-frame"

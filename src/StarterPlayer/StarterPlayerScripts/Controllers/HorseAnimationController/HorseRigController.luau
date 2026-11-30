@@ -121,6 +121,7 @@ export type Rig = {
 	LastFrame: CFrame,
 	Normal: Vector3,
 	BodyOffset: number,
+	GaitBounce: number,
 	BalanceOffset: number,
 	Balance: HorseBalanceController.State,
 	Epoch: number,
@@ -346,7 +347,7 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		Poses = Poses, Original = Original, Feet = {}, Targets = Targets, Params = Params, Scale = Scale,
 		Phase = 0, Speed = 0, Gallop = 0, Sprint = 0, Frequency = Settings.MinimumFrequency,
 		Velocity = Vector3.zero, Quality = -1, Elapsed = 0, ProbeElapsed = 0,
-		LastFrame = Root.CFrame, Normal = Vector3.yAxis, BodyOffset = 0, BalanceOffset = 0,
+		LastFrame = Root.CFrame, Normal = Vector3.yAxis, BodyOffset = 0, GaitBounce = 0, BalanceOffset = 0,
 		Balance = HorseBalanceController.Create(),
 		Epoch = Model:GetAttribute("GaitEpoch") or workspace:GetServerTimeNow(),
 		Smooth = false,
@@ -405,7 +406,6 @@ local function PoseBody(Rig: Rig, DeltaTime: number, Now: number, LookDirection:
 	local Pulse = Blend(TrotPulse, RunPulse, Rig.Gallop)
 	local HeadPulse = Blend(math.sin(Rig.Phase * math.pi * 4 + 0.5), math.sin(Rig.Phase * math.pi * 2 + 0.5), Rig.Gallop)
 	HeadPulse = Blend(HeadPulse, math.cos((Rig.Phase - Running.SuspensionPhase) * math.pi * 2), Rig.Gallop * Rig.Sprint)
-	local Bounce = Rig.Motion.Bounce
 	local Time = if Now > 0 then Now - Rig.Epoch else Rig.MotionTime
 	local Breath = math.sin(Time * math.pi * 2 / Settings.Idle.BreathingPeriod)
 	local Normal = Rig.Normal
@@ -425,9 +425,12 @@ local function PoseBody(Rig: Rig, DeltaTime: number, Now: number, LookDirection:
 	local Breathing = (Breath - 0.5) * Settings.Idle.BreathingLift * Rig.IdleWeight
 	local RunningLift = Running.BodyLift * Rig.Gallop * Rig.Sprint * Weight
 	Rig.BalanceOffset = GetBalanceOffset(Rig, DeltaTime)
-	local TargetOffset = (Drop + Pulse * Bounce * Weight + Breathing + RunningLift) * Rig.Scale
-		+ Rig.Prediction.BodyLift + Rig.BalanceOffset
-	Rig.BodyOffset += (TargetOffset - Rig.BodyOffset) * (1 - math.exp(-12 * DeltaTime))
+	local GaitOffset = Pulse * Rig.Motion.Bounce * Weight * Rig.Scale
+	local TargetOffset = (Drop + Breathing + RunningLift) * Rig.Scale + GaitOffset + Rig.Prediction.BodyLift + Rig.BalanceOffset
+	local BodyAlpha = 1 - math.exp(-12 * DeltaTime)
+	-- The camera uses the same filtered gait motion without the terrain and breathing offsets.
+	Rig.GaitBounce += (GaitOffset - Rig.GaitBounce) * BodyAlpha
+	Rig.BodyOffset += (TargetOffset - Rig.BodyOffset) * BodyAlpha
 
 	local Rest = Rig.Root.CFrame * Rig.BodyRest
 	local BodyPitch = math.cos(Rig.Phase * math.pi * 2) * Rig.Motion.BodyPitch * Weight

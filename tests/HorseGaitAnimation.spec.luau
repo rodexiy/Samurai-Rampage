@@ -42,12 +42,22 @@ return function(Animator: any): string
 			Active = Animator.Create(Horse, Targets)
 			local Frequencies = {}
 			for Index, Multiplier in { Config.Gaits.TrotSpeed / Stats.Speed, Config.Gaits.GallopMultiplier, 1 } do
-				for _ = 1, 150 do
+				local Rises, Cycles = 0, 0
+				for Frame = 1, 150 do
+					local PreviousPhase, PreviousBounce = Active.Phase, Active.GaitBounce
 					Horse:PivotTo(Horse:GetPivot() - Vector3.zAxis * Stats.Speed * Multiplier / 60)
 					Animator.Update(Active, 1 / 60, 0, 2, true)
+					if Index == 1 and Frame > 90 then
+						Cycles += (Active.Phase - PreviousPhase) % 1
+						if PreviousBounce <= 0 and Active.GaitBounce > 0 then
+							Rises += 1
+						end
+					end
 				end
 				if Index == 1 then
 					Check(Active.Gallop < 0.01, "Default movement is a diagonal trot for tier " .. Tier)
+					Check(Rises >= 2 and math.abs(Rises - 2 * Cycles) < 1.1,
+						"The camera bounce follows both rises in the animated trot cycle for tier " .. Tier)
 				else
 					Check(Active.Gallop > 0.99, "Holding Shift and running use the gallop cycle")
 				end

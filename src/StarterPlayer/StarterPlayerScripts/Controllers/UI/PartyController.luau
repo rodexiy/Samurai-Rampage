@@ -1,20 +1,22 @@
-local Teams = game:GetService("Teams")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local Collector = require(ReplicatedStorage.Shared.Collector)
 
 local PartyController = Knit.CreateController({
 	Name = "PartyController",
 })
 
-local Player = game.Players.LocalPlayer
-local PlayerGui
-local Hud
-local Menu
+local Player = Players.LocalPlayer
 local PartyHud
 local PartyMenu
+local Request: ImageLabel
 
 local PartyService
 
 local PartyData = nil
+local InviteFrom: Player?
 
 function PartyController:RemovePlayer(PlayerName: string)
 	local Template = PartyHud.content:FindFirstChild(PlayerName)
@@ -22,59 +24,74 @@ function PartyController:RemovePlayer(PlayerName: string)
 		Template:Destroy()
 	end
 
-	local Player = game.Players:FindFirstChild(PlayerName)
-	if Player then
-		self:RemovePartyBillboard(Player)
-	end
+	self:RemovePartyBillboard(PlayerName)
 end
-
-local Collector = require(game.ReplicatedStorage.Shared.Collector)
 
 local Billboards = {}
 local Connections = {}
 
-function PartyController:RemovePartyBillboard(Player: Player)
-	local _Billboard = Billboards[Player.Name]
-	if _Billboard then
-		_Billboard:Destroy()
+function PartyController:RemovePartyBillboard(PlayerName: string)
+	local Billboard = Billboards[PlayerName]
+	if Billboard then
+		Billboards[PlayerName] = nil
+		Billboard:Destroy()
 	end
 
-	Connections[Player.Name]:Destroy()
-	Connections[Player.Name] = nil
+	local Connection = Connections[PlayerName]
+	if Connection then
+		Connections[PlayerName] = nil
+		Connection:Destroy()
+	end
 end
 
-function PartyController:AddPartyBillboard(Player: Player)
-	local _Billboard = Billboards[Player.Name]
-	if _Billboard then
-		if _Billboard.Parent == nil or _Billboard.Parent.Parent == nil then
-			_Billboard:Destroy()
-			Billboards[Player.Name] = nil
+function PartyController:AddPartyBillboard(Member: Player)
+	local Character = Member.Character
+	local Existing = Billboards[Member.Name]
+	if Existing then
+		if Character and Existing.Parent == Character then
+			return
+		end
+		Existing:Destroy()
+		Billboards[Member.Name] = nil
+	end
+
+	if not Connections[Member.Name] then
+		local PlayerName = Member.Name
+		local MemberConnections = Collector.new()
+		Connections[PlayerName] = MemberConnections
+		local function OnCharacterAdded(NewCharacter: Model)
+			if NewCharacter.PrimaryPart then
+				self:AddPartyBillboard(Member)
+			else
+				MemberConnections:Add(NewCharacter:GetPropertyChangedSignal("PrimaryPart"):Once(function()
+					if Member.Character == NewCharacter then
+						self:AddPartyBillboard(Member)
+					end
+				end))
+			end
+		end
+		MemberConnections:Add(Member.CharacterAdded:Connect(OnCharacterAdded))
+
+		MemberConnections:Add(Member.Destroying:Connect(function()
+			self:RemovePlayer(PlayerName)
+		end))
+		if Character and not Character.PrimaryPart then
+			OnCharacterAdded(Character)
 		end
 	end
 
-	if not Connections[Player.Name] then
-		local PlayerName = Player.Name
-		Connections[PlayerName] = Collector.new()
-		Connections[PlayerName]:Add(Player.CharacterAdded:Connect(function()
-			self:AddPartyBillboard(Player)
-		end))
-
-		Connections[PlayerName]:Add(Player.Destroying:Connect(function()
-			if Billboards[PlayerName] then
-				Billboards[PlayerName]:Destroy()
-			end
-			Connections[PlayerName]:Destroy()
-			Connections[PlayerName] = nil
-		end))
+	local Root = Character and Character.PrimaryPart
+	if not Root then
+		return
 	end
 
-	local Billboard: BillboardGui = game.ReplicatedStorage.Assets.Billboards.Party:Clone()
-	Billboard.Adornee = Player.Character:WaitForChild("HumanoidRootPart")
-	Billboard.PlayerToHideFrom = Player
-	Billboard.Icon.ImageColor3 = Player:GetAttribute("PartyColor") or Color3.fromRGB(255, 255, 255)
-	Billboard.Parent = Player.Character
+	local Billboard: BillboardGui = ReplicatedStorage.Assets.Billboards.Party:Clone()
+	Billboard.Adornee = Root
+	Billboard.PlayerToHideFrom = Member
+	Billboard.Icon.ImageColor3 = Member:GetAttribute("PartyColor") or Color3.fromRGB(255, 255, 255)
+	Billboard.Parent = Character
 
-	Billboards[Player.Name] = Billboard
+	Billboards[Member.Name] = Billboard
 end
 
 function PartyController:LoadParty()
@@ -83,7 +100,7 @@ function PartyController:LoadParty()
 	end
 
 	for _, Template in PartyHud.content:GetChildren() do
-		if Template:IsA("Frame") then
+		if Template:IsA("ImageLabel") then
 			local found = false
 			for _, Member in PartyData.Members do
 				if Member.Name == Template.Name then
@@ -99,11 +116,11 @@ function PartyController:LoadParty()
 	end
 
 	for _, Member in PartyData.Members do
+		self:AddPartyBillboard(Member)
 		if PartyHud.content:FindFirstChild(Member.Name) then
 			continue
 		end
 
-		PartyController:AddPartyBillboard(Member)
 		local Template = PartyHud.Template:Clone()
 		Template.Name = Member.Name
 		Template.PlayerName.TextColor3 = Member:GetAttribute("PartyColor") or Color3.fromRGB(255, 255, 255)
@@ -118,16 +135,16 @@ function PartyController:LoadParty()
 end
 
 function PartyController:CreateParty()
-	PartyData = PartyService:CreateParty()
-	if PartyData then
-		PartyMenu.InviteBG.Visible = true
-		PartyMenu.CreateParty.Visible = false
-		PartyMenu.LeaveParty.Visible = true
-		PartyMenu.LeaveParty.Active = true
-		PartyMenu.Invite.Visible = true
+	local Party = PartyService:CreateParty()
+	if not Party then
+		return
 	end
 
-	PartyController:LoadParty()
+	PartyData = Party
+	self:Joined()
+	PartyMenu.InviteBG.Visible = true
+	PartyMenu.Invite.Visible = true
+	self:LoadParty()
 end
 
 function PartyController:LeftParty()
@@ -138,8 +155,8 @@ function PartyController:LeftParty()
 	PartyMenu.LeaveParty.Visible = false
 	PartyMenu.InviteBG.Visible = false
 
-	PartyMenu.CreateParty.Active = true
 	PartyMenu.LeaveParty.Active = false
+	PartyMenu.Invite.Text = ""
 	PartyMenu.InvitePlaceholder.Text = ""
 	PartyMenu.Invite.Visible = false
 	for _, Template in PartyHud.content:GetChildren() do
@@ -149,28 +166,38 @@ function PartyController:LeftParty()
 	end
 end
 
-local InviteFrom
-function PartyController:ReceivedInvite(Leader)
-	InviteFrom = Leader
-	PartyHud.Request.Message.Text = Leader.Name .. " Invited you to a party!"
+function PartyController:ReceivedInvite(Leader: Player)
+	if not Leader or PartyData then
+		return
+	end
 
-	PartyHud.Request.Visible = true
+	InviteFrom = Leader
+	Request.Message.Text = Leader.Name .. " invited you to a party!"
+	Request.Visible = true
+end
+
+local function CloseInvite(): Player?
+	local Leader = InviteFrom
+	InviteFrom = nil
+	Request.Visible = false
+	return Leader
 end
 
 function PartyController:PartyAccept()
-	PartyHud.Request.Visible = false
-
-	PartyService:JoinParty(InviteFrom)
-	InviteFrom = nil
+	local Leader = CloseInvite()
+	if Leader then
+		PartyService:JoinParty(Leader)
+	end
 end
 function PartyController:PartyDecline()
-	PartyHud.Request.Visible = false
-
-	PartyService:DeclineInvite(InviteFrom)
-	InviteFrom = nil
+	local Leader = CloseInvite()
+	if Leader then
+		PartyService:DeclineInvite(Leader)
+	end
 end
 
 function PartyController:Joined()
+	CloseInvite()
 	PartyMenu.CreateParty.Visible = false
 	PartyMenu.CreateParty.Active = false
 	PartyMenu.LeaveParty.Visible = true
@@ -181,19 +208,25 @@ function PartyController.KnitInit()
 	PartyService = Knit.GetService("PartyService")
 end
 
-function autofill(text)
-	if text == "" then
+local function Autofill(Text: string): string
+	if Text == "" then
 		return ""
 	end
-	for _, v in game.Players:GetPlayers() do
-		if v == Player then
+	local Query = string.lower(Text)
+	local Suggestion = ""
+	for _, Candidate in Players:GetPlayers() do
+		if Candidate == Player then
 			continue
 		end
-		if string.find(v.Name, text) then
-			return v.Name
+		local Name = string.lower(Candidate.Name)
+		if Name == Query then
+			return Candidate.Name
+		end
+		if Suggestion == "" and string.find(Name, Query, 1, true) then
+			Suggestion = Candidate.Name
 		end
 	end
-	return ""
+	return Suggestion
 end
 
 function PartyController:BindInviteBox()
@@ -201,13 +234,16 @@ function PartyController:BindInviteBox()
 
 	local PlayerNameToInvite = ""
 	Invite:GetPropertyChangedSignal("Text"):Connect(function()
-		PlayerNameToInvite = autofill(Invite.Text)
+		PlayerNameToInvite = Autofill(Invite.Text)
 		PartyMenu.InvitePlaceholder.Text = PlayerNameToInvite
 	end)
 
-	Invite.FocusLost:Connect(function(enterPressed)
+	Invite.FocusLost:Connect(function(enterPressed: boolean)
 		if enterPressed then
-			PartyService:InvitePlayer(game.Players:FindFirstChild(PlayerNameToInvite))
+			local Invited = Players:FindFirstChild(PlayerNameToInvite)
+			if Invited and Invited:IsA("Player") then
+				PartyService:InvitePlayer(Invited)
+			end
 			PlayerNameToInvite = ""
 			PartyMenu.Invite.Text = PlayerNameToInvite
 			PartyMenu.InvitePlaceholder.Text = PlayerNameToInvite
@@ -216,11 +252,20 @@ function PartyController:BindInviteBox()
 end
 
 function PartyController.KnitStart()
-	PlayerGui = Player:WaitForChild("PlayerGui")
-	Hud = PlayerGui:WaitForChild("Hud")
-	Menu = PlayerGui:WaitForChild("Menu")
+	local PlayerGui = Player:WaitForChild("PlayerGui")
+	local Hud = PlayerGui:WaitForChild("Hud")
+	local Menu = PlayerGui:WaitForChild("Menu")
 	PartyHud = Hud:WaitForChild("Party")
 	PartyMenu = Menu:WaitForChild("Meditate")
+	Request = PartyHud:WaitForChild("Request") :: ImageLabel
+	local Accept = Request:WaitForChild("Accept") :: TextButton
+	local Decline = Request:WaitForChild("Decline") :: TextButton
+	Accept.Activated:Connect(function()
+		PartyController:PartyAccept()
+	end)
+	Decline.Activated:Connect(function()
+		PartyController:PartyDecline()
+	end)
 
 	PartyService.Update:Connect(function(Party)
 		PartyData = Party
@@ -229,7 +274,7 @@ function PartyController.KnitStart()
 	PartyService.LeftParty:Connect(function()
 		PartyController:LeftParty()
 	end)
-	PartyService.Invited:Connect(function(Leader)
+	PartyService.Invited:Connect(function(Leader: Player)
 		PartyController:ReceivedInvite(Leader)
 	end)
 	PartyService.Joined:Connect(function()

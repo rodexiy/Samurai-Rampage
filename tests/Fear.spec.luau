@@ -32,8 +32,16 @@ return function(Sources: { [string]: string }): string
 	end
 
 	local Attributes = {}
+	local CharacterAttributes = { DefaultWalkSpeed = 12, RunningWalkSpeed = 24, Stamina = 100, Weapon = "Katana" }
+	local Humanoid = { WalkSpeed = 12, MoveDirection = { Magnitude = 1 } }
+	local Character = {
+		SetAttribute = function(_Self: any, Name: string, Value: any) CharacterAttributes[Name] = Value end,
+		GetAttribute = function(_Self: any, Name: string): any return CharacterAttributes[Name] end,
+		FindFirstChildWhichIsA = function(_Self: any, Name: string): any return if Name == "Humanoid" then Humanoid else nil end,
+	}
 	local Player = {
 		Name = "Samurai",
+		Character = Character,
 		IsA = function(_Self: any, Name: string): boolean return Name == "Player" end,
 		CharacterAdded = Signal(),
 		CharacterRemoving = Signal(),
@@ -45,6 +53,7 @@ return function(Sources: { [string]: string }): string
 		PlayerAdded = Signal(),
 		PlayerRemoving = Signal(),
 		GetPlayers = function(): { any } return { Player } end,
+		GetPlayerFromCharacter = function(_Self: any, Target: any): any return if Target == Character then Player else nil end,
 	}
 	Player.Parent = Players
 
@@ -84,7 +93,10 @@ return function(Sources: { [string]: string }): string
 		CreateController = function(Controller: any): any return Controller end,
 		CreateSignal = Signal,
 	}
-	local ReplicatedStorage = { Packages = { Knit = Knit } }
+	local ReplicatedStorage = { Packages = { Knit = Knit }, Shared = {
+		BowConfig = { DrawWalkSpeed = 6 }, CrouchConfig = { WalkSpeed = 6 }, SkillTreeConfig = {},
+		KickConfig = {}, EgoConfig = {}, StatProgression = {},
+	} }
 	local Environment = setmetatable({
 		game = { GetService = function(_Self: any, Name: string): any
 			return if Name == "Players" then Players else ReplicatedStorage
@@ -98,6 +110,10 @@ return function(Sources: { [string]: string }): string
 		return Chunk()
 	end
 
+	local CharacterShared = Load(Sources.CharacterShared, Environment)
+	ReplicatedStorage.Shared.CharacterShared = CharacterShared
+	ReplicatedStorage.Shared.Validate = Load(Sources.Validate, Environment)
+	local MovementService = Load(Sources.MovementService, Environment)
 	local Service = Load(Sources.Service, Environment)
 	local Updates = {}
 	Service.Client.FearChanged:Connect(function(Target: any, Level: number)
@@ -139,6 +155,30 @@ return function(Sources: { [string]: string }): string
 	Advance(3)
 	Check(Service:GetFear(Player) == 0 and #Updates == Count, "Leaving removes state and cancels timers")
 	Players.PlayerAdded:Fire(Player)
+
+	Service:SetFear(Player, 60)
+	CharacterShared:UpdateWalkspeed(Character)
+	Check(CharacterAttributes.TargetWalkSpeed == 12, "Fear at 60 leaves walking speed unchanged")
+	Service:SetFear(Player, 61)
+	Check(CharacterAttributes.TargetWalkSpeed == 6, "Fear above 60 halves walking speed")
+	Service:SetFear(Player, 90)
+	MovementService:Run(Character, true)
+	CharacterShared:UpdateWalkspeed(Character)
+	Check(CharacterAttributes.Running and CharacterAttributes.TargetWalkSpeed == 12,
+		"At 90 fear, sprinting is allowed at half speed")
+	Service:SetFear(Player, 92)
+	Check(not CharacterAttributes.Running and CharacterAttributes.TargetWalkSpeed == 6,
+		"Fear above 90 stops an active sprint and returns to half walking speed")
+	MovementService:Run(Character, true)
+	Check(not CharacterAttributes.Running, "The server rejects sprint requests above 90 fear")
+	Advance(1)
+	Check(not CharacterAttributes.Running, "Decay to 90 does not restart the interrupted sprint")
+	MovementService:Run(Character, true)
+	Check(CharacterAttributes.Running, "Decay to 90 allows a new sprint")
+	Advance(15)
+	Check(CharacterAttributes.TargetWalkSpeed == 24, "Decay to 60 restores full sprint speed")
+	MovementService:Run(Character, false)
+	CharacterShared:UpdateWalkspeed(Character)
 
 	Knit.GetService = function(): any
 		return Service

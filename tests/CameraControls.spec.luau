@@ -9,10 +9,15 @@ return function(ProductionSource: string): string
 	Root.Anchored = false
 	Root.Parent = Character
 	Character.PrimaryPart = Root
+	local HeadSubject = Instance.new("Part")
+	HeadSubject.Anchored = true
+	HeadSubject.Parent = Character
 	local Attributes = {}
 	local FirstPerson, Menu, RightMouse = false, false, false
 	local Now = 0
+	local GaitBounce = 0
 	local Player = {
+		CameraMinZoomDistance = 0.5, CameraMaxZoomDistance = 12,
 		GetAttribute = function(_Self: any, Name: string): any return Attributes[Name] end,
 		FindFirstChildWhichIsA = function(): any return nil end,
 	}
@@ -44,15 +49,21 @@ return function(ProductionSource: string): string
 		GetState = function(): Enum.HumanoidStateType
 			return Enum.HumanoidStateType.Running
 		end }
-	local Camera = { CameraType = Enum.CameraType.Custom, CFrame = CFrame.identity }
+	local Camera = { CameraType = Enum.CameraType.Custom, CFrame = CFrame.identity,
+		Focus = CFrame.identity, CameraSubject = Humanoid, FieldOfView = 70 }
 	local Dependencies = {
-		Players = { LocalPlayer = Player }, Input = Input, Workspace = { CurrentCamera = Camera },
+		Players = { LocalPlayer = Player }, Input = Input,
+		Workspace = { CurrentCamera = Camera, Spherecast = function(): RaycastResult? return nil end },
 		Knit = { CreateController = function(Controller: any): any return Controller end },
 		CameraUtils = Utils,
 		FirstPerson = { IsFirstPerson = function(): boolean return FirstPerson end },
 		Clock = function(): number return Now end,
-		Character = Character, Root = Root, Humanoid = Humanoid,
+		Character = Character, Root = Root, Humanoid = Humanoid, HeadSubject = HeadSubject,
 		Hotbar = { IsSelectingSlot = function(): boolean return Menu end },
+		HorseAnimation = { GetRiderGaitBounce = function(_Self: any, RiderRoot: BasePart): number
+			assert(RiderRoot == Root, "The camera requests gait motion for its own rider")
+			return GaitBounce
+		end },
 	}
 	local Source = string.gsub(ProductionSource, 'local Players = game:GetService%("Players"%)', "local Players = Dependencies.Players")
 	Source = string.gsub(Source, 'local UserInputService = game:GetService%("UserInputService"%)', "local UserInputService = Dependencies.Input")
@@ -66,8 +77,11 @@ return function(ProductionSource: string): string
 	end
 	Source = string.gsub(Source, "return CameraController%s*$", [[
 Character, RootPart, Humanoid, HotbarController = Dependencies.Character, Dependencies.Root, Dependencies.Humanoid, Dependencies.Hotbar
+Torso, HeadSubject = Dependencies.Root, Dependencies.HeadSubject
+HorseAnimationController = Dependencies.HorseAnimation
 return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=UpdateMenuMouse,
- ReleaseForced=ReleaseForcedMouse, ApplyForced=ApplyForcedShiftLock, ReleaseRotation=ReleaseFirstPersonRotation }
+ ReleaseForced=ReleaseForcedMouse, ApplyForced=ApplyForcedShiftLock, ReleaseRotation=ReleaseFirstPersonRotation,
+ Prepare=PrepareNativeCamera, Present=UpdateShoulderCamera }
 ]])
 	local Module = Instance.new("ModuleScript")
 	Module.Name = "CameraControlsValidation"
@@ -198,6 +212,56 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Menu = false
 		Test.Mouse()
 		Check(Input.MouseBehavior == Enum.MouseBehavior.Default, "Closing a menu cannot restore an obsolete centered mouse")
+
+		Attributes.CameraShake, Attributes.FovEffects = true, true
+		Character:SetAttribute("InHorse", true)
+		local Native = CFrame.new(0, 0, 10)
+		Camera.CFrame, Camera.Focus = Native, CFrame.identity
+		local function StepCamera(): number
+			Test.Present(1 / 60)
+			local Bob = Camera.CFrame.Position.Y
+			assert(math.abs(Camera.Focus.Position.Y - Bob) < 0.001, "The focus follows the vertical bob")
+			Test.Prepare(1 / 60)
+			assert(Camera.CFrame == Native and Camera.Focus == CFrame.identity, "Mounted motion never accumulates in native camera input")
+			return Bob
+		end
+		Root.AssemblyLinearVelocity = Vector3.new(0, -30, 0)
+		Check(StepCamera() == 0 and Camera.FieldOfView == 70, "Vertical motion alone does not drive either mounted effect")
+		Root.AssemblyLinearVelocity = Vector3.new(17.6, 0, 0)
+		local MinBob, MaxBob = 0, 0
+		for Frame = 1, 120 do
+			GaitBounce = 0.15 * math.sin(Frame * 0.44)
+			local Bob = StepCamera()
+			assert(math.abs(Bob - GaitBounce) < 0.001, "The camera matches this frame's horse animation sample")
+			MinBob, MaxBob = math.min(MinBob, Bob), math.max(MaxBob, Bob)
+		end
+		local TrotFov = Camera.FieldOfView
+		Check(MinBob < -0.1 and MaxBob > 0.1 and TrotFov > 70, "Trotting bobs vertically and opens the field of view")
+		Root.AssemblyLinearVelocity = Vector3.new(80, 0, 0)
+		for _ = 1, 120 do
+			StepCamera()
+		end
+		Check(Camera.FieldOfView > TrotFov and math.abs(Camera.FieldOfView - 82) < 0.001
+			and Test.Controller:GetBaseFieldOfView(Camera) == 70, "Galloping widens FOV without accumulating into the base")
+		Attributes.CameraShake = false
+		Camera.FieldOfView = 62
+		Check(StepCamera() == 0 and math.abs(Camera.FieldOfView - 74) < 0.001,
+			"Camera shake can be disabled independently and FOV composes with the latest zoom")
+		Character:SetAttribute("InHorse", false)
+		Check(StepCamera() == 0 and Camera.FieldOfView > 62 and Camera.FieldOfView < 74, "Dismount smooths the FOV back down")
+		for _ = 1, 120 do
+			StepCamera()
+		end
+		Check(Camera.FieldOfView == 62, "Dismount restores the exact latest base FOV")
+		Character:SetAttribute("InHorse", true)
+		StepCamera()
+		Attributes.FovEffects = false
+		Check(StepCamera() == 0 and Camera.FieldOfView == 62, "The FOV setting removes the mounted zoom")
+		Attributes.FovEffects = true
+		StepCamera()
+		Camera.CameraType = Enum.CameraType.Scriptable
+		Test.Present(1 / 60)
+		Check(Camera.FieldOfView == 62 and Camera.CFrame == Native, "Scripted cameras take over without either mounted effect")
 	end)
 	Fixture:Destroy()
 	Module:Destroy()

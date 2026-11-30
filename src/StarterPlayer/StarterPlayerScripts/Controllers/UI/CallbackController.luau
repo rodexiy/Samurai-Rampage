@@ -1,14 +1,14 @@
-local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local CallbackController = Knit.CreateController({
 	Name = "CallbackController",
 })
 
-local Player = game.Players.LocalPlayer
+local Player = Players.LocalPlayer
 local PlayerGui
-local Menu
 
 local GamepassService
 local PartyService
@@ -26,15 +26,15 @@ local Callbacks = {
 		InventoryController:ChangeTab(button.Name)
 	end,
 
-	Equip = function(button)
+	Equip = function()
 		InventoryController:EquipItem()
 	end,
 
-	EquipLeft = function(button)
+	EquipLeft = function()
 		InventoryController:EquipLeftItem()
 	end,
 
-	EquipLeftButton = function(button)
+	EquipLeftButton = function()
 		InventoryController:EquipLeftItem()
 	end,
 
@@ -42,19 +42,11 @@ local Callbacks = {
 		GamepassService:BuyGamepass(Button.Name)
 	end,
 
-	CreateParty = function(button: TextButton)
+	CreateParty = function()
 		PartyController:CreateParty()
 	end,
-	LeaveParty = function(button: TextButton)
+	LeaveParty = function()
 		PartyService:LeaveParty()
-	end,
-
-	AcceptParty = function(button: TextButton)
-		PartyController:PartyAccept()
-	end,
-
-	DeclineParty = function(button: TextButton)
-		PartyController:PartyDecline()
 	end,
 
 	AbandonQuest = function()
@@ -109,7 +101,7 @@ end
 
 function CallbackController.KnitStart()
 	PlayerGui = Player:WaitForChild("PlayerGui")
-	Menu = PlayerGui:WaitForChild("Menu")
+	PlayerGui:WaitForChild("Menu")
 
 	repeat
 		task.wait()

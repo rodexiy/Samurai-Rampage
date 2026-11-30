@@ -95,13 +95,13 @@ function Validate:CanEquipWeapon(Character: Model, AllowRangedSwitch: boolean?):
 		and IsSkillStateValid(Character)
 end
 
-function Validate:CanRun(Character: Model)
-	if not self:CanPerformIntroAction(Character, "Run") then
+function Validate:CanRun(Character: Model): boolean
+	if Character:GetAttribute("FearBlocksRun") or not self:CanPerformIntroAction(Character, "Run") then
 		return false
 	end
 
 	if Character:GetAttribute("IntroTutorialAction") then return false end
-	local Humanoid = Character:FindFirstChild("Humanoid")
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	return isFalse(Character, GeneralCantAttributes)
 		and isFalse(Character, {
 			"Crouching",
@@ -114,7 +114,7 @@ function Validate:CanRun(Character: Model)
 			"Climbing",
 		})
 		and Character:GetAttribute("Stamina") > 0
-		and (Character:GetAttribute("IsAI") or (Humanoid and Humanoid.MoveDirection.Magnitude > 0))
+		and (Character:GetAttribute("IsAI") == true or (Humanoid ~= nil and Humanoid.MoveDirection.Magnitude > 0))
 		and IsSkillStateValid(Character)
 end
 

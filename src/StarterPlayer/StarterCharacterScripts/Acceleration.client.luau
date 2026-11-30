@@ -21,7 +21,8 @@ RunService.RenderStepped:Connect(function(DeltaTime: number)
 		return
 	end
 
-	if WalkSpeed > TargetWalkSpeed and TargetWalkSpeed == CharacterShared:GetM1WalkSpeed(Character) then
+	if WalkSpeed > TargetWalkSpeed
+		and TargetWalkSpeed / (Character:GetAttribute("FearWalkSpeedMultiplier") or 1) == CharacterShared:GetM1WalkSpeed(Character) then
 		local DefaultWalkSpeed = Character:GetAttribute("DefaultWalkSpeed") or 12
 		Humanoid.WalkSpeed = math.max(TargetWalkSpeed, WalkSpeed - DefaultWalkSpeed * SpeedDecreaseRate * DeltaTime)
 		return

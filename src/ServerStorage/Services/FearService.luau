@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local FearService = Knit.CreateService({
 	Name = "FearService",
@@ -15,6 +16,25 @@ type FearState = {
 
 local States: { [Player | Model]: FearState } = {}
 local DECAY_PER_SECOND = 2
+local SLOW_THRESHOLD = 60
+local RUN_BLOCK_THRESHOLD = 90
+
+local function UpdateMovement(Character: Model, Level: number)
+	local WalkSpeedMultiplier = if Level > SLOW_THRESHOLD then 0.5 else nil
+	local BlocksRun = if Level > RUN_BLOCK_THRESHOLD then true else nil
+	if Character:GetAttribute("FearWalkSpeedMultiplier") == WalkSpeedMultiplier
+		and Character:GetAttribute("FearBlocksRun") == BlocksRun then
+		return
+	end
+
+	Character:SetAttribute("FearWalkSpeedMultiplier", WalkSpeedMultiplier)
+	Character:SetAttribute("FearBlocksRun", BlocksRun)
+	if BlocksRun then
+		Character:SetAttribute("Running", false)
+	end
+
+	CharacterShared:UpdateWalkspeed(Character)
+end
 
 local function StopDecay(State: FearState)
 	if State.DecayTask then
@@ -73,8 +93,15 @@ function FearService:SetFear(Player: Player | Model, Level: number): number
 	State.Level = NewLevel
 	Player:SetAttribute("Fear", NewLevel)
 
-	if Changed and IsPlayer then
-		FearService.Client.FearChanged:Fire(Player, NewLevel)
+	if IsPlayer then
+		local Character = Player.Character
+		if Character then
+			UpdateMovement(Character, NewLevel)
+		end
+
+		if Changed then
+			FearService.Client.FearChanged:Fire(Player, NewLevel)
+		end
 	end
 
 	if NewLevel > 0 then

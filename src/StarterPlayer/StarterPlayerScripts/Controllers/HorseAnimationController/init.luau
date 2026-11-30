@@ -12,6 +12,7 @@ local HorseAnimationController = Knit.CreateController({ Name = "HorseAnimationC
 local Settings = HorseConfig.Animation
 local Tracked: { [Model]: boolean } = {}
 local Rigs: { [Model]: HorseRigController.Rig } = {}
+local LocalRiderRig: HorseRigController.Rig?
 local TargetFolder: Folder
 local LookEvent: UnreliableRemoteEvent
 local LookModel: Model? = nil
@@ -58,6 +59,9 @@ local function RemoveHorse(Object: Instance)
 
 	local Rig = Rigs[Object]
 	if Rig then
+		if LocalRiderRig == Rig then
+			LocalRiderRig = nil
+		end
 		HorseRigController.Destroy(Rig)
 		Rigs[Object] = nil
 	end
@@ -88,8 +92,9 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 		if not Model:IsDescendantOf(workspace) then
 			continue
 		end
-		local LocalRider = Settings.SmoothLocalRider and Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId
-		if LocalRider ~= RenderPass then
+		local LocalRider = Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId
+		local Smooth = Settings.SmoothLocalRider and LocalRider
+		if Smooth ~= RenderPass then
 			continue
 		end
 
@@ -101,8 +106,11 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 		if not Rig or not Rig.Root.Parent then
 			continue
 		end
+		if LocalRider then
+			LocalRiderRig = Rig
+		end
 
-		local Quality = if LocalRider then 2 else GetQuality(Rig.Root, Camera)
+		local Quality = if Smooth then 2 else GetQuality(Rig.Root, Camera)
 		if Quality == 0 then
 			HorseRigController.SetQuality(Rig, 0)
 			continue
@@ -113,9 +121,19 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 			local Elapsed = Rig.Elapsed
 			Rig.Elapsed = 0
 			local Look = GetRiderLook(Model, Rig.Root, Camera, Elapsed, Now)
-			HorseRigController.Update(Rig, Elapsed, Now, Quality, LocalRider, Look)
+			HorseRigController.Update(Rig, Elapsed, Now, Quality, Smooth, Look)
 		end
 	end
+end
+
+function HorseAnimationController:GetRiderGaitBounce(RiderRoot: BasePart): number?
+	local Rig = LocalRiderRig
+	local Joint = Rig and Rig.Rider.Joint
+	if Rig and Rig.Quality > 0 and Joint and Joint.Parent and Joint.Part1 == RiderRoot
+		and Rig.Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId then
+		return Rig.GaitBounce
+	end
+	return nil
 end
 
 function HorseAnimationController.KnitStart()
@@ -134,8 +152,8 @@ function HorseAnimationController.KnitStart()
 	RunService.PreSimulation:Connect(function(DeltaTime: number)
 		Animate(DeltaTime, false)
 	end)
-	-- The rider's visible bones follow rendering, without advancing the rig twice.
-	RunService.PreRender:Connect(function(DeltaTime: number)
+	-- Update the mounted pose before the camera samples this frame's gait motion.
+	RunService:BindToRenderStep("LocalHorseAnimation", Enum.RenderPriority.Camera.Value - 3, function(DeltaTime: number)
 		Animate(DeltaTime, true)
 	end)
 end

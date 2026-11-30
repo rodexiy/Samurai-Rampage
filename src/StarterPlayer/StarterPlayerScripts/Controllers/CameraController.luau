@@ -28,6 +28,10 @@ local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
 local POST_ATTACK_FACING_DURATION = 2
 local COLLISION_RADIUS = 0.35
+local HORSE_CAMERA_MIN_SPEED = 1
+local HORSE_CAMERA_MAX_SPEED = 80
+local HORSE_FOV_MAX_OFFSET = 12
+local HORSE_BOB_MAX_OFFSET = 0.36
 
 local Player = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -73,6 +77,7 @@ local MenuMouseApplied = false
 local SavedMenuMouseIcon: boolean? = nil
 local HotbarController
 local IntroCutsceneController
+local HorseAnimationController
 local BowDrawStarted: number? = nil
 local BowDrawSeed = 0
 local BowFocusZoom = false
@@ -84,6 +89,11 @@ local AppliedBowSensitivity: number? = nil
 local SmoothedBowSway = CFrame.identity
 local LastShakeTime: number? = nil
 local FearShakeStrength = 0
+local HorseBobOffset = 0
+local HorseFovOffset = 0
+local HorseFovCamera: Camera?
+local HorseFovBase: number?
+local HorseFovPresented: number?
 
 local function IsMenuMouseUnlocked(): boolean
 	local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
@@ -213,6 +223,56 @@ local function IsGameplayCamera(): boolean
 	return Camera.CameraType == Enum.CameraType.Custom or Character:GetAttribute("LockedOnEnemy") == true
 end
 
+function CameraController:GetBaseFieldOfView(Target: Camera): number
+	local FieldOfView = Target.FieldOfView
+	-- An intervening zoom tween may already have written a new base for this frame.
+	if Target == HorseFovCamera and FieldOfView == HorseFovPresented and HorseFovBase then
+		return HorseFovBase
+	end
+	return FieldOfView
+end
+
+local function ClearHorseFieldOfView()
+	if HorseFovCamera and HorseFovCamera.FieldOfView == HorseFovPresented and HorseFovBase then
+		HorseFovCamera.FieldOfView = HorseFovBase
+	end
+	HorseFovCamera, HorseFovBase, HorseFovPresented = nil, nil, nil
+end
+
+local function ResetHorseCamera()
+	ClearHorseFieldOfView()
+	HorseBobOffset, HorseFovOffset = 0, 0
+end
+
+local function UpdateHorseCamera(CurrentCamera: Camera, MountedRoot: BasePart?, DeltaTime: number): number
+	local MountSpeed = if MountedRoot then (MountedRoot.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude else 0
+	local SpeedRatio = (MountSpeed - HORSE_CAMERA_MIN_SPEED) / (HORSE_CAMERA_MAX_SPEED - HORSE_CAMERA_MIN_SPEED)
+	local FovTarget = HORSE_FOV_MAX_OFFSET * math.clamp(SpeedRatio, 0, 1)
+	HorseFovOffset = if Player:GetAttribute("FovEffects")
+		then HorseFovOffset + (FovTarget - HorseFovOffset) * SmoothingAlpha(6, DeltaTime) else 0
+	if HorseFovOffset > 0.01 then
+		local Base = CameraController:GetBaseFieldOfView(CurrentCamera)
+		CurrentCamera.FieldOfView = math.clamp(Base + HorseFovOffset, 1, 120)
+		HorseFovCamera, HorseFovBase, HorseFovPresented = CurrentCamera, Base, CurrentCamera.FieldOfView
+	else
+		HorseFovOffset = 0
+		ClearHorseFieldOfView()
+	end
+
+	if Player:GetAttribute("CameraShake") then
+		local GaitBounce = MountedRoot and HorseAnimationController:GetRiderGaitBounce(MountedRoot)
+		HorseBobOffset = if GaitBounce then math.clamp(GaitBounce, -HORSE_BOB_MAX_OFFSET, HORSE_BOB_MAX_OFFSET)
+			else HorseBobOffset * (1 - SmoothingAlpha(12, DeltaTime))
+	else
+		HorseBobOffset = 0
+	end
+
+	if math.abs(HorseBobOffset) < 0.001 then
+		HorseBobOffset = 0
+	end
+	return HorseBobOffset
+end
+
 local function ClearBowFieldOfView(Restore: boolean)
 	local PreviousTween, PreviousCamera, PreviousBase = BowFovTween, BowFovCamera, BowFovBase
 	BowFovTween = nil
@@ -224,6 +284,7 @@ local function ClearBowFieldOfView(Restore: boolean)
 		PreviousTween:Cancel()
 	end
 	if Restore and CanRestore and PreviousCamera and PreviousBase then
+		ClearHorseFieldOfView()
 		PreviousCamera.FieldOfView = PreviousBase
 	end
 end
@@ -254,6 +315,10 @@ local function UpdateBowFieldOfView(TransitionTime: number?)
 	local Drawing = BowDrawStarted ~= nil and EffectsEnabled
 	local Focusing = BowFocusZoom and EffectsEnabled
 	local Active = Drawing or Focusing
+	if not Active and not BowFovCamera then
+		return
+	end
+	ClearHorseFieldOfView()
 	if Active and not BowFovCamera then
 		BowFovCamera = Camera
 		BowFovBase = Camera.FieldOfView
@@ -498,6 +563,7 @@ function CameraController:PulseFieldOfView(Offset: number, Duration: number)
 	if FovPulse then
 		FovPulse:Cancel()
 	end
+	ClearHorseFieldOfView()
 
 	local PulseCamera = Camera
 	FovPulse = TweenService:Create(
@@ -510,6 +576,7 @@ function CameraController:PulseFieldOfView(Offset: number, Duration: number)
 			return
 		end
 
+		ClearHorseFieldOfView()
 		FovPulse = TweenService:Create(
 			PulseCamera,
 			TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
@@ -576,13 +643,25 @@ local function UpdateShoulderCamera(DeltaTime: number)
 	ApplyForcedShiftLock()
 	SmoothedShoulderSide += (ShoulderSide - SmoothedShoulderSide) * SmoothingAlpha(SHOULDER_RESPONSE, DeltaTime)
 	if not Camera or not RootPart or not HeadSubject or not Character then
+		ResetHorseCamera()
 		return
 	end
 
 	local Subject = Camera.CameraSubject
 	if Camera.CameraType ~= Enum.CameraType.Custom or (Subject ~= Humanoid and Subject ~= HeadSubject) then
 		CameraRoll = 0
+		ResetHorseCamera()
 		return
+	end
+
+	local HorseBob = 0
+	if IsGameplayCamera() then
+		local Mounted = Character:GetAttribute("InHorse") == true
+		if Mounted or HorseFovOffset > 0 or HorseBobOffset ~= 0 then
+			HorseBob = UpdateHorseCamera(Camera, if Mounted then RootPart else nil, DeltaTime)
+		end
+	else
+		ResetHorseCamera()
 	end
 
 	local BaseCFrame = Camera.CFrame
@@ -614,6 +693,7 @@ local function UpdateShoulderCamera(DeltaTime: number)
 	elseif FirstPerson then
 		Offset += FirstPersonController.GetCameraOffset(BaseCFrame)
 	end
+	Offset += Vector3.yAxis * HorseBob
 	local Focus = BaseFocus + Offset
 	local Pose = CFrame.new(BaseCFrame.Position + Offset) * BaseCFrame.Rotation * CFrame.Angles(0, 0, CameraRoll)
 	Pose, Focus = ApplyTransition(Pose, Focus, DeltaTime)
@@ -621,7 +701,7 @@ local function UpdateShoulderCamera(DeltaTime: number)
 		Pose = MountedAim.ClampCamera(RootPart.CFrame, Pose, Focus)
 	end
 
-	if FirstPerson or ShoulderBlend > 0.001 or TransitionOffset then
+	if FirstPerson or ShoulderBlend > 0.001 or TransitionOffset or HorseBob ~= 0 then
 		local Origin = if FirstPersonHead then FirstPersonHead.Position
 			elseif FirstPerson then BaseCFrame.Position else HeadSubject.Position
 		local Position = CameraController:GetCollisionSafePosition(Origin, Pose.Position)
@@ -747,6 +827,7 @@ end
 
 local function ResetCharacter()
 	CameraController:UnbindShiftLock()
+	ResetHorseCamera()
 	ReleaseFirstPersonRotation()
 	table.clear(ForcedShiftLocks)
 	ReleaseForcedMouse()
@@ -827,6 +908,7 @@ end
 function CameraController.KnitInit()
 	HotbarController = Knit.GetController("HotbarController")
 	IntroCutsceneController = Knit.GetController("IntroCutsceneController")
+	HorseAnimationController = Knit.GetController("HorseAnimationController")
 end
 
 function CameraController.KnitStart()
@@ -846,6 +928,7 @@ function CameraController.KnitStart()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 		ClearAppliedFrame()
 		ClearTransition()
+		ResetHorseCamera()
 		ClearBowFieldOfView(true)
 		Camera = workspace.CurrentCamera
 		UpdateSubject()
