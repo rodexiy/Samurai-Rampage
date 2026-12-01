@@ -58,7 +58,7 @@ function RealmEditorController:Close()
 
 	Active = false
 	Freecam:Stop()
-	MenuController:SetHudFocus(false)
+	MenuController:SetBuildMode(false)
 	Changed:Fire(false)
 end
 
@@ -77,7 +77,7 @@ function RealmEditorController:Open(): boolean
 
 	Active = true
 	MenuController:CloseAllMenus()
-	MenuController:SetHudFocus(true, TopbarController:GetRealmEditorGui())
+	MenuController:SetBuildMode(true, TopbarController:GetRealmEditorGui())
 	Changed:Fire(true)
 
 	return true

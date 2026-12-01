@@ -564,6 +564,9 @@ end
 function BowController:BeginDraw()
 	if not Character or Holding or (not BowConfig.IsFirearm and (ArrowCount <= 0 or workspace:GetServerTimeNow() < NextShot))
 		or not BowConfig.CanAttack(Character) or not Character:GetAttribute("BowEquipped") or IsBlocked() then
+		if Character and Character:GetAttribute("BowEquipped") and Character:FindFirstChild("ShapeshiftAppearance") then
+			Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
+		end
 		return
 	end
 

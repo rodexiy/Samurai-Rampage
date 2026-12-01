@@ -153,7 +153,7 @@ return function(Source: string, AutoRotateSource: string): string
 			return Modules[Name]
 		end,
 		Vector3 = { zero = Zero },
-		Enum = { HumanoidStateType = { Physics = "Physics", GettingUp = "GettingUp" } },
+		Enum = { HumanoidStateType = { Physics = "Physics", GettingUp = "GettingUp", Swimming = "Swimming" } },
 	}, { __index = getfenv() }))
 	Load().KnitStart()
 	local Subject = Player.Character

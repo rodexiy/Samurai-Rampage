@@ -12,6 +12,7 @@ FILES = {
     "Hit": "src/ServerStorage/Services/HitService.luau",
     "Damage": "src/ServerStorage/Services/DamageService.luau",
     "Posture": "src/ServerStorage/Services/PostureService.luau",
+    "Party": "src/ServerStorage/Services/PartyService.luau",
     "Client": "src/StarterPlayer/StarterPlayerScripts/Controllers/TsunamiCutsceneController.luau",
 }
 

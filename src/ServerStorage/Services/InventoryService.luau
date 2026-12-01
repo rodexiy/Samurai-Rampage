@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 type ItemData = { [string]: any }
 
@@ -44,7 +45,8 @@ local function CanChangeEquippedItems(Character: Model?): boolean
 	end
 
 	return not (
-		Character:GetAttribute("Attacking")
+		Water.BlocksActions(Character)
+		or Character:GetAttribute("Attacking")
 		or Character:GetAttribute("BeenHitted")
 		or Character:GetAttribute("Blocking")
 		or Character:GetAttribute("BeenDeflected")
@@ -97,13 +99,14 @@ function InventoryService:RemoveUnavailableItems(Player: Player)
 	StanceService:ValidateSelectedStance(Player)
 end
 
-function InventoryService:UpdateUI(Player: Player, HotbarToo: boolean)
+function InventoryService:UpdateUI(Player: Player, HotbarToo: boolean): number
 	local Entries, Snapshot = self:GetInventory(Player)
 	if HotbarToo then
 		InventoryService.Client.HotbarUpdated:Fire(Player)
 	end
 	InventoryService.Client.InventoryUpdated:Fire(Player, Entries, Snapshot)
 	InventoryChanged:Fire(Player)
+	return Snapshot.Revision
 end
 
 function InventoryService:GetPlayerItemByName(Player: Player, ItemName: string): { any }
@@ -145,6 +148,21 @@ function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): numbe
 	if AmountToAdd <= 0 then
 		return 0
 	end
+	local HotbarChanged = self:ApplyPlannedAddition(Player, PlayerData, Updates, NewItems, Positions)
+
+	InventoryService.Client.ItemAdded:Fire(Player, Item.DisplayName or Item.Name, AmountToAdd)
+	InventoryService:UpdateUI(Player, HotbarChanged)
+
+	return AmountToAdd
+end
+
+function InventoryService:ApplyPlannedAddition(
+	Player: Player,
+	PlayerData: ItemData,
+	Updates: ItemData,
+	NewItems: { ItemData },
+	Positions: ItemData
+): boolean
 	local HotbarChanged = false
 	for _, Owned in PlayerData.Inventory do
 		local Id = InventoryStacks.Key(Owned)
@@ -165,10 +183,7 @@ function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): numbe
 		PlayerData.Backpack.Revision += 1
 	end
 
-	InventoryService.Client.ItemAdded:Fire(Player, Item.DisplayName or Item.Name, AmountToAdd)
-	InventoryService:UpdateUI(Player, HotbarChanged)
-
-	return AmountToAdd
+	return HotbarChanged
 end
 
 function InventoryService:RemoveItemFromHotbarByName(Player: Player, ItemName: string)
@@ -957,7 +972,9 @@ function InventoryService:HandleInventoryAction(Player: Player, Request: any)
 
 	local Layout = self:GetInventoryLayout(Player)
 	local Success, Reason = false, "Inventory changed. Try again."
-	if Player:GetAttribute("InIntroCutscene")
+	if Water.BlocksActions(Player.Character) then
+		Reason = "You cannot use your inventory while swimming."
+	elseif Player:GetAttribute("InIntroCutscene")
 		and (Request.Kind == "Equip" or Request.Kind == "Unequip")
 		and InventoryEquipmentSlots.IsWeaponSlot(Request.Slot) then
 		Reason = "You cannot change weapons during the introduction."

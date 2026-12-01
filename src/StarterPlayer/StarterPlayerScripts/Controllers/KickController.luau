@@ -147,8 +147,14 @@ end
 
 function KickController:HandleInput(InputState: Enum.UserInputState)
 	local Character = Player.Character
-	if InputState == Enum.UserInputState.Begin and Character and Validate:CanKick(Character) then
+	if InputState ~= Enum.UserInputState.Begin or not Character then
+		return
+	end
+
+	if Validate:CanKick(Character) then
 		KickService.Request:Fire(Character)
+	elseif Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
 	end
 end
 

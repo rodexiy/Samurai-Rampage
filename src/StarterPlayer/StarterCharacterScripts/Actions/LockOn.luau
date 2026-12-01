@@ -9,6 +9,8 @@ local RootPart = Character.PrimaryPart
 assert(RootPart, "Character must have a PrimaryPart")
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Connections = Collector.new()
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -120,7 +122,9 @@ Unlock = function()
 		else Enum.MouseBehavior.Default
 	UserInputService.MouseIconEnabled = PreviousMouseIconEnabled
 	if PreviousAutoRotate ~= nil then
-		Humanoid.AutoRotate = PreviousAutoRotate
+		if not HorseConfig.IsMounted(Character) then
+			Humanoid.AutoRotate = PreviousAutoRotate
+		end
 		PreviousAutoRotate = nil
 	end
 	if not Character:GetAttribute("CameraCutscene") then
@@ -151,7 +155,7 @@ LockOn.callback = function(
 	TargetOverride: Model?,
 	ZoomOverride: number?
 )
-	if inputState ~= Enum.UserInputState.Begin or Character:GetAttribute("BowEquipped") then
+	if inputState ~= Enum.UserInputState.Begin or Character:GetAttribute("BowEquipped") or Water.BlocksActions(Character) then
 		return
 	end
 
@@ -191,8 +195,10 @@ LockOn.callback = function(
 
 			enemyLocked = ClosestEnemy
 			CameraController:ReleaseRotation()
-			PreviousAutoRotate = Humanoid.AutoRotate
-			Humanoid.AutoRotate = false
+			if not HorseConfig.IsMounted(Character) then
+				PreviousAutoRotate = Humanoid.AutoRotate
+				Humanoid.AutoRotate = false
+			end
 			PreviousMouseIconEnabled = UserInputService.MouseIconEnabled
 			PreviousMouseLocked = Player:GetAttribute("MouseLocked")
 			SmoothedCameraPosition = Camera.CFrame.Position
@@ -241,6 +247,7 @@ LockOn.callback = function(
 						or Character:GetAttribute("Meditating")
 						or Character:GetAttribute("RealmTeleporting")
 						or Character:GetAttribute("CameraCutscene")
+						or Water.BlocksActions(Character)
 						or enemyLocked:GetAttribute("Died")
 						or enemyLocked:GetAttribute("Downed")
 						or workspace.CurrentCamera ~= Camera
@@ -297,13 +304,20 @@ LockOn.callback = function(
 						Camera.Focus = CFrame.new(SmoothedFocus)
 					end
 
-					if
-						PreviousAutoRotate ~= false
+					if HorseConfig.IsMounted(Character) then
+						return
+					end
+					if PreviousAutoRotate == nil then
+						PreviousAutoRotate = Humanoid.AutoRotate
+					end
+
+					if PreviousAutoRotate
 						and not Character:GetAttribute("Ragdoll")
 						and not Character:GetAttribute("PostureBreak")
 						and not Character:GetAttribute("HeavyDeflect")
 						and not Character:GetAttribute("Climbing")
 					then
+						Humanoid.AutoRotate = false
 						RootPart.CFrame = RootPart.CFrame:Lerp(
 							CFrame.lookAt(RootPart.Position, RootPart.Position + FlatDirection),
 							1 - math.exp(-15 * math.max(dt, 0))

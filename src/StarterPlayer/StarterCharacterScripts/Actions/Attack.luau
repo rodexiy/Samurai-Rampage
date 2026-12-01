@@ -4,17 +4,38 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local Player = Players.LocalPlayer
 local Character = Player.Character
+local Mouse = Player:GetMouse()
 
 local WeaponService
 local DeviceController = Knit.GetController("DeviceController")
+
+local function IsClickingShapeshift(): boolean
+	local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
+	local Gui = PlayerGui and PlayerGui:FindFirstChild("Shapeshift")
+	if not PlayerGui or not Gui or not Gui:IsA("ScreenGui") or not Gui.Enabled then
+		return false
+	end
+
+	for _, Object in PlayerGui:GetGuiObjectsAtPosition(Mouse.X, Mouse.Y) do
+		if Object:IsDescendantOf(Gui) then
+			return true
+		end
+	end
+	return false
+end
+
 local Attack = {
-	callback = function(inputState: Enum.UserInputState, _InputObject: InputObject?)
-		if inputState ~= Enum.UserInputState.Begin then
+	callback = function(inputState: Enum.UserInputState, Input: (InputObject | Enum.UserInputType)?)
+		if inputState ~= Enum.UserInputState.Begin
+			or (Input == Enum.UserInputType.MouseButton1 and IsClickingShapeshift()) then
 			return
 		end
 
 		if not Character:GetAttribute("WeaponEquipped")
 			or Character:GetAttribute("Meditating") or Character:GetAttribute("BowEquipped") then
+			if Character:FindFirstChild("ShapeshiftAppearance") then
+				Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
+			end
 			return
 		end
 

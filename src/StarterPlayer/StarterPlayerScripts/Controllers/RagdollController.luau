@@ -129,6 +129,7 @@ local function BindCharacter(Character: Model)
 	local AnimateScript: LocalScript?
 	local AnimateWasEnabled = false
 	local GettingUpWasEnabled = true
+	local SwimmingWasEnabled = true
 	local IsRagdolled = false
 
 	local function UpdateRagdoll()
@@ -138,6 +139,7 @@ local function BindCharacter(Character: Model)
 			end
 			IsRagdolled = true
 			GettingUpWasEnabled = Humanoid:GetStateEnabled(Enum.HumanoidStateType.GettingUp)
+			SwimmingWasEnabled = Humanoid:GetStateEnabled(Enum.HumanoidStateType.Swimming)
 			local Animate = Character:FindFirstChild("Animate")
 			if Animate and Animate:IsA("LocalScript") then
 				AnimateScript = Animate
@@ -155,6 +157,7 @@ local function BindCharacter(Character: Model)
 			end
 
 			Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+			Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
 			Humanoid.AutoRotate = false
 			Humanoid.Jump = false
 			Humanoid:Move(Vector3.zero)
@@ -171,6 +174,7 @@ local function BindCharacter(Character: Model)
 			end
 
 			Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, GettingUpWasEnabled)
+			Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, SwimmingWasEnabled)
 			if AnimateScript and AnimateScript.Parent then
 				AnimateScript.Enabled = AnimateWasEnabled
 			end

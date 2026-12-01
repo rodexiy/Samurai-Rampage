@@ -94,9 +94,6 @@ local function GetSound(State: State): Sound
 end
 
 local function Play(State: State, Hit: RaycastResult, Speed: number, Sprint: number)
-	if Hit.Material == Enum.Material.Water or Hit.Material == Enum.Material.Air then
-		return
-	end
 	local Sound = GetSound(State)
 	local Assets = if Settings.SoftEnabled and Settings.SoftMaterials[Hit.Material] then Settings.Soft else Settings.Hard
 	local Asset = Assets[Randomizer:NextInteger(1, #Assets)]
@@ -111,14 +108,14 @@ local function Play(State: State, Hit: RaycastResult, Speed: number, Sprint: num
 end
 
 function HorseHoofSoundController.Update(State: State, Foot: Contact, Root: BasePart, Params: RaycastParams,
-	Speed: number, Sprint: number, DeltaTime: number)
+	Speed: number, Sprint: number, DeltaTime: number): RaycastResult?
 	State.Elapsed += DeltaTime
 	local Landed = if Foot.SolverEnabled then State.WasSwing and not Foot.InSwing and Foot.Grounded
 		else State.PreviousCycle ~= nil and Foot.Cycle < State.PreviousCycle and Speed > HorseConfig.Animation.MoveThreshold
 	State.PreviousCycle = Foot.Cycle
 	State.WasSwing = Foot.InSwing
 	if not Landed or State.Elapsed - State.LastStep < Settings.MinimumInterval then
-		return
+		return nil
 	end
 
 	local Hit = Foot.GroundHit
@@ -128,10 +125,12 @@ function HorseHoofSoundController.Update(State: State, Foot: Contact, Root: Base
 		local Height, Depth = HorseConfig.Animation.ProbeHeight, HorseConfig.Animation.ProbeDepth
 		Hit = workspace:Raycast(Rest + Vector3.yAxis * Height, -Vector3.yAxis * (Height + Depth), Params)
 	end
-	if Hit and Hit.Instance:IsDescendantOf(workspace)
+	if Hit and Hit.Material ~= Enum.Material.Water and Hit.Material ~= Enum.Material.Air and Hit.Instance:IsDescendantOf(workspace)
 		and Hit.Normal.Y >= math.cos(HorseConfig.Grounding.MaximumSupportSlope) then
 		Play(State, Hit, Speed, Sprint)
+		return Hit
 	end
+	return nil
 end
 
 return HorseHoofSoundController

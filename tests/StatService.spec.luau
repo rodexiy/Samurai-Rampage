@@ -121,7 +121,8 @@ return function(Sources: { [string]: string }): string
 		Packages = { Knit = "Knit" },
 		Shared = { StatProgression = "Config", CharacterShared = "CharacterShared", Index = { SkillTrees = "Trees" },
 			SkillTreeConfig = "TreeConfig", SkillTreeProgression = "TreeProgression",
-			InventoryConfig = "InventoryConfig", HorseConfig = "HorseConfig" },
+			Utils = { Water = "Water" },
+			InventoryConfig = "InventoryConfig", HorseConfig = "HorseConfig", ClothCutConfig = "ClothCutConfig" },
 		Assets = { Public = { MousePositionUpdater = {} } },
 	}
 	local Knit = {
@@ -151,9 +152,6 @@ return function(Sources: { [string]: string }): string
 		Player.Character:SetAttribute("BowDrawing", false)
 	end }
 	Services.HitService = { HitResolved = { Event = Signal() } }
-	Services.PartyService = { GetPlayerParty = function(): any
-		return nil
-	end }
 	Services.ItemService = { GetItemData = function(_Self: any, Name: string): any
 		return if Name == "TestArtifact" then { Type = "Artifact" } else nil
 	end }
@@ -192,6 +190,8 @@ return function(Sources: { [string]: string }): string
 		CharacterShared = { UpdateWalkspeed = function() end },
 		InventoryConfig = { DefaultBackpackTier = 1, Columns = 6, Rows = 8 },
 		HorseConfig = { DefaultTier = 1 },
+		ClothCutConfig = { Enabled = false },
+		Water = { BlocksActions = function(): boolean return false end },
 	}
 	local Env = setmetatable({
 		game = { GetService = function(_Self: any, Name: string): any
@@ -216,6 +216,7 @@ return function(Sources: { [string]: string }): string
 	Modules.TreeConfig = Load(Sources.TreeConfig)
 	Modules.TreeProgression = Load(Sources.TreeProgression)
 	local Template = Load(Sources.Profile)
+	local Parties = Load(Sources.PartyService)
 	local Stats = Load(Sources.StatService)
 	local Trees = Load(Sources.SkillTreeService)
 	local Values = Load(Sources.ValuesService)
@@ -372,6 +373,18 @@ return function(Sources: { [string]: string }): string
 	local Defender = Character(Trainee)
 	local Attacker = Character(AttackingPlayer)
 	local Training = Profiles[Trainee].Stats
+	local Party = Parties:CreateParty(Trainee)
+	table.insert(Party.Members, AttackingPlayer)
+	for _, Result in { "Block", "Deflect", "Dodge", "Hit" } do
+		Stats:RecordHit(Defender, Attacker, Result, { By = "Weapon" }, 10)
+	end
+	Damage:DealDamage(Defender, 20, Attacker)
+	Check(Training.Resistance.XP == 0 and Training.Dexterity.XP == 0 and Training.Agility.XP == 0,
+		"Defending against a party member grants no attribute XP")
+	Check(Profiles[AttackingPlayer].Stats.Strength.XP == 0 and Training.Vitality.XP == 0,
+		"Attacking a party member grants neither player attribute XP")
+	Parties:LeaveParty(AttackingPlayer)
+
 	Stats:RecordHit(Defender, Attacker, "Block", {}, 10)
 	Stats:RecordHit(Defender, Attacker, "Deflect", {}, 10)
 	Stats:RecordHit(Defender, Attacker, "Dodge", {}, 10)

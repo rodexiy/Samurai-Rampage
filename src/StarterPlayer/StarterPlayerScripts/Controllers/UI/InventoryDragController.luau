@@ -33,6 +33,10 @@ type DragState = {
 	DeleteTarget: boolean?,
 	DropTarget: boolean?,
 	MergeTarget: string?,
+	FromStorage: boolean?,
+	StorageTarget: boolean?,
+	StorageStack: ItemData?,
+	StorageStackButton: ImageButton?,
 	Valid: boolean,
 }
 
@@ -43,6 +47,7 @@ local HotbarController
 local InventoryDeleteController
 local InventoryDropController
 local InventoryModalController
+local RealmStorageController
 local Context: ItemData?
 local Layout: ItemData?
 local Items: { [string]: ItemData } = {}
@@ -55,6 +60,7 @@ type GamepadSelection = {
 	Item: ItemData,
 	Input: InputObject,
 	SourceHotbarSlot: number?,
+	FromStorage: boolean?,
 	Drag: DragState?,
 	Details: boolean?,
 }
@@ -166,6 +172,10 @@ local function ClearOverlays()
 
 	if Context then
 		Context.Preview.Visible = false
+	end
+	local Storage = RealmStorageController and RealmStorageController:GetGrid()
+	if Storage then
+		Storage.Preview.Visible = false
 	end
 end
 
@@ -302,7 +312,8 @@ function InventoryDragController:BeginDrag(
 	Button: ImageButton,
 	Item: ItemData,
 	Input: InputObject,
-	SourceHotbarSlot: number?
+	SourceHotbarSlot: number?,
+	FromStorage: boolean?
 )
 	local GamepadInput = (Input.KeyCode == Enum.KeyCode.ButtonR2 or Input.KeyCode == Enum.KeyCode.ButtonA)
 		and Input.UserInputType.Name:match("^Gamepad") ~= nil
@@ -315,6 +326,7 @@ function InventoryDragController:BeginDrag(
 		not Context
 		or State
 		or PendingId
+		or RealmStorageController:IsTransferring()
 		or InventoryModalController:IsOpen()
 		or not InventoryController:IsOpen()
 		or (SourceHotbarSlot == nil and (not Layout or not InventoryController:CanDragItems()))
@@ -340,6 +352,7 @@ function InventoryDragController:BeginDrag(
 		Started = false,
 		Valid = false,
 		SourceHotbarSlot = SourceHotbarSlot,
+		FromStorage = FromStorage,
 		SourceSize = Size,
 	}
 	if GamepadInput then
@@ -347,7 +360,7 @@ function InventoryDragController:BeginDrag(
 	end
 end
 
-local function GetGamepadTarget(): (ImageButton?, ItemData?, number?)
+local function GetGamepadTarget(): (ImageButton?, ItemData?, number?, boolean?)
 	if not Context or not InventoryController:IsOpen() then
 		return nil, nil, nil
 	end
@@ -366,6 +379,14 @@ local function GetGamepadTarget(): (ImageButton?, ItemData?, number?)
 	if Target and Item then
 		return Target, Item, nil
 	end
+	local Storage = RealmStorageController:GetGrid()
+	if Storage and Contains(Storage.Scroll, Point) then
+		for _, Entry in Storage.Entries do
+			if IsVisible(Entry.Button) and Contains(Entry.Button, Point) then
+				return Entry.Button, Entry.Item, nil, true
+			end
+		end
+	end
 
 	local Index, Button = HotbarController:GetSlotAtPoint(Point)
 	local Tool = if Index then HotbarController:GetToolInHotbarIndex(Index) else nil
@@ -382,9 +403,9 @@ function InventoryDragController:BeginGamepadDrag(Input: InputObject): boolean
 		return false
 	end
 
-	local Button, Item, Index = GetGamepadTarget()
+	local Button, Item, Index, FromStorage = GetGamepadTarget()
 	if Button and Item then
-		self:BeginDrag(Button, Item, Input, Index)
+		self:BeginDrag(Button, Item, Input, Index, FromStorage)
 	end
 	return State ~= nil and State.Input == Input
 end
@@ -405,13 +426,13 @@ function InventoryDragController:BeginGamepadSelection(Input: InputObject): bool
 			return false
 		end
 		Selection = { Button = State.Button, Item = State.Item, Input = Input, Drag = State,
-			SourceHotbarSlot = State.SourceHotbarSlot }
+			SourceHotbarSlot = State.SourceHotbarSlot, FromStorage = State.FromStorage }
 	else
-		local Button, Item, Index = GetGamepadTarget()
+		local Button, Item, Index, FromStorage = GetGamepadTarget()
 		if not Button or not Item then
 			return false
 		end
-		Selection = { Button = Button, Item = Item, Input = Input, SourceHotbarSlot = Index }
+		Selection = { Button = Button, Item = Item, Input = Input, SourceHotbarSlot = Index, FromStorage = FromStorage }
 	end
 	Suppressed[Selection.Button] = math.huge
 	return true
@@ -422,7 +443,7 @@ local function GetSelection(Input: InputObject): GamepadSelection?
 		or not Selection.Button.Parent or not InventoryController:IsOpen() or InventoryModalController:IsOpen() then
 		return nil
 	end
-	if Selection.SourceHotbarSlot == nil and not Items[Selection.Button.Name] then
+	if not Selection.FromStorage and Selection.SourceHotbarSlot == nil and not Items[Selection.Button.Name] then
 		return nil
 	end
 	return Selection
@@ -435,7 +456,11 @@ function InventoryDragController:ShowGamepadDetails(Input: InputObject): boolean
 	end
 
 	self:Cancel()
-	InventoryController:Select(Current.Button, Items[Current.Button.Name] or Current.Item)
+	if Current.FromStorage then
+		RealmStorageController:SelectItem(Current.Button, Current.Item, true)
+	else
+		InventoryController:Select(Current.Button, Items[Current.Button.Name] or Current.Item)
+	end
 	Current.Details = true
 	Selection = Current
 	Suppressed[Current.Button] = math.huge
@@ -456,7 +481,8 @@ function InventoryDragController:ConfirmGamepadSelection(Input: InputObject)
 		end
 		return
 	end
-	self:BeginDrag(Current.Button, Items[Current.Button.Name] or Current.Item, Input, Current.SourceHotbarSlot)
+	local Item = if Current.FromStorage then Current.Item else Items[Current.Button.Name] or Current.Item
+	self:BeginDrag(Current.Button, Item, Input, Current.SourceHotbarSlot, Current.FromStorage)
 	if State then
 		State.Latched = true
 		self:StartDrag()
@@ -535,6 +561,10 @@ function InventoryDragController:StartDrag()
 		Drag.Button.Visible = false
 	end
 	Context.Scroll.ScrollingEnabled = Drag.Input.UserInputType ~= Enum.UserInputType.Touch
+	local Storage = RealmStorageController:GetGrid()
+	if Storage then
+		Storage.Scroll.ScrollingEnabled = Context.Scroll.ScrollingEnabled
+	end
 	Context.RotateButton.Visible = Drag.SourceHotbarSlot == nil
 	Context.RotateHint.Text = RotationHint()
 	Context.RotateHint.Visible = Drag.SourceHotbarSlot == nil
@@ -586,7 +616,10 @@ function InventoryDragController:RotateSelected(): boolean
 		return false
 	end
 
-	local Button = InventoryController:GetSelected()
+	if RealmStorageController:RotateSelected() then
+		return true
+	end
+	local Button = RealmStorageController:GetSelected() or InventoryController:GetSelected()
 	local Item = Button and Items[Button.Name]
 	local Position = Button and Layout.Positions[Button.Name]
 	if not Button or not Item or not Position then
@@ -647,7 +680,7 @@ end
 
 function InventoryDragController:RefreshDropHighlights()
 	local Drag = State
-	if not Context or not Drag or not Drag.Started then
+	if not Context or not Drag or not Drag.Started or Drag.FromStorage then
 		ClearDropHighlights()
 		return
 	end
@@ -799,6 +832,70 @@ function InventoryDragController:PreviewMerge(Drag: DragState): boolean
 	return false
 end
 
+local function PreviewStorageMerge(Drag: DragState, Storage: ItemData?, IntoStorage: boolean): boolean
+	local AcrossContainers = (Drag.FromStorage == true) ~= IntoStorage
+	local function TryMerge(Button: ImageButton, Item: ItemData?): boolean
+		if not Item or Item.Name ~= Drag.Item.Name or not IsVisible(Button) or not Contains(Button, Drag.Pointer) then
+			return false
+		end
+		if not AcrossContainers and InventoryStacks.Key(Drag.Item) == InventoryStacks.Key(Item) then
+			return false
+		end
+		local Definition = ItemDefinitions[Item.Name]
+		Drag.StorageStack = Item
+		Drag.StorageStackButton = Button
+		Drag.Valid = Definition ~= nil and Item.UsesInventoryGrid ~= false
+			and InventoryStacks.MergeAmount(Drag.Item, Item, Definition.MaxStack or 1, AcrossContainers) > 0
+		HoverHighlight(Button, Drag.Valid)
+		return true
+	end
+	if IntoStorage and Storage then
+		for _, Entry in Storage.Entries do
+			if TryMerge(Entry.Button, Entry.Item) then
+				return true
+			end
+		end
+	else
+		for Id, Button in Buttons do
+			if TryMerge(Button, Items[Id]) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function PreviewPlacement(Drag: DragState, Candidate: InventoryGrid.Placement, TopLeft: Vector2, Cell: number, Grid: ItemData)
+	local Canvas = Grid.Canvas
+	Candidate.Column = math.floor((TopLeft.X - Canvas.AbsolutePosition.X) / Cell + 0.5) + 1
+	Candidate.Row = math.floor((TopLeft.Y - Canvas.AbsolutePosition.Y) / Cell + 0.5) + 1
+	Drag.Candidate = Candidate
+	local Blockers, Outside = InventoryGrid.Blockers(Grid.Positions, Candidate, Grid.Columns, Grid.Rows, Grid.Ignore)
+	Drag.Valid = not Outside and #Blockers == 0
+	local DisplayRows = Canvas.AbsoluteSize.Y / Cell
+	local Preview = Grid.Preview
+	Preview.Position = UDim2.fromScale((Candidate.Column - 1) / Grid.Columns, (Candidate.Row - 1) / DisplayRows)
+	Preview.Size = UDim2.fromScale(Candidate.Width / Grid.Columns, Candidate.Height / DisplayRows)
+	Preview.BackgroundColor3 = White
+	Preview.BackgroundTransparency = 0.8
+	local Border = Preview:FindFirstChildWhichIsA("UIStroke")
+	if Border then
+		Border.Color = if Drag.Valid then White else Red
+	end
+	Preview.Visible = true
+
+	for _, Id in Blockers do
+		local Button = if Grid.Entries then Grid.Entries[Id] and Grid.Entries[Id].Button else Buttons[Id]
+		if Button then
+			Overlay(Canvas, Button.Position, Button.Size, Red)
+		end
+	end
+	if Outside then
+		local Boundary = Overlay(Canvas, UDim2.fromScale(0, 0), UDim2.fromScale(1, Grid.Rows / DisplayRows), Red)
+		Boundary.BackgroundTransparency = 1
+	end
+end
+
 function InventoryDragController:UpdatePreview()
 	local Drag = State
 	if not Context or not Drag or not Drag.Started or not Drag.Ghost then
@@ -815,6 +912,9 @@ function InventoryDragController:UpdatePreview()
 	Drag.DeleteTarget = nil
 	Drag.DropTarget = nil
 	Drag.MergeTarget = nil
+	Drag.StorageTarget = nil
+	Drag.StorageStack = nil
+	Drag.StorageStackButton = nil
 	local Layer = Context.DragLayer
 	if Drag.SourceHotbarSlot ~= nil then
 		local Size = Drag.SourceSize
@@ -833,7 +933,14 @@ function InventoryDragController:UpdatePreview()
 		return
 	end
 
-	local Cell = Context.Canvas.AbsoluteSize.X / Layout.Columns
+	local Storage = RealmStorageController:GetGrid()
+	local IntoStorage = Storage ~= nil and Contains(Storage.Scroll, Drag.Pointer)
+	local ActiveCanvas = if IntoStorage then Storage.Canvas else Context.Canvas
+	local Columns = if IntoStorage then Storage.Columns else Layout.Columns
+	local Cell = ActiveCanvas.AbsoluteSize.X / Columns
+	if Cell <= 0 or ActiveCanvas.AbsoluteSize.Y <= 0 then
+		return
+	end
 	local Candidate = InventoryGrid.Placement(Drag.Item, 1, 1, Drag.Rotated)
 	local Size = Vector2.new(Candidate.Width * Cell, Candidate.Height * Cell)
 	local TopLeft = Drag.Pointer - Vector2.new(Size.X * Drag.Fraction.X, Size.Y * Drag.Fraction.Y)
@@ -842,6 +949,22 @@ function InventoryDragController:UpdatePreview()
 		(TopLeft.X - Layer.AbsolutePosition.X) / Layer.AbsoluteSize.X,
 		(TopLeft.Y - Layer.AbsolutePosition.Y) / Layer.AbsoluteSize.Y
 	)
+	local IntoBackpack = Contains(Context.Scroll, Drag.Pointer)
+	local Grid = if IntoStorage then Storage else {
+		Canvas = Context.Canvas, Preview = Context.Preview, Positions = Layout.Positions,
+		Columns = Layout.Columns, Rows = Layout.Rows,
+	}
+	local FromStorage = Drag.FromStorage == true
+	Grid.Ignore = if FromStorage == IntoStorage then InventoryStacks.Key(Drag.Item) else nil
+	if IntoStorage or FromStorage then
+		Drag.StorageTarget = IntoStorage
+		if (IntoStorage or IntoBackpack) and not (Drag.Item.Class == "Skill" or Drag.Item.Class == "Stance")
+			and not (IntoStorage and not FromStorage and (Drag.Item.Equipped or Drag.Item.EquippedLeft or Drag.Item.InHotbar))
+			and not PreviewStorageMerge(Drag, Storage, IntoStorage) then
+			PreviewPlacement(Drag, Candidate, TopLeft, Cell, Grid)
+		end
+		return
+	end
 
 	if
 		self:PreviewDelete(Drag)
@@ -849,44 +972,16 @@ function InventoryDragController:UpdatePreview()
 		or self:PreviewHotbar(Drag)
 		or Drag.Item.Class == "Skill"
 		or self:PreviewEquipment(Drag)
-		or not Contains(Context.Scroll, Drag.Pointer)
+		or not IntoBackpack
 		or self:PreviewMerge(Drag)
 	then
 		return
 	end
 
-	Candidate.Column = math.floor((TopLeft.X - Context.Canvas.AbsolutePosition.X) / Cell + 0.5) + 1
-	Candidate.Row = math.floor((TopLeft.Y - Context.Canvas.AbsolutePosition.Y) / Cell + 0.5) + 1
-	Drag.Candidate = Candidate
-	local Blockers, Outside =
-		InventoryGrid.Blockers(Layout.Positions, Candidate, Layout.Columns, Layout.Rows, InventoryStacks.Key(Drag.Item))
-	Drag.Valid = not Outside and #Blockers == 0
-	local DisplayRows = Context.Canvas.AbsoluteSize.Y / Cell
-	local Preview = Context.Preview
-	Preview.Position = UDim2.fromScale((Candidate.Column - 1) / Layout.Columns, (Candidate.Row - 1) / DisplayRows)
-	Preview.Size = UDim2.fromScale(Candidate.Width / Layout.Columns, Candidate.Height / DisplayRows)
-	Preview.BackgroundColor3 = White
-	Preview.BackgroundTransparency = 0.8
-	local Border = Preview:FindFirstChildWhichIsA("UIStroke")
-	if Border then
-		Border.Color = if Drag.Valid then White else Red
-	end
-	Preview.Visible = true
-
-	for _, Name in Blockers do
-		local Button = Buttons[Name]
-		if Button then
-			Overlay(Context.Canvas, Button.Position, Button.Size, Red)
-		end
-	end
-	if Outside then
-		local Boundary =
-			Overlay(Context.Canvas, UDim2.fromScale(0, 0), UDim2.fromScale(1, Layout.Rows / DisplayRows), Red)
-		Boundary.BackgroundTransparency = 1
-	end
+	PreviewPlacement(Drag, Candidate, TopLeft, Cell, Grid)
 end
 
-function InventoryDragController:Cancel()
+function InventoryDragController:Cancel(KeepSourceHidden: boolean?)
 	self:CancelGamepadSelection()
 	self:EndGamepadRotation()
 	local Drag = State
@@ -897,7 +992,7 @@ function InventoryDragController:Cancel()
 		if Drag.Started or Drag.Gamepad then
 			Suppressed[Drag.Button] = os.clock() + 0.25
 		end
-		if Drag.Button.Parent then
+		if Drag.Button.Parent and not KeepSourceHidden then
 			Drag.Button.Visible = true
 		end
 		if Drag.Ghost then
@@ -909,6 +1004,59 @@ function InventoryDragController:Cancel()
 		Context.Scroll.ScrollingEnabled = true
 		Context.RotateButton.Visible = false
 		Context.RotateHint.Visible = false
+	end
+	local Storage = RealmStorageController:GetGrid()
+	if Storage then
+		Storage.Scroll.ScrollingEnabled = true
+	end
+end
+
+local function HoldTransfer(Drag: DragState): (() -> ())?
+	local Ghost = Drag.Ghost
+	local Storage = RealmStorageController:GetGrid()
+	if not Ghost or not Context or not Layout or not Storage then
+		return nil
+	end
+
+	local IntoStorage = Drag.StorageTarget == true
+	local Canvas = if IntoStorage then Storage.Canvas else Context.Canvas
+	local ItemsLayer = if IntoStorage then Storage.ItemsLayer else Canvas:FindFirstChild("ItemsLayer") :: Frame?
+	if not ItemsLayer then
+		return nil
+	end
+	local TargetButton, TargetItem = Drag.StorageStackButton, Drag.StorageStack
+	if TargetButton and TargetItem then
+		local Placement = InventoryGrid.Placement(TargetItem, 1, 1, TargetButton:GetAttribute("Rotated") == true)
+		Ghost.Position = TargetButton.Position
+		Ghost.Size = TargetButton.Size
+		InventoryController:RenderItemVisual(Ghost, TargetItem, nil, Placement)
+		local Definition = ItemDefinitions[TargetItem.Name]
+		local Amount = InventoryStacks.MergeAmount(Drag.Item, TargetItem, Definition.MaxStack or 1, true)
+		local Quantity = Ghost:FindFirstChild("Quantity") :: TextLabel?
+		if Quantity then
+			Quantity.Text = tostring(TargetItem.Stack + Amount) .. "x"
+			Quantity.Visible = TargetItem.Stack + Amount > 1
+		end
+		TargetButton.Visible = false
+	elseif Drag.Candidate then
+		local Columns = if IntoStorage then Storage.Columns else Layout.Columns
+		local Rows = if IntoStorage then Storage.Rows else Canvas.AbsoluteSize.Y * Columns / Canvas.AbsoluteSize.X
+		Ghost:SetAttribute("Rotated", Drag.Rotated)
+		InventoryController:ApplyEntryPlacement(Ghost, Drag.Candidate, Columns, Rows)
+	else
+		return nil
+	end
+
+	Ghost.Parent = ItemsLayer
+	Drag.Ghost = nil
+	return function()
+		Ghost:Destroy()
+		if Drag.Button.Parent then
+			Drag.Button.Visible = true
+		end
+		if TargetButton and TargetButton.Parent then
+			TargetButton.Visible = true
+		end
 	end
 end
 
@@ -929,6 +1077,22 @@ function InventoryDragController:Drop()
 		or (Drag.SourceHotbarSlot ~= nil and Drag.SourceHotbarSlot == Drag.HotbarSlot)
 	then
 		self:Cancel()
+		return
+	end
+
+	if Drag.StorageTarget or Drag.FromStorage then
+		if Drag.StorageStackButton then
+			Suppressed[Drag.StorageStackButton] = os.clock() + 0.25
+		end
+		local Kind = if not Drag.FromStorage then "Deposit"
+			elseif not Drag.StorageTarget then "Withdraw"
+			elseif Drag.StorageStack then "Merge" else "Move"
+		local Transfer = Kind == "Deposit" or Kind == "Withdraw"
+		local ShowTransfer = if Transfer then function(): (() -> ())?
+			return HoldTransfer(Drag)
+		end else nil
+		local _, KeepSourceHidden = RealmStorageController:Submit(Kind, Drag.Item, Drag.Candidate, Drag.StorageStack, ShowTransfer)
+		self:Cancel(KeepSourceHidden)
 		return
 	end
 
@@ -1009,6 +1173,7 @@ function InventoryDragController.KnitInit()
 	InventoryDeleteController = Knit.GetController("InventoryDeleteController")
 	InventoryDropController = Knit.GetController("InventoryDropController")
 	InventoryModalController = Knit.GetController("InventoryModalController")
+	RealmStorageController = Knit.GetController("RealmStorageController")
 end
 
 function InventoryDragController.KnitStart()
@@ -1050,7 +1215,11 @@ function InventoryDragController.KnitStart()
 	end)
 	UserInputService.InputBegan:Connect(function(Input: InputObject)
 		if Input.KeyCode == Enum.KeyCode.R and not UserInputService:GetFocusedTextBox() then
-			InventoryDragController:Rotate()
+			if State and State.Started then
+				InventoryDragController:Rotate()
+			elseif RealmStorageController:IsOpen() then
+				InventoryDragController:RotateSelected()
+			end
 		elseif Input.KeyCode == Enum.KeyCode.Escape then
 			InventoryDragController:Cancel()
 		end

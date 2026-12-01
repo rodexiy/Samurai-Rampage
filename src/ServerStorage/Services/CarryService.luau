@@ -45,6 +45,25 @@ function CarryService:Release(Carrier)
     end
 end
 
+function CarryService:ReleaseCharacter(Character: Model)
+	self:Release(Character)
+
+	local Root = Character.PrimaryPart
+	if not Root or not Character:GetAttribute("Carried") then
+		return
+	end
+
+	for _, Joint in Root:GetJoints() do
+		if Joint:IsA("Motor6D") and Joint.Name == "CarryWeld" and Joint.Part1 == Root then
+			local Carrier = Joint.Part0 and Joint.Part0.Parent
+			if Carrier and Carrier:IsA("Model") then
+				self:Release(Carrier)
+			end
+			return
+		end
+	end
+end
+
 
 function CarryService.KnitInit() 
     CharacterService = Knit.GetService("CharacterService")

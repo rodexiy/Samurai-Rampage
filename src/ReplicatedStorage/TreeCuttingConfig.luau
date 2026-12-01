@@ -4,6 +4,7 @@ return table.freeze({
 	ThinDiameter = 2,
 	ThickDiameter = 12,
 	MaxCutHeight = 18,
+	MaxCutHeightRatio = 0.3,
 	AxeBoxSize = Vector3.new(5, 5, 5),
 	AxeBoxOffset = CFrame.new(0, 0, -2.5),
 	AxeReach = math.sqrt(5 * 5 + 2.5 * 2.5),

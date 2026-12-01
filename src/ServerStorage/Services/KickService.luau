@@ -176,6 +176,10 @@ function KickService:CheckHitbox(Character: Model, State: KickState, CanHit: boo
 end
 
 function KickService:Kick(Character: Model)
+	if Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
+	end
+
 	if Active[Character] or not Character:IsDescendantOf(workspace) or not Validate:CanKick(Character) then
 		return
 	end

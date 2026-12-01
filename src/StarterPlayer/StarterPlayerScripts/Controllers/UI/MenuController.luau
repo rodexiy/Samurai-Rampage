@@ -5,6 +5,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local MenuController = Knit.CreateController({
 	Name = "MenuController",
@@ -23,6 +24,8 @@ local CloseOrder = 0
 local CloseInputHandled = false
 local HudFocused = false
 local FocusedHud: ScreenGui? = nil
+local BuildingMode = false
+local BuildHud: ScreenGui?
 local SavedHudStates: { [ScreenGui]: boolean } = {}
 local HudConnections: { [ScreenGui]: RBXScriptConnection } = {}
 local SavedPromptEnabled: boolean?
@@ -39,6 +42,10 @@ local function IsStandaloneHud(Gui: Instance): boolean
 	return Gui:IsA("ScreenGui") and (StandaloneHudNames[Gui.Name] == true or Gui.Name:sub(1, 6) == "Topbar")
 end
 
+local function IsFocusedHud(Gui: ScreenGui): boolean
+	return Gui == FocusedHud or (BuildingMode and Gui.Name == "Alerts" and Gui.Parent == Hud)
+end
+
 local function FocusHudGui(Gui: ScreenGui)
 	if not HudFocused then
 		return
@@ -47,20 +54,20 @@ local function FocusHudGui(Gui: ScreenGui)
 	if SavedHudStates[Gui] == nil then
 		SavedHudStates[Gui] = Gui.Enabled
 		HudConnections[Gui] = Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
-			if HudFocused and Gui ~= FocusedHud and Gui.Enabled then
+			if HudFocused and not IsFocusedHud(Gui) and Gui.Enabled then
 				Gui.Enabled = false
 			end
 		end)
 	end
 
-	Gui.Enabled = Gui == FocusedHud
+	Gui.Enabled = IsFocusedHud(Gui)
 end
 
 function MenuController:SetHudFocus(Active: boolean, VisibleHud: ScreenGui?)
-	HudFocused = Active
-	FocusedHud = VisibleHud
+	HudFocused = Active or BuildingMode
+	FocusedHud = if BuildingMode then BuildHud else VisibleHud
 
-	if not Active then
+	if not HudFocused then
 		for Gui, Connection in HudConnections do
 			Connection:Disconnect()
 			if Gui.Parent then
@@ -114,7 +121,7 @@ local function UpdatePromptAvailability()
 		end
 	end
 
-	if MenuOpen then
+	if BuildingMode or MenuOpen or Water.BlocksActions(Player.Character) then
 		if SavedPromptEnabled == nil then
 			SavedPromptEnabled = ProximityPromptService.Enabled
 		end
@@ -123,6 +130,15 @@ local function UpdatePromptAvailability()
 	elseif SavedPromptEnabled ~= nil then
 		ProximityPromptService.Enabled = SavedPromptEnabled
 		SavedPromptEnabled = nil
+	end
+end
+
+function MenuController:SetBuildMode(Active: boolean, VisibleHud: ScreenGui?)
+	BuildingMode = Active
+	BuildHud = if Active then VisibleHud else nil
+	self:SetHudFocus(Active)
+	if Menus then
+		UpdatePromptAvailability()
 	end
 end
 
@@ -255,7 +271,7 @@ end
 
 function MenuController:OpenMenu(MenuName: string, Force: boolean?)
 	local Character = Player.Character
-	if not Character or Character:GetAttribute("Died") or Player:GetAttribute("InIntroCutscene") then
+	if not Character or Character:GetAttribute("Died") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene") then
 		return
 	end
 	if Character:GetAttribute("RealmEditing") and (MenuName == "MainMenu" or MenuName == "Inventory" or MenuName == "Meditate") then
@@ -346,6 +362,32 @@ function MenuController.KnitStart()
 	Menus.ChildAdded:Connect(BindPromptMenu)
 	Menus.ChildRemoved:Connect(UpdatePromptAvailability)
 	UpdatePromptAvailability()
+
+	local function BindWater(Character: Model)
+		local function Refresh()
+			if Player.Character ~= Character then
+				return
+			end
+			if Water.BlocksActions(Character) then
+				MenuController:CloseAllMenus()
+			end
+			UpdatePromptAvailability()
+		end
+		Character:GetAttributeChangedSignal("InWater"):Connect(Refresh)
+		local Humanoid = Character:WaitForChild("Humanoid", 10) :: Humanoid?
+		if Humanoid and Player.Character == Character then
+			Humanoid.StateChanged:Connect(function(Previous: Enum.HumanoidStateType, Current: Enum.HumanoidStateType)
+				if Previous == Enum.HumanoidStateType.Swimming or Current == Enum.HumanoidStateType.Swimming then
+					Refresh()
+				end
+			end)
+			Refresh()
+		end
+	end
+	Player.CharacterAdded:Connect(BindWater)
+	if Player.Character then
+		task.spawn(BindWater, Player.Character)
+	end
 
 	local Shortcut = (Hud:FindFirstChild("MainMenuShortcut") or Hud:WaitForChild("Level")) :: ScreenGui
 	Shortcut.Name = "MainMenuShortcut"

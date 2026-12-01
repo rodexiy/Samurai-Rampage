@@ -27,13 +27,28 @@ return function(Source: string, RigSource: string, Config: any): string
 			Callback(DeltaTime)
 		end
 	end
+	local Frame = {}
+	Frame.__index = Frame
+	local function NewFrame(Position: vector): any
+		return setmetatable({ Position = Position, LookVector = vector.create(0, 0, -1) }, Frame)
+	end
+	function Frame.__mul(First: any, Second: any): any
+		return NewFrame(First.Position + Second.Position)
+	end
+	function Frame:ToObjectSpace(Target: any): any
+		return NewFrame(Target.Position - self.Position)
+	end
+
 	local function Character(Standing: boolean?): any
 		local Subject = {
 			InWorld = true,
 			Attributes = { Ragdoll = not Standing },
-			Humanoid = { Health = 100, ChangeState = function() end, RequiresNeck = true, BreakJointsOnDeath = true },
+			Humanoid = {
+				Health = 100, ChangeState = function() end, SetStateEnabled = function() end,
+				RequiresNeck = true, BreakJointsOnDeath = true,
+			},
 			PrimaryPart = {
-				CFrame = { LookVector = vector.create(0, 0, -1) },
+				CFrame = NewFrame(vector.create(0, 0, 0)),
 				CanCollide = true,
 				AssemblyLinearVelocity = { Magnitude = 0 },
 				AssemblyAngularVelocity = { Magnitude = 0 },
@@ -50,8 +65,8 @@ return function(Source: string, RigSource: string, Config: any): string
 		function Subject.Humanoid:FindFirstChildWhichIsA(_Class: string): nil
 			return nil
 		end
-		local RightLeg = { Parent = Subject, Size = vector.create(1, 2, 1), CFrame = Torso.CFrame }
-		local LeftLeg = { Parent = Subject, Size = RightLeg.Size, CFrame = Torso.CFrame }
+		local RightLeg = { Parent = Subject, Size = vector.create(1, 2, 1), CFrame = NewFrame(vector.create(1, -2, 1)) }
+		local LeftLeg = { Parent = Subject, Size = RightLeg.Size, CFrame = NewFrame(vector.create(-1, -2, -1)) }
 		local function Motor(Name: string, Limb: any, Enabled: boolean): any
 			return {
 				Name = Name, Parent = Torso, Part0 = Torso, Part1 = Limb, Enabled = Enabled, Transform = "animated",
@@ -140,6 +155,11 @@ return function(Source: string, RigSource: string, Config: any): string
 	end
 	local Knit = { CreateSignal = Remote, CreateService = function(Definition: any): any
 		return Definition
+	end, GetService = function(Name: string): any
+		assert(Name == "WaterService", "Ragdoll recovery uses the water service")
+		return { IsFloating = function(_Self: any, Subject: any): boolean
+			return Subject:GetAttribute("Floating") == true
+		end }
 	end }
 	local Storage = { Packages = { Knit = Knit }, Shared = { RagdollConfig = Config } }
 	local ServerModules = { RagdollRig = "Rig" }
@@ -147,7 +167,7 @@ return function(Source: string, RigSource: string, Config: any): string
 	local Environment = setmetatable({
 		workspace = World,
 		CFrame = { identity = "identity", new = function(X: number, Y: number, Z: number): any
-			return { Position = vector.create(X, Y, Z) }
+			return NewFrame(vector.create(X, Y, Z))
 		end },
 		Instance = { new = function(Class: string): any
 			local Object = { ClassName = Class, Attributes = {} }
@@ -161,14 +181,16 @@ return function(Source: string, RigSource: string, Config: any): string
 			table.insert(Created, Object)
 			return Object
 		end },
-		Enum = { HumanoidStateType = { GettingUp = "GettingUp", Physics = "Physics" } },
+		Enum = { HumanoidStateType = { GettingUp = "GettingUp", Physics = "Physics", Swimming = "Swimming" } },
 		os = { clock = function(): number
 			return Now
 		end },
 		typeof = function(Value: any): string
 			return if type(Value) == "table" and Value.IsA then "Instance" else type(Value)
 		end,
-		Vector3 = { zero = { Magnitude = 0 } },
+		Vector3 = { zero = { Magnitude = 0 }, new = function(X: number, _Y: number, Z: number): any
+			return { Magnitude = math.sqrt(X * X + Z * Z) }
+		end },
 		game = { GetService = function(_Self: any, Name: string): any
 			if Name == "ReplicatedStorage" then
 				return Storage
@@ -209,6 +231,7 @@ return function(Source: string, RigSource: string, Config: any): string
 	local Load = assert(loadstring(Source))
 	setfenv(Load, Environment)
 	local Service = Load()
+	Service.KnitInit()
 	Service.KnitStart()
 	local Subject = Character(true)
 	Service:Ragdoll(Subject, 0, nil, 1)
@@ -216,6 +239,11 @@ return function(Source: string, RigSource: string, Config: any): string
 	local Collider = Created[4]
 	Check(RightHip.Attachment0.CFrame.Position.x == 0.5 and LeftHip.Attachment0.CFrame.Position.x == -0.5,
 		"Each leg attaches to its own side of the torso without crossed constraints")
+	for _, Hip in { RightHip, LeftHip } do
+		local First = Hip.Attachment0.Parent.CFrame * Hip.Attachment0.CFrame
+		local Second = Hip.Attachment1.Parent.CFrame * Hip.Attachment1.CFrame
+		Check(First.Position == Second.Position, "Each ragdoll joint starts aligned to the limb's current pose")
+	end
 	Check(RightHip.MaxFrictionTorque == Config.JointFrictionTorque and LeftHip.MaxFrictionTorque == Config.JointFrictionTorque,
 		"Ragdoll joints receive friction to settle their movement")
 	Check(Collider.CanCollide and Collider.Massless and Collider.Transparency == 1
@@ -253,6 +281,17 @@ return function(Source: string, RigSource: string, Config: any): string
 	Check(Subject.Humanoid.RequiresNeck and Subject.Humanoid.BreakJointsOnDeath and Subject.PrimaryPart.CanCollide
 		and not Subject.Motors[2].Enabled, "Recovery restores prior flags and leaves unrelated motors untouched")
 	Check(not Connection.Connected, "Monitoring stops after the last recovery")
+
+	Subject = Character()
+	Subject:SetAttribute("Floating", true)
+	Service:Unragdoll(Subject)
+	Subject.PrimaryPart.AssemblyLinearVelocity = { X = Config.RecoveryMaxSpeed + 1, Y = 8, Z = 0 }
+	Step(1)
+	Check(Subject:GetAttribute("Ragdoll"), "Horizontal motion still delays recovery while floating")
+	Subject.PrimaryPart.AssemblyLinearVelocity = { X = 0, Y = 8, Z = 0 }
+	Step(Config.RecoveryStableTime)
+	Step(0)
+	Check(not Subject:GetAttribute("Ragdoll"), "Vertical wave motion allows recovery near the water surface")
 
 	Subject = Character()
 	Service:Ragdoll(Subject, nil, nil, 1)
@@ -330,7 +369,8 @@ return function(Source: string, RigSource: string, Config: any): string
 	local RecoveryVelocity = { Magnitude = 2 }
 	local RecoveryAngularVelocity = { Magnitude = 1 }
 	local OwnershipChanges = Subject.PrimaryPart.OwnershipChanges
-	Subject.PrimaryPart.CFrame = "moved-during-handoff"
+	local RecoveryFrame = NewFrame(vector.create(0, 3, 1))
+	Subject.PrimaryPart.CFrame = RecoveryFrame
 	Subject.PrimaryPart.AssemblyLinearVelocity = RecoveryVelocity
 	Subject.PrimaryPart.AssemblyAngularVelocity = RecoveryAngularVelocity
 	Service.Client.RecoveryReady:Fire(Owner, Subject, Id)
@@ -338,7 +378,7 @@ return function(Source: string, RigSource: string, Config: any): string
 		and Subject:GetAttribute("RagdollRecoveryId") == nil and not Connection.Connected,
 		"A valid confirmation releases getting up after ownership transferred")
 	Check(Subject.PrimaryPart.OwnershipChanges == OwnershipChanges, "Confirmation does not change the network owner again")
-	Check(Subject.PrimaryPart.CFrame == "moved-during-handoff"
+	Check(Subject.PrimaryPart.CFrame == RecoveryFrame
 		and Subject.PrimaryPart.AssemblyLinearVelocity == RecoveryVelocity
 		and Subject.PrimaryPart.AssemblyAngularVelocity == RecoveryAngularVelocity,
 		"Ownership transfer preserves movement during a delayed confirmation")

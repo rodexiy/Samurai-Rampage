@@ -12,7 +12,7 @@ local HorseAnimationController = Knit.CreateController({ Name = "HorseAnimationC
 local Settings = HorseConfig.Animation
 local Tracked: { [Model]: boolean } = {}
 local Rigs: { [Model]: HorseRigController.Rig } = {}
-local LocalRiderRig: HorseRigController.Rig?
+local LocalMountedRig: HorseRigController.Rig?
 local TargetFolder: Folder
 local LookEvent: UnreliableRemoteEvent
 local LookModel: Model? = nil
@@ -59,8 +59,8 @@ local function RemoveHorse(Object: Instance)
 
 	local Rig = Rigs[Object]
 	if Rig then
-		if LocalRiderRig == Rig then
-			LocalRiderRig = nil
+		if LocalMountedRig == Rig then
+			LocalMountedRig = nil
 		end
 		HorseRigController.Destroy(Rig)
 		Rigs[Object] = nil
@@ -93,7 +93,9 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 			continue
 		end
 		local LocalRider = Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId
-		local Smooth = Settings.SmoothLocalRider and LocalRider
+		local LocalPassenger = Model:GetAttribute("PassengerUserId") == Players.LocalPlayer.UserId
+		local LocalMounted = LocalRider or LocalPassenger
+		local Smooth = Settings.SmoothLocalRider and LocalMounted
 		if Smooth ~= RenderPass then
 			continue
 		end
@@ -106,8 +108,8 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 		if not Rig or not Rig.Root.Parent then
 			continue
 		end
-		if LocalRider then
-			LocalRiderRig = Rig
+		if LocalMounted then
+			LocalMountedRig = Rig
 		end
 
 		local Quality = if Smooth then 2 else GetQuality(Rig.Root, Camera)
@@ -127,10 +129,15 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 end
 
 function HorseAnimationController:GetRiderGaitBounce(RiderRoot: BasePart): number?
-	local Rig = LocalRiderRig
-	local Joint = Rig and Rig.Rider.Joint
-	if Rig and Rig.Quality > 0 and Joint and Joint.Parent and Joint.Part1 == RiderRoot
-		and Rig.Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId then
+	local Rig = LocalMountedRig
+	if not Rig or Rig.Quality <= 0 then
+		return nil
+	end
+
+	local UserId = Players.LocalPlayer.UserId
+	local Joint = if Rig.Model:GetAttribute("RiderUserId") == UserId then Rig.Rider.Joint
+		elseif Rig.Model:GetAttribute("PassengerUserId") == UserId then Rig.Passenger.Joint else nil
+	if Joint and Joint.Parent and Joint.Part1 == RiderRoot then
 		return Rig.GaitBounce
 	end
 	return nil

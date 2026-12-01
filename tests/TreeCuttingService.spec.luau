@@ -24,19 +24,27 @@ return function(Service: any, Context: any): string
 		return Model
 	end
 
-	local function Tree(Diameter: number, Z: number): (Model, Part)
+	local function Tree(Diameter: number, Z: number, Height: number, Bottom: number): (Model, Part)
 		local Model = Instance.new("Model")
 		local Trunk = Instance.new("Part")
 		Trunk.Shape = Enum.PartType.Cylinder
 		Trunk.Name = "Trunk_99"
-		Trunk.Size = Vector3.new(30, Diameter, Diameter)
+		Trunk.Size = Vector3.new(Height, Diameter, Diameter)
 		Trunk.Anchored = true
-		Trunk.CFrame = CFrame.new(20000, 1015, Z) * CFrame.Angles(0, 0, math.pi * 0.5)
+		Trunk.CFrame = CFrame.new(20000, Bottom + Height * 0.5, Z) * CFrame.Angles(0, 0, math.pi * 0.5)
 		Trunk.Parent = Model
 		Model.PrimaryPart = Trunk
 		Model.Parent = Folder
 
 		return Model, Trunk
+	end
+
+	local function Ground(Z: number)
+		local Part = Instance.new("Part")
+		Part.Size = Vector3.new(30, 8, 30)
+		Part.Position = Vector3.new(20000, 996, Z)
+		Part.Anchored = true
+		Part.Parent = Folder
 	end
 
 	Service.Fell = function(_Self: any, _Player: any, Target: Model, _State: any, Direction: Vector3)
@@ -45,14 +53,14 @@ return function(Service: any, Context: any): string
 	end
 	local A = { Character = Character(20002) }
 	local B = { Character = Character(19998) }
-	local Thin, Trunk = Tree(2, 20000)
+	local Thin, Trunk = Tree(2, 20000, 30, 1000)
 
 	local Success, Error = pcall(function()
 		Context.SetAllowed(false)
 		Check(not Service:Hit(A, Thin, Trunk, Vector3.new(20001, 1003, 20000)), "Reject unauthorized hits")
 		Context.SetAllowed(true)
 		A.Character.PrimaryPart.Position = Vector3.new(20002, 1019, 20000)
-		Check(not Service:Hit(A, Thin, Trunk, Vector3.new(20001, 1019, 20000)), "Reject hits above 18 studs")
+		Check(not Service:Hit(A, Thin, Trunk, Vector3.new(20001, 1019, 20000)), "Reject high hits without a ground surface")
 		Check(Thin:GetAttribute("Health") == nil, "Invalid hits do not damage the tree")
 		A.Character.PrimaryPart.Position = Vector3.new(20002, 1003, 20000)
 		Check(Service:Hit(A, Thin, Trunk, Vector3.new(20001, 1003, 20000)), "Accept a base hit")
@@ -65,10 +73,23 @@ return function(Service: any, Context: any): string
 		Check(#Falls == 1 and Falls[1].X > 0.99, "Fall toward the more damaged side")
 		Check(not Service:Hit(B, Thin, Trunk, Vector3.new(19999, 1003, 20000)), "Reject hits after falling")
 
-		local Thick, BigTrunk = Tree(14, 20100)
+		local Small, SmallTrunk = Tree(2, 20200, 16, 997)
+		Ground(20200)
+		A.Character.PrimaryPart.Position = Vector3.new(20002, 1006, 20200)
+		Check(not Service:Hit(A, Small, SmallTrunk, Vector3.new(20001, 1006, 20200)),
+			"Reject a hit high on a short exposed trunk even when it is under the absolute limit")
+		A.Character.PrimaryPart.Position = Vector3.new(20002, 1003, 20200)
+		Check(Service:Hit(A, Small, SmallTrunk, Vector3.new(20001, 1003, 20200)), "Accept a low hit on a short tree")
+
+		local Thick, BigTrunk = Tree(14, 20100, 125, 955)
+		Ground(20100)
+		A.Character.PrimaryPart.Position = Vector3.new(20008, 1019, 20100)
+		Check(not Service:Hit(A, Thick, BigTrunk, Vector3.new(20007, 1019, 20100)),
+			"The absolute height limit still applies above ground on a tall tree")
 		A.Character.PrimaryPart.Position = Vector3.new(20008, 1003, 20100)
+		Check(not Service:Hit(A, Thick, BigTrunk, Vector3.new(20007, 999, 20100)), "Reject a hit below the ground")
 		for Index = 1, 6 do
-			Check(Service:Hit(A, Thick, BigTrunk, Vector3.new(20007, 1003, 20100)), "Accept a thick trunk hit")
+			Check(Service:Hit(A, Thick, BigTrunk, Vector3.new(20007, 1003, 20100)), "Accept a hit above buried roots")
 			if Index < 6 then
 				Check(not Thick:GetAttribute("Broken"), "Thick tree must remain standing")
 			end

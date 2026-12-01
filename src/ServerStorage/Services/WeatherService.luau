@@ -15,17 +15,24 @@ local RAIN_CHANCE = 0.2
 
 local WeatherRandom = Random.new()
 local CurrentHumidity = 0.5
+local WeatherOverride: string? = nil
 local WeatherTimer: thread? = nil
 
-local function changeWeather(IsRaining: boolean)
-	if IsRaining then
+local Presets = {
+	clear = "Clear",
+	rain = "Rain",
+	snow = "Snow",
+}
+
+local function changeWeather(HasPrecipitation: boolean)
+	if HasPrecipitation then
 		CurrentHumidity = WeatherRandom:NextNumber(0.85, 1)
 	else
 		CurrentHumidity = WeatherRandom:NextNumber(0.25, 0.7)
 	end
 
 	workspace:SetAttribute("Humidity", CurrentHumidity)
-	WeatherService.Client.HumidityChanged:FireAll(CurrentHumidity)
+	WeatherService.Client.HumidityChanged:FireAll(CurrentHumidity, WeatherOverride)
 end
 
 local function checkWeather()
@@ -38,14 +45,48 @@ function WeatherService.Client:GetHumidity(_Player: Player): number
 	return CurrentHumidity
 end
 
-function WeatherService:BindWeather()
+function WeatherService.Client:GetWeather(_Player: Player): { Humidity: number, Override: string? }
+	return { Humidity = CurrentHumidity, Override = WeatherOverride }
+end
+
+function WeatherService:IsRaining(): boolean
+	if WeatherOverride then
+		return WeatherOverride == "Rain"
+	end
+
+	return CurrentHumidity > 0.8 and workspace:GetAttribute("Season") ~= "Winter"
+end
+
+local function stopWeatherTimer()
 	if WeatherTimer then
 		task.cancel(WeatherTimer)
 		WeatherTimer = nil
 	end
+end
 
+function WeatherService:BindWeather()
+	stopWeatherTimer()
+	WeatherOverride = nil
 	changeWeather(false)
 	WeatherTimer = task.delay(WEATHER_INTERVAL, checkWeather)
+end
+
+function WeatherService:SetWeather(Mode: string): boolean
+	local Name = string.lower(Mode)
+	if Name == "auto" then
+		self:BindWeather()
+		return true
+	end
+
+	local Preset = Presets[Name]
+	if not Preset then
+		return false
+	end
+
+	stopWeatherTimer()
+	WeatherOverride = Preset
+	changeWeather(Preset ~= "Clear")
+	return true
 end
 
 function WeatherService.KnitInit() end

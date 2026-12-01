@@ -12,6 +12,17 @@ local DebounceService
 local AnimationService
 local States: { [Model]: any } = setmetatable({}, { __mode = "k" })
 
+type AttackState = {
+	Heavy: boolean,
+	FeintUntil: number,
+	Ends: number,
+	Targets: { [Model]: boolean },
+	Active: boolean,
+	Cancelled: boolean?,
+	CancelActive: (() -> ())?,
+	FirmResponse: boolean?,
+}
+
 local function GetState(Character: Model): any
 	local State = States[Character]
 	if not State then
@@ -58,9 +69,16 @@ function TalentService:GetAttackSpeed(Character: Model): number
 	return if Ready then Effects.ContinuitySpeed else 1
 end
 
-function TalentService:BeginAttack(Character: Model, Heavy: boolean, Windup: number, Duration: number): any
+function TalentService:BeginAttack(Character: Model, Heavy: boolean, Duration: number): AttackState
+	local Now = os.clock()
 	local State = GetState(Character)
-	local Attack = { Heavy = Heavy, WindupEnd = os.clock() + Windup, Ends = os.clock() + Duration, Targets = {}, Active = false }
+	local Attack: AttackState = {
+		Heavy = Heavy,
+		FeintUntil = Now + Effects.FeintWindow,
+		Ends = Now + Duration,
+		Targets = {},
+		Active = false,
+	}
 	State.Attack = Attack
 	if not Heavy then
 		Attack.FirmResponse = (State.ResponseUntil or 0) > os.clock() and self:Has(Character, "Firm Response")
@@ -76,7 +94,7 @@ function TalentService:BeginAttack(Character: Model, Heavy: boolean, Windup: num
 	return Attack
 end
 
-function TalentService:ActivateAttack(Character: Model, Attack: any): boolean
+function TalentService:ActivateAttack(Character: Model, Attack: AttackState): boolean
 	if GetState(Character).Attack ~= Attack or Attack.Cancelled or os.clock() > Attack.Ends then
 		return false
 	end
@@ -84,7 +102,24 @@ function TalentService:ActivateAttack(Character: Model, Attack: any): boolean
 	return true
 end
 
-function TalentService:AcceptTarget(Character: Model, Attack: any, Target: Model): boolean
+function TalentService:SetFeintCleanup(Attack: AttackState, Cleanup: () -> ())
+	if Attack.Cancelled then
+		Cleanup()
+		return
+	end
+
+	local Now = os.clock()
+	if Now > Attack.FeintUntil or Now >= Attack.Ends then
+		return
+	end
+
+	Attack.CancelActive = Cleanup
+	task.delay(Attack.Ends - Now, function()
+		Attack.CancelActive = nil
+	end)
+end
+
+function TalentService:AcceptTarget(Character: Model, Attack: AttackState, Target: Model): boolean
 	if GetState(Character).Attack ~= Attack or Attack.Cancelled or not Attack.Active or Attack.Targets[Target] then
 		return false
 	end
@@ -101,7 +136,7 @@ function TalentService:AcceptTarget(Character: Model, Attack: any, Target: Model
 	return true
 end
 
-function TalentService:GetPostureBonus(Attack: any): number
+function TalentService:GetPostureBonus(Attack: AttackState): number
 	if Attack.FirmResponse then
 		Attack.FirmResponse = false
 		return Effects.ResponsePosture
@@ -173,9 +208,10 @@ end
 
 function TalentService:TryFeint(Character: Model): boolean
 	local State = GetState(Character)
-	local Attack = State.Attack
-	if not Attack or Attack.Heavy or Attack.Active or Attack.Cancelled or os.clock() >= Attack.WindupEnd
-		or os.clock() < (State.FeintReady or 0) or not self:Has(Character, "Feint")
+	local Attack: AttackState? = State.Attack
+	local Now = os.clock()
+	if not Attack or Attack.Heavy or Attack.Cancelled or Now > Attack.FeintUntil or Now >= Attack.Ends
+		or next(Attack.Targets) ~= nil or Now < (State.FeintReady or 0) or not self:Has(Character, "Feint")
 		or not Character:GetAttribute("WeaponEquipped") or (Character:GetAttribute("Stamina") or 0) < Effects.FeintCost then
 		return false
 	end
@@ -186,7 +222,13 @@ function TalentService:TryFeint(Character: Model): boolean
 	end
 
 	Attack.Cancelled = true
-	State.FeintReady = os.clock() + Effects.FeintCooldown
+	State.FeintReady = Now + Effects.FeintCooldown
+	local Cleanup = Attack.CancelActive
+	Attack.CancelActive = nil
+	if Cleanup then
+		Cleanup()
+	end
+
 	StaminaService:RemoveStamina(Character, Effects.FeintCost)
 	AnimationService:StopAttackAnimations(Character)
 	for _, Attribute in { "Attack", "Attacking", "AttackDebounce" } do

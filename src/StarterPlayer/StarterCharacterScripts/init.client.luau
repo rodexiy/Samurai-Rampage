@@ -15,7 +15,7 @@ Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
 
 local Player = game.Players.LocalPlayer
 Player.CameraMaxZoomDistance = 24

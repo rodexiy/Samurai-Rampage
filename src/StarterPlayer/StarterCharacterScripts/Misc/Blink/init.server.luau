@@ -1,3 +1,6 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+
 local Character = script:FindFirstAncestorOfClass("Model")
 if not Character then
 	return
@@ -69,7 +72,7 @@ eyesFace.Name = "EyesFace"
 eyesFace.ZIndex = 2
 
 local function updateEyeColor()
-	local EyesColor = Character:GetAttribute("EyesColor") or Color3.new(1, 1, 1)
+	local EyesColor = Appearance.GetAttribute(Character, "EyesColor") or Color3.new(1, 1, 1)
 
 	eyesFace.Color3 = Color3.fromRGB(toBrightRGB(EyesColor.R), toBrightRGB(EyesColor.G), toBrightRGB(EyesColor.B))
 end
@@ -82,6 +85,14 @@ eyesFace.Parent = FaceHead
 Character:GetAttributeChangedSignal("EyesColor"):Connect(function()
 	updateEyeColor()
 end)
+
+local function UpdateDisguise(Child: Instance)
+	if Child.Name == Appearance.Name then
+		updateEyeColor()
+	end
+end
+Character.ChildAdded:Connect(UpdateDisguise)
+Character.ChildRemoved:Connect(UpdateDisguise)
 
 local blinkFace = Instance.new("Decal")
 blinkFace.Name = "BlinkFace"

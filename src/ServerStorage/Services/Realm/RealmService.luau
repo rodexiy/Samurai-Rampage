@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 local TeleportCharacter = require(ReplicatedStorage.Shared.Utils.TeleportCharacter)
 local TerrainRegionService = require(ServerStorage.Services.Services.Realm.TerrainRegionService)
 
@@ -11,6 +12,78 @@ local RealmsFolder: Folder
 local Realms, Busy, Plots = {}, {}, {}
 local PLOT_SPACE = 4096
 local REALM_HEIGHT = 48 -- Altura do realm em studs (eixo Y).
+local ARRIVAL_CLEARANCE = Vector3.new(2.4, 5, 2.4)
+local ARRIVAL_OFFSETS = {
+	Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis,
+	Vector3.new(1, 0, 1).Unit, Vector3.new(-1, 0, 1).Unit,
+	Vector3.new(1, 0, -1).Unit, Vector3.new(-1, 0, -1).Unit,
+}
+
+local function IsWalkable(Hit: RaycastResult?): boolean
+	return Hit ~= nil and Hit.Material ~= Enum.Material.Water and Hit.Normal.Y >= 0.65
+end
+
+local function IsArrivalClear(Realm: Model, Position: Vector3, Params: OverlapParams): boolean
+	local Box = CFrame.new(Position + Vector3.yAxis * 0.4)
+	return Building.IsInside(Realm, Box, ARRIVAL_CLEARANCE)
+		and #workspace:GetPartBoundsInBox(Box, ARRIVAL_CLEARANCE, Params) == 0
+		and Building.IsTerrainClear(Realm, Box, ARRIVAL_CLEARANCE)
+end
+
+local function FindSpawnDestination(Realm: Model, Spawn: PVInstance, Character: Model): CFrame?
+	local Top = Building.GetTerrainTop(Realm)
+	if not Top then
+		return nil
+	end
+	local Exclude: { Instance } = { Character }
+	local RealmPlayers = Realm:FindFirstChild("Players")
+	if RealmPlayers then
+		table.insert(Exclude, RealmPlayers)
+	end
+	local Ray = RaycastParams.new()
+	Ray.FilterType = Enum.RaycastFilterType.Exclude
+	Ray.FilterDescendantsInstances = Exclude
+	Ray.RespectCanCollide = true
+	local Overlap = OverlapParams.new()
+	Overlap.FilterType = Enum.RaycastFilterType.Exclude
+	Overlap.FilterDescendantsInstances = Exclude
+	Overlap.RespectCanCollide = true
+	Overlap.MaxParts = 1
+
+	local Arrival = Building.GetSpawnArrival(Spawn:GetPivot())
+	local Position = Arrival.Position
+	local Forward = Arrival.LookVector * Vector3.new(1, 0, 1)
+	local Facing = if Forward.Magnitude > 0.001 then CFrame.lookAt(Vector3.zero, Forward) else CFrame.identity
+	if IsArrivalClear(Realm, Position, Overlap) and IsWalkable(workspace:Raycast(Position, -Vector3.yAxis * 6, Ray)) then
+		return CFrame.new(Position) * Facing
+	end
+
+	local function FindGround(Offset: Vector3): CFrame?
+		local Origin = Vector3.new(Position.X + Offset.X, Top, Position.Z + Offset.Z)
+		local Hit = workspace:Raycast(Origin, -Vector3.yAxis * 1024, Ray)
+		if Hit and IsWalkable(Hit) then
+			local Grounded = Hit.Position + Vector3.yAxis * 2.4
+			if IsArrivalClear(Realm, Grounded, Overlap) then
+				return CFrame.new(Grounded) * Facing
+			end
+		end
+		return nil
+	end
+
+	local Ground = FindGround(Vector3.zero)
+	if Ground then
+		return Ground
+	end
+	for _, Radius in { 6, 12, 24, 48, 96 } do
+		for _, Direction in ARRIVAL_OFFSETS do
+			Ground = FindGround(Direction * Radius)
+			if Ground then
+				return Ground
+			end
+		end
+	end
+	return nil
+end
 
 local function GetTerrainPreset(Template: Instance): TerrainRegion
 	local Library = ServerStorage:FindFirstChild("TerrainLibrary")
@@ -174,7 +247,7 @@ function RealmService:LoadRealm(Player: Player): Model?
 end
 
 function RealmService:TeleportPlayer(Player: Player)
-	if Busy[Player] or Player:GetAttribute("InCombat") then
+	if Busy[Player] or Player:GetAttribute("InCombat") or (Player.Character and Player.Character:GetAttribute("InWater")) then
 		return
 	end
 	Busy[Player] = true
@@ -197,7 +270,15 @@ function RealmService:TeleportPlayer(Player: Player)
 			AlertService:AlertPlayer(Player, "Unable to load the Mental Realm. Please try again.", "Warn")
 			return
 		end
-		local Destination = Realm.Structures.Spawn:GetPivot() * CFrame.new(0, -2, -5)
+		local Spawn = assert(Building.GetSpawn(Realm), "Missing realm spawn")
+		local Destination = FindSpawnDestination(Realm, Spawn, Character)
+		if not Destination then
+			AlertService:AlertPlayer(Player, "No safe arrival point was found in your realm.", "Warn")
+			if #Realm.Players:GetChildren() == 0 then
+				self:DestroyRealmByPlayer(Player)
+			end
+			return
+		end
 		if workspace.StreamingEnabled then
 			Player:RequestStreamAroundAsync(Destination.Position, 10)
 		end

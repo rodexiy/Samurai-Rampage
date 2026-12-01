@@ -67,10 +67,10 @@ function InventoryStacks.Metadata(Item: ItemData): ItemData
 	return Metadata
 end
 
-function InventoryStacks.MergeAmount(Source: ItemData, Target: ItemData, Limit: number): number
+function InventoryStacks.MergeAmount(Source: ItemData, Target: ItemData, Limit: number, AcrossContainers: boolean?): number
 	if
 		Source.Name ~= Target.Name
-		or InventoryStacks.Key(Source) == InventoryStacks.Key(Target)
+		or (not AcrossContainers and InventoryStacks.Key(Source) == InventoryStacks.Key(Target))
 		or typeof(Limit) ~= "number"
 		or Limit <= 1
 		or Limit >= math.huge

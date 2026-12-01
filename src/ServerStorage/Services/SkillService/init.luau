@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local SkillService = Knit.CreateService({
 	Name = "SkillService",
@@ -69,7 +70,7 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 		return
 	end
 
-	if Character:GetAttribute("RealmEditing") or not Skills[SkillName] then
+	if Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or not Skills[SkillName] then
 		return
 	end
 
@@ -105,6 +106,16 @@ function SkillService.Client:UseSkill(Player: Player, SkillName: string, Data: {
 	local Character = Player.Character
 	if not Character then
 		return
+	end
+
+	if Skills[SkillName] and type(Data) == "table" and Data.InputState == Enum.UserInputState.Begin
+		and Character:FindFirstChild("ShapeshiftAppearance") then
+		local Item = ItemService:GetItemData(SkillName)
+		local SkillType = Item and Item.Type
+		if SkillType == "Kendo" or SkillType == "DevSpec"
+			or (SkillType == "Artifact" and SkillName ~= "WindVault" and SkillName ~= "BladeIgnition") then
+			Knit.GetService("ShapeshiftService"):Clear(Character)
+		end
 	end
 
 	self.Server:UseSkill(Character, SkillName, Data)

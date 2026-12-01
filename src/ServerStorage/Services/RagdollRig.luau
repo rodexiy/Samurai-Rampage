@@ -7,23 +7,11 @@ local RagdollRig = {}
 local ColliderGroup = "RagdollCollider"
 
 local AttachmentCFrames = {
-	Neck = {
-		CFrame.new(0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
-		CFrame.new(0, -0.5, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
-	},
-	["Left Shoulder"] = {
-		CFrame.new(-1.3, 0.75, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1),
-		CFrame.new(0.2, 0.75, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1),
-	},
-	["Right Shoulder"] = { CFrame.new(1.3, 0.75, 0), CFrame.new(-0.2, 0.75, 0) },
-	["Left Hip"] = {
-		CFrame.new(-0.5, -1, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1),
-		CFrame.new(0, 1, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1),
-	},
-	["Right Hip"] = {
-		CFrame.new(0.5, -1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
-		CFrame.new(0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
-	},
+	Neck = CFrame.new(0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
+	["Left Shoulder"] = CFrame.new(-1.3, 0.75, 0, -1, 0, 0, 0, -1, 0, 0, 0, 1),
+	["Right Shoulder"] = CFrame.new(1.3, 0.75, 0),
+	["Left Hip"] = CFrame.new(-0.5, -1, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+	["Right Hip"] = CFrame.new(0.5, -1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1),
 }
 
 type RigState = {
@@ -79,9 +67,10 @@ local function CreateCollider(Part: BasePart): BasePart
 	return Collider
 end
 
-local function ReplaceJoint(Motor: Motor6D, Part0: BasePart, Part1: BasePart, Frames: { CFrame }, State: RigState)
-	local Attachment0 = Attach(Part0, Frames[1])
-	local Attachment1 = Attach(Part1, Frames[2])
+local function ReplaceJoint(Motor: Motor6D, Part0: BasePart, Part1: BasePart, Frame: CFrame, State: RigState)
+	-- Start both ends of the socket at the same world pose to avoid snapping animated limbs.
+	local Attachment0 = Attach(Part0, Frame)
+	local Attachment1 = Attach(Part1, Part1.CFrame:ToObjectSpace(Part0.CFrame * Frame))
 	local Socket = Instance.new("BallSocketConstraint")
 	Socket.Name = "RagdollConstraint"
 	Socket.Attachment0 = Attachment0
@@ -131,11 +120,11 @@ function RagdollRig.Enable(Character: Model, Humanoid: Humanoid, Root: BasePart)
 	Root.CanCollide = false
 
 	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
-		local Frames = AttachmentCFrames[Motor.Name]
+		local Frame = AttachmentCFrames[Motor.Name]
 		local Part0, Part1 = Motor.Part0, Motor.Part1
-		if Frames and Part0 and Part1 and Part0.Parent == Character and Part1.Parent == Character
+		if Frame and Part0 and Part1 and Part0.Parent == Character and Part1.Parent == Character
 			and Motor.Enabled and not Motor:GetAttribute("NotRagdoll") then
-			ReplaceJoint(Motor, Part0, Part1, Frames, State)
+			ReplaceJoint(Motor, Part0, Part1, Frame, State)
 		end
 	end
 

@@ -1,6 +1,11 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
+if not ClothCutConfig.Enabled then
+	return {}
+end
+
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local ClothService = Knit.CreateService({
@@ -12,7 +17,7 @@ local WeaponService
 local NextSwingId = 0
 local ActiveSwings: { [Player]: () -> () } = {}
 
-type Blade = { Base: Attachment, Tip: Attachment }
+type Blade = { Base: Attachment, Tip: Attachment, StartBase: Vector3, StartTip: Vector3 }
 
 local function GetBlades(Character: Model, Side: string?): { Blade }
 	local Assets = Character:FindFirstChild("Assets")
@@ -34,7 +39,10 @@ local function GetBlades(Character: Model, Side: string?): { Blade }
 
 		for _, Trail in Weapon:QueryDescendants("Trail") :: { Trail } do
 			if Trail.Name == "SwordTrail" and Trail.Attachment0 and Trail.Attachment1 then
-				table.insert(Blades, { Base = Trail.Attachment0, Tip = Trail.Attachment1 })
+				local Base, Tip = Trail.Attachment0, Trail.Attachment1
+				table.insert(Blades, {
+					Base = Base, Tip = Tip, StartBase = Base.WorldPosition, StartTip = Tip.WorldPosition,
+				})
 			end
 		end
 	end
@@ -48,6 +56,7 @@ function ClothService:StartSwing(Character: Model, Duration: number, Side: strin
 		return nil
 	end
 
+	local StartedAt = workspace:GetServerTimeNow()
 	local Blades = GetBlades(Character, Side)
 	if #Blades == 0 then
 		return nil
@@ -73,7 +82,7 @@ function ClothService:StartSwing(Character: Model, Duration: number, Side: strin
 		end
 		ActiveSwings[Owner] = nil
 		if Owner.Parent == Players then
-			ClothService.Client.Swing:Fire(Owner, "Stop", Id, Character)
+			ClothService.Client.Swing:Fire(Owner, "Stop", Id, Character, workspace:GetServerTimeNow())
 		end
 	end
 
@@ -88,7 +97,7 @@ function ClothService:StartSwing(Character: Model, Duration: number, Side: strin
 	table.insert(Connections, Character.Destroying:Connect(Stop))
 	task.delay(Duration, Stop)
 
-	self.Client.Swing:Fire(Owner, "Start", Id, Character, workspace:GetServerTimeNow() + Duration, Blades)
+	self.Client.Swing:Fire(Owner, "Start", Id, Character, StartedAt + Duration, Blades, StartedAt)
 	return Stop
 end
 

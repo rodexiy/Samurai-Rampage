@@ -11,6 +11,7 @@ FILES = {
     "Config": "src/ReplicatedStorage/StatProgression.luau",
     "Profile": "src/ServerStorage/Services/Data/ProfileTemplate.luau",
     "StatService": "src/ServerStorage/Services/StatService.luau",
+    "PartyService": "src/ServerStorage/Services/PartyService.luau",
     "SkillTreeService": "src/ServerStorage/Services/SkillTreeService.luau",
     "ValuesService": "src/ServerStorage/Services/ValuesService.luau",
     "DamageService": "src/ServerStorage/Services/DamageService.luau",

@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
+local RainController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.RainController)
 
 local WeatherController = Knit.CreateController({
 	Name = "WeatherController",
@@ -13,11 +14,11 @@ local RenderController
 local WeatherService
 
 local serverHumidity: number?
-local currentWeather
+local serverWeatherOverride: string?
+local currentWeather: string?
 
-local Camera = workspace.CurrentCamera
-
-local Effect
+local Effect: Model?
+local StopRain: (() -> ())?
 
 local BREATH_CHECK_INTERVAL = 0.25
 local BREATH_RENDER_DISTANCE = 150
@@ -195,58 +196,45 @@ function WeatherController:RemoveWinterEffect()
 	end
 end
 
-local function bindClear()
-	if currentWeather == "Clear" then
+local function bindWeather(Weather: string)
+	if currentWeather == Weather then
 		return
 	end
 
-	currentWeather = "Clear"
+	currentWeather = Weather
+	RunService:UnbindFromRenderStep("RainEffect")
 
+	if StopRain then
+		StopRain()
+		StopRain = nil
+	end
 	if Effect then
 		Effect:Destroy()
+		Effect = nil
 	end
-	RunService:UnbindFromRenderStep("RainEffect")
-end
 
-local function bindEffect()
-	if currentWeather == "Rain" then
+	if Weather == "Clear" then
 		return
 	end
 
-	if Effect then
-		Effect:Destroy()
+	local Assets = ReplicatedStorage.Assets.VFX.Weather
+	if Weather == "Rain" then
+		StopRain = RainController.Start(Assets.Rain)
+		return
 	end
 
-	if workspace:GetAttribute("Season") == "Winter" then
-		Effect = ReplicatedStorage.Assets.VFX.Weather.Snow:Clone()
-	else
-		Effect = ReplicatedStorage.Assets.VFX.Weather.Rain:Clone()
+	local ActiveEffect = Assets.Snow:Clone() :: Model
+
+	for _, Part in ActiveEffect:QueryDescendants("BasePart") :: { BasePart } do
+		Part.Anchored = true
 	end
 
-	for _, v in Effect:GetDescendants() do
-		if v:IsA("BasePart") then
-			v.Anchored = true
-		end
-	end
-
-	Effect.Parent = workspace
-	RunService:UnbindFromRenderStep("RainEffect")
+	ActiveEffect.Parent = workspace
+	Effect = ActiveEffect
 	RunService:BindToRenderStep("RainEffect", Enum.RenderPriority.Camera.Value + 1, function()
-		if
-			(Effect.Name == "Rain" and workspace:GetAttribute("Season") == "Winter")
-			or (Effect.Name == "Snow" and workspace:GetAttribute("Season") ~= "Winter")
-		then
-			bindClear()
-			WeatherController:UpdateWeather()
-			return
-		end
-
-		Effect:PivotTo(CFrame.new(Camera.CFrame.Position))
-		if Effect.Name == "Rain" then
-			local ray = workspace:Raycast(Camera.CFrame.Position, Vector3.new(0, -100, 0))
-			if ray then
-				Effect.Bottom:PivotTo(CFrame.new(ray.Position))
-			end
+		local Camera = workspace.CurrentCamera
+		if Camera then
+			ActiveEffect:PivotTo(CFrame.new(Camera.CFrame.Position))
 		end
 	end)
 end
@@ -260,18 +248,18 @@ function WeatherController:UpdateWeather()
 		return
 	end
 
-	local currentHumidity = workspace:GetAttribute("ClientHumidity") or serverHumidity
-	if typeof(currentHumidity) ~= "number" then
+	local LocalHumidity = workspace:GetAttribute("ClientHumidity")
+	local Humidity = LocalHumidity or serverHumidity
+	if typeof(Humidity) ~= "number" then
 		return
 	end
 
-	if currentHumidity > 0.8 then
-		bindEffect()
-		workspace:SetAttribute("Weather", "Rain")
-	else
-		bindClear()
-		workspace:SetAttribute("Weather", "Clear")
+	local Weather = if LocalHumidity then nil else serverWeatherOverride
+	if not Weather then
+		Weather = if Humidity <= 0.8 then "Clear" elseif workspace:GetAttribute("Season") == "Winter" then "Snow" else "Rain"
 	end
+	bindWeather(Weather)
+	workspace:SetAttribute("Weather", if Weather == "Clear" then "Clear" else "Rain")
 
 	if CoverTween then
 		CoverTween:Cancel()
@@ -281,11 +269,9 @@ function WeatherController:UpdateWeather()
 	if Players.LocalPlayer:GetAttribute("InIntroStorm") then
 		Cloud.Cover = IntroCutsceneConfig.Environment.CloudCover
 	else
-		CoverTween = TweenService:Create(Cloud, CoverTweenInfo, { Cover = currentHumidity })
+		CoverTween = TweenService:Create(Cloud, CoverTweenInfo, { Cover = Humidity })
 		CoverTween:Play()
 	end
-
-	currentWeather = workspace:GetAttribute("Weather")
 end
 
 function WeatherController.KnitInit()
@@ -313,10 +299,12 @@ function WeatherController.KnitStart()
 		else
 			WeatherController:RemoveWinterEffect()
 		end
+		WeatherController:UpdateWeather()
 	end)
 
-	WeatherService.HumidityChanged:Connect(function(Humidity: number)
+	WeatherService.HumidityChanged:Connect(function(Humidity: number, Override: string?)
 		serverHumidity = Humidity
+		serverWeatherOverride = Override
 		WeatherController:UpdateWeather()
 	end)
 	workspace:GetAttributeChangedSignal("ClientHumidity"):Connect(function()
@@ -330,9 +318,10 @@ function WeatherController.KnitStart()
 		WeatherController:AddWinterEffect()
 	end
 
-	local Humidity = WeatherService:GetHumidity()
+	local Weather = WeatherService:GetWeather()
 	if serverHumidity == nil then
-		serverHumidity = Humidity
+		serverHumidity = Weather.Humidity
+		serverWeatherOverride = Weather.Override
 	end
 
 	WeatherController:UpdateWeather()

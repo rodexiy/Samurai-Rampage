@@ -13,6 +13,7 @@ local SkillTreeController
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local ShapeshiftAppearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 local function StopRun()
 	Character:SetAttribute("Running", false)
@@ -28,6 +29,10 @@ local Run = {
 		local MobileToggle = DeviceController:IsMobile() and (not _InputObject or _InputObject.KeyCode ~= Enum.KeyCode.ButtonL3)
 
 		if inputState == Enum.UserInputState.Begin then
+			if _InputObject and _InputObject.KeyCode == Enum.KeyCode.LeftShift and ShapeshiftAppearance.IsEquipped(Character) then
+				return
+			end
+
 			if Character:GetAttribute("Running") and MobileToggle then
 				StopRun()
 				return
@@ -93,6 +98,7 @@ function Run.Start(_Services: any)
 		"BeenHitted",
 		"Meditating",
 		"RealmEditing",
+		"InWater",
 	}
 
 	for _, att in StopAttributes do

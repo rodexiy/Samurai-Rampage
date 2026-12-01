@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 local RealmPointerController = Knit.CreateController({ Name = "RealmPointerController" })
 local Player = Players.LocalPlayer
 local Params = RaycastParams.new()
@@ -42,8 +43,9 @@ function RealmPointerController:GetTarget(Realm: Model, Position: Vector2?): PVI
 		return nil
 	end
 	local Objects = Realm:FindFirstChild("PlacedObjects")
+	local Spawn = Building.GetSpawn(Realm)
 	local Ray = self:GetRay(Position)
-	if not Objects or not Ray then
+	if not Ray then
 		return nil
 	end
 	if Character ~= Player.Character then
@@ -59,11 +61,11 @@ function RealmPointerController:GetTarget(Realm: Model, Position: Vector2?): PVI
 	for _ = 1, 16 do
 		local Hit = workspace:Raycast(Ray.Origin, Ray.Direction * 2048, Params)
 		local Object: Instance? = Hit and Hit.Instance
-		while Object and Object.Parent ~= Objects do
+		while Object and Object ~= Realm and Object ~= Spawn and (not Objects or Object.Parent ~= Objects) do
 			Object = Object.Parent
 		end
 		if not Hit or not Object or not (Object:IsA("Model") or Object:IsA("BasePart"))
-			or typeof(Object:GetAttribute("PlacementId")) ~= "string" or Object:GetAttribute("RealmId") ~= Player.UserId then
+			or not Building.IsEditableObject(Realm, Object, Player.UserId) then
 			return nil
 		end
 

@@ -4,6 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
+local Items = require(ReplicatedStorage.Shared.Index.Items)
 
 type HotbarSlot = {
 	Button: ImageButton,
@@ -68,6 +70,10 @@ local KeysDisplay = {
 }
 
 local EquippedTextColor = Color3.fromRGB(255, 183, 0)
+
+local function IsQuickSkill(Tool: Tool): boolean
+	return Tool:GetAttribute("Class") == "Skill" and Tool:GetAttribute("EquipBeforeUse") ~= true
+end
 
 function HotbarController:HotbarEnabledBooleans(): (boolean, boolean)
 	local Menu = PlayerGui and PlayerGui:FindFirstChild("Menu")
@@ -462,7 +468,7 @@ function HotbarController:LoadHotbar(ShowEmpty: boolean, Selected: boolean?)
 end
 
 function HotbarController:HandleEquip()
-	if not Character or Character:GetAttribute("RealmEditing") or Player:GetAttribute("InIntroCutscene") then
+	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene") then
 		return
 	end
 
@@ -493,13 +499,13 @@ function HotbarController:HandleEquip()
 end
 
 function HotbarController:SelectConsoleSlot(Index: number?)
-	if not Character or Character:GetAttribute("RealmEditing") or Player:GetAttribute("InIntroCutscene")
+	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene")
 		or DialogHidden or Player:GetAttribute("InDialog") or InventoryController:IsOpen() then
 		return
 	end
 
 	local Tool = self:GetToolInHotbarIndex(Index)
-	if Tool and Tool:GetAttribute("Class") == "Skill" then
+	if Tool and IsQuickSkill(Tool) then
 		self.OnKeyPress(Index, Enum.UserInputState.Begin)
 		self.OnKeyPress(Index, Enum.UserInputState.End)
 		return
@@ -530,12 +536,11 @@ end
 
 local Camera = workspace.CurrentCamera
 local Mouse = Player:GetMouse()
-local Items = require(ReplicatedStorage.Shared.Index.Items)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local Released = false
 function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
-	if not value or not Character or Character:GetAttribute("RealmEditing")
+	if not value or not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character)
 		or (state == Enum.UserInputState.Begin and Player:GetAttribute("InIntroCutscene")) then
 		return
 	end
@@ -580,8 +585,8 @@ function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
 		EquipDebounce = false
 	end)
 
-	if _Tool:GetAttribute("Class") == "Skill" then
-		local SkillData = Items[_Tool.Name]
+	local SkillData = Items[_Tool.Name]
+	if IsQuickSkill(_Tool) and SkillData then
 		local Origin = Mouse.Origin
 		local Params = RaycastParams.new()
 		Params.FilterDescendantsInstances = { Character, workspace.FaceHeadFolder }
@@ -802,7 +807,7 @@ function HotbarController:BindButtons()
 				and not Ghosts
 				and not self:IsSelectingSlot()
 				and Tool
-				and Tool:GetAttribute("Class") == "Skill"
+				and IsQuickSkill(Tool)
 			then
 				PressedSlot = Index
 				PressedInput = Input
@@ -836,7 +841,7 @@ function HotbarController:BindButtons()
 				HotbarController:LoadHotbar(false, false)
 			elseif not Ghosts then
 				local Tool = self:GetToolInHotbarIndex(Index)
-				if Tool and Tool:GetAttribute("Class") ~= "Skill" then
+				if Tool and not IsQuickSkill(Tool) then
 					self.OnKeyPress(Index, Enum.UserInputState.Begin)
 				end
 			elseif Slot.Button:GetAttribute("ItemName") then

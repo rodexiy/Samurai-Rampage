@@ -14,6 +14,9 @@ local StrongAttack = {
 		end
 		if not Character:GetAttribute("WeaponEquipped")
 			or Character:GetAttribute("Meditating") or Character:GetAttribute("BowEquipped") then
+			if Character:FindFirstChild("ShapeshiftAppearance") then
+				Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
+			end
 			return
 		end
 

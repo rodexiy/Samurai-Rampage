@@ -56,6 +56,7 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 
 	local StartTime = tick()
 	local AttackDuration = AttackAnimation.Length / AttackAdjustSpeed
+	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDuration)
 
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost")
 
@@ -65,7 +66,6 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 	DebounceService:AddDebounce(Attacker, "AttackDebounce", AttackDuration)
 
 	local AttackDelay = ((M1Config and M1Config.HitboxDelay) or (AttackAnimation.Length * 0.2)) / AttackAdjustSpeed
-	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDelay, AttackDuration)
 
 	task.delay(AttackDelay, function()
 		if not TalentService:ActivateAttack(Attacker, TalentAttack) then
@@ -91,7 +91,7 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 			return
 		end
 
-		HitboxService:CharacterRaycastHitbox(
+		local StopHitbox = HitboxService:CharacterRaycastHitbox(
 			Attacker,
 			HitboxDuration,
 			function(Character, Hit, Result)
@@ -139,6 +139,7 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 				HandHitbox = M1Animation:GetAttribute("HandHitbox"),
 			}
 		)
+		TalentService:SetFeintCleanup(TalentAttack, StopHitbox or Cancel)
 	end)
 end
 
@@ -155,7 +156,7 @@ Fists.StrongAttack = function(Attacker: Model, _Data: { any })
 	local StartTime = tick()
 	local M2Config = GetM2Config(Attacker)
 	local AttackDelay = (M2Config and (M2Config.HitboxDelay or M2Config.Delay)) or AttackDuration * 0.35
-	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDelay, AttackDuration)
+	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDuration)
 
 	local Damage = Attacker:GetAttribute("SwordDamage") * 2
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost") * 2

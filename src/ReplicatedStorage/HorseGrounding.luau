@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PhysicsService = game:GetService("PhysicsService")
 
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Settings = HorseConfig.Grounding
 local HorseGrounding = {}
 
@@ -135,7 +136,7 @@ function HorseGrounding.Reset(State: State)
 	State.BodyFloorHeight = -math.huge
 end
 
-local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: number, Recovery: boolean): RaycastResult?
+local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: number, Recovery: boolean): (RaycastResult?, boolean?)
 	local Origin = Point + Vector3.yAxis * Rise
 	local Bottom = Point.Y - Drop
 	local Best: RaycastResult? = nil
@@ -151,7 +152,10 @@ local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: num
 	-- Skip invalid faces/upper layers; a ceiling must not hide the floor below it.
 	for _ = 1, if Recovery then 6 else 3 do
 		local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (Origin.Y - Bottom), State.Params)
-		if not Hit or Hit.Material == Enum.Material.Water then
+		if (Hit and Hit.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Point, Drop, Hit) then
+			return Best, true
+		end
+		if not Hit then
 			break
 		end
 
@@ -449,6 +453,9 @@ local function GetSteepNormal(State: State, Travel: Vector3): Vector3?
 	Point = Vector3.new(Point.X, HorseGrounding.GetHeight(Point, State.PlanePoint, State.Normal, 0), Point.Z)
 	local Hit = workspace:Raycast(Point + Vector3.yAxis * Settings.StepHeight,
 		-Vector3.yAxis * (Settings.StepHeight + Settings.DropDistance), State.Params)
+	if (Hit and Hit.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Point, Settings.DropDistance, Hit) then
+		return -Direction
+	end
 	if Hit then
 		Hit = GetBaseSurface(State, Point, Hit, Settings.DropDistance)
 	end
@@ -477,11 +484,20 @@ function HorseGrounding.ScanMovement(State: State, Direction: Vector3, Distance:
 		local ExpectedY = HorseGrounding.GetHeight(Position, Point, Normal, 0)
 		local Feet = Vector3.new(Position.X, ExpectedY, Position.Z)
 		local Rise = math.max(Settings.StepHeight, Step * math.tan(Settings.MaximumSlope))
-		local Surface = CastSurface(State, Feet, Rise, Settings.DropDistance, false)
+		local Surface, WaterAhead = CastSurface(State, Feet, Rise, Settings.DropDistance, false)
+		if WaterAhead then
+			return Traveled, -Heading, false
+		end
 		if Surface then
 			Surface = GetBaseSurface(State, Feet, Surface, Settings.DropDistance)
 		else
 			Surface = FindGapSupport(State, Feet, Settings.DropDistance)
+			if not Surface then
+				local Below = workspace:Raycast(Feet + Vector3.yAxis * Rise, -Vector3.yAxis * (Rise + 12), State.Params)
+				if (Below and Below.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Feet, 12, Below) then
+					return Traveled, -Heading, false
+				end
+			end
 		end
 		local Walkable = Surface ~= nil
 			and (HorseGrounding.IsWalkable(Surface.Normal) or Heading:Dot(Surface.Normal) >= -0.01)

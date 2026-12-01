@@ -303,6 +303,11 @@ function BowService:SetTanegashimaCooldown(Player: Player, Seconds: any): (boole
 end
 
 function BowService:BeginDraw(Player: Player, Aim: any)
+	local Character = Player.Character
+	if Character and Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
+	end
+
 	local State = GetState(Player)
 	if not State or State.Started or not State.Character:GetAttribute("BowEquipped") then
 		return

@@ -9,9 +9,11 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 local CameraShaker = require(ReplicatedStorage.Assets.Libraries.CameraShaker)
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local ShouldFaceAim = require(ReplicatedStorage.Shared.Utils.ShouldFaceAim)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local FirstPersonController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FirstPersonController)
 local CameraUtils = require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")
 	:WaitForChild("CameraModule"):WaitForChild("CameraUtils") :: ModuleScript)
@@ -99,12 +101,14 @@ local function IsMenuMouseUnlocked(): boolean
 	local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
 	local Menus = PlayerGui and PlayerGui:FindFirstChild("Menu")
 	local MainMenu = PlayerGui and (PlayerGui:FindFirstChild("MainMenu") or (Menus and Menus:FindFirstChild("MainMenu"))) :: ScreenGui?
-	local WheelMouseUnlocked = Player:GetAttribute("ActionWheelOpen") == true
-		and not UserInputService.TouchEnabled
+	local Shapeshift = PlayerGui and PlayerGui:FindFirstChild("Shapeshift") :: ScreenGui?
+	local WheelOpen = Player:GetAttribute("ActionWheelOpen") == true and not UserInputService.TouchEnabled
+	local ShapeshiftOpen = Shapeshift ~= nil and Shapeshift.Enabled
+	local GameplayMenuMouseUnlocked = (WheelOpen or ShapeshiftOpen)
 		and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 
-	return WheelMouseUnlocked
-		or (MainMenu ~= nil and MainMenu.Enabled) or (HotbarController ~= nil and HotbarController:IsSelectingSlot())
+	return GameplayMenuMouseUnlocked or (MainMenu ~= nil and MainMenu.Enabled)
+		or (HotbarController ~= nil and HotbarController:IsSelectingSlot())
 end
 
 function CameraController:IsMouseUnlocked(): boolean
@@ -116,7 +120,9 @@ local function IsShiftLocked(): boolean
 end
 
 function CameraController:IsFacingCamera(): boolean
-	if not Character then
+	if not Character or HorseConfig.IsMounted(Character) or Water.BlocksActions(Character) then
+		WasMeleeAttacking = false
+		AttackFacingUntil = 0
 		return false
 	end
 
@@ -132,7 +138,7 @@ function CameraController:IsFacingCamera(): boolean
 end
 
 local function ReleaseFirstPersonRotation()
-	if Humanoid and RotationAutoRotate ~= nil and not Humanoid.AutoRotate then
+	if Humanoid and RotationAutoRotate ~= nil and not Humanoid.AutoRotate and not HorseConfig.IsMounted(Character) then
 		Humanoid.AutoRotate = RotationAutoRotate
 	end
 	RotationAutoRotate = nil
@@ -730,6 +736,14 @@ local function UpdateCharacterRotation(DeltaTime: number)
 		-- Native shift lock also changes Humanoid rotation; retain only its cursor/shoulder behavior.
 		CameraUtils.setRotationTypeOverride(Enum.RotationType.MovementRelative)
 	end
+
+	-- The saddle weld joins the rider's root to the horse's physical assembly.
+	if HorseConfig.IsMounted(Character) or Water.BlocksActions(Character) then
+		ReleaseFirstPersonRotation()
+		CharacterRotation = nil
+		return
+	end
+
 	if not FirstPerson then
 		if not Aiming then
 			ReleaseFirstPersonRotation()

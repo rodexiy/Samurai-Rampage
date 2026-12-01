@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local KickConfig = require(ReplicatedStorage.Shared.KickConfig)
 local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local GeneralCantAttributes = {
 	"Kicking",
@@ -50,6 +51,9 @@ local LessonActions = { Parry = "Block", Attack = "Attack", Dodge = "Roll", Kick
 local IntroCombatActions = { Attack = true, Block = true, Roll = true, Kick = true }
 
 function Validate:CanPerformIntroAction(Character: Model, Action: string): boolean
+	if Action ~= "Jump" and Action ~= "Move" and Water.BlocksActions(Character) then
+		return false
+	end
 	if Character:GetAttribute("EgoCutscene")
 		or (Character:GetAttribute("EgoActive") and EgoConfig.BlockedActions[Action]) then
 		return false
@@ -72,7 +76,7 @@ function Validate:CanPerformIntroAction(Character: Model, Action: string): boole
 end
 
 function Validate:CanEquipWeapon(Character: Model, AllowRangedSwitch: boolean?): boolean
-	if Character:GetAttribute("IntroTutorialAction") then return false end
+	if Character:GetAttribute("IntroTutorialAction") or Water.BlocksActions(Character) then return false end
 	if Character:GetAttribute("BowEquipped") and not AllowRangedSwitch then
 		return false
 	end

@@ -28,7 +28,7 @@ local CLOSED_ROTATION = -135
 local FAN_TWEEN = TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local Highlight = Color3.fromRGB(223, 190, 119)
 local EquippedColor = Color3.fromRGB(255, 183, 0)
-local BlockedAttributes = { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene" }
+local BlockedAttributes = { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene", "InWater" }
 
 local HotbarController
 local InventoryController

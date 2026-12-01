@@ -86,6 +86,7 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, J
 	end
 
 	AIService:PrepareMob(Character)
+	Knit.GetService("WaterService"):TrackNPC(Character)
 
 	local Runner = Runner:Clone()
 	Runner.Name = "Runner"

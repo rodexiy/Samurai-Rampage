@@ -152,6 +152,9 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		NextHealth = math.max(NextHealth, math.min(HealthFloor, Character:GetAttribute("MaxHealth")))
 		Amount = math.max(0, PreviousHealth - NextHealth)
 	end
+	if NextHealth < PreviousHealth and Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
+	end
 	Character:SetAttribute("Health", NextHealth)
 
 	DamageService:IncrementDamage(Character, Amount, Attacker)

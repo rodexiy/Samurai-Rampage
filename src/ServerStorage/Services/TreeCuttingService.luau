@@ -22,6 +22,11 @@ local function IsTrunk(Part: BasePart): boolean
 	return string.find(Part.Name, "Trunk", 1, true) ~= nil
 end
 
+local function GetVegetation(): Instance?
+	local Map = workspace:FindFirstChild("Map")
+	return Map and Map:FindFirstChild("Vegetation")
+end
+
 local function GetTree(Part: BasePart): Model?
 	local Ancestor = Part.Parent
 	while Ancestor and Ancestor ~= workspace do
@@ -49,21 +54,40 @@ local function GetTrunks(Tree: Model): { BasePart }
 	return Parts
 end
 
-local function GetBounds(Parts: { BasePart }): (Vector3, Vector3)
-	local Min = Vector3.new(math.huge, math.huge, math.huge)
-	local Max = -Min
+local function GetTrunkHeights(Parts: { BasePart }): (number, number)
+	local Bottom, Top = math.huge, -math.huge
 	for _, Part in Parts do
-		for X = -1, 1, 2 do
-			for Y = -1, 1, 2 do
-				for Z = -1, 1, 2 do
-					local Point = Part.CFrame:PointToWorldSpace(Part.Size * Vector3.new(X, Y, Z) * 0.5)
-					Min, Max = Min:Min(Point), Max:Max(Point)
-				end
-			end
-		end
+		local Frame, Size = Part.CFrame, Part.Size
+		local HalfHeight = (math.abs(Frame.RightVector.Y) * Size.X
+			+ math.abs(Frame.UpVector.Y) * Size.Y
+			+ math.abs(Frame.LookVector.Y) * Size.Z) * 0.5
+		Bottom = math.min(Bottom, Frame.Y - HalfHeight)
+		Top = math.max(Top, Frame.Y + HalfHeight)
 	end
 
-	return Min, Max
+	return Bottom, Top
+end
+
+local function GetExposedBase(Tree: Model, Character: Model, Position: Vector3, Bottom: number): number
+	local Excluded: { Instance } = { Tree, Character }
+	local Vegetation = GetVegetation()
+	if Vegetation then
+		table.insert(Excluded, Vegetation)
+	end
+	local Entities = workspace:FindFirstChild("Entity")
+	if Entities then
+		table.insert(Excluded, Entities)
+	end
+
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	Params.FilterDescendantsInstances = Excluded
+	Params.RespectCanCollide = true
+	Params.IgnoreWater = true
+
+	local Origin = Position + Vector3.yAxis * Config.AxeReach
+	local Ground = workspace:Raycast(Origin, -Vector3.yAxis * (Origin.Y - Bottom + 0.1), Params)
+	return if Ground then math.max(Bottom, Ground.Position.Y) else Bottom
 end
 
 local function GetProfile(Trunk: BasePart, Position: Vector3): Profile?
@@ -167,17 +191,22 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 
 	local Character = Player.Character
 	local Root = Character and Character.PrimaryPart
-	if not Root or Tree:GetAttribute("Broken") or not RealmService:HasOwnership(Player, Tree) then
+	if not Character or not Root or Tree:GetAttribute("Broken") or not RealmService:HasOwnership(Player, Tree) then
 		return false
 	end
 	if (Root.Position - Position).Magnitude > Config.AxeReach + 0.1 then
 		return false
 	end
 
-	local Trunks = GetTrunks(Tree)
-	local Min = GetBounds(Trunks)
-	local Height = Position.Y - Min.Y
-	if Height < 0 or Height > Config.MaxCutHeight then
+	local Bottom, Top = GetTrunkHeights(GetTrunks(Tree))
+	if Position.Y < Bottom or Position.Y > Top then
+		return false
+	end
+
+	local Base = GetExposedBase(Tree, Character, Position, Bottom)
+	local Height = Position.Y - Base
+	local MaxHeight = math.min(Config.MaxCutHeight, (Top - Base) * Config.MaxCutHeightRatio)
+	if Height < 0 or Height > MaxHeight then
 		return false
 	end
 
@@ -242,8 +271,7 @@ function TreeCuttingService:Swing(Player: Player, Character: Model)
 	end
 	Cooldowns[Player] = Now + Config.SwingCooldown
 	local Filter: { Instance } = CollectionService:GetTagged("Tree")
-	local Map = workspace:FindFirstChild("Map")
-	local Vegetation = Map and Map:FindFirstChild("Vegetation")
+	local Vegetation = GetVegetation()
 	local Trees = Vegetation and Vegetation:FindFirstChild("Trees")
 	if Trees then
 		table.insert(Filter, Trees)

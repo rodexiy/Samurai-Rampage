@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
 
 return {
 	FreePoints = 0,
@@ -95,7 +96,7 @@ return {
 		LagCompensation = true,
 		BloodFX = true,
 		Birds = true,
-		ClothCut = true,
+		ClothCut = if ClothCutConfig.Enabled then true else nil,
 		SmartBone = true,
 
 		Ambience = true,
@@ -105,6 +106,8 @@ return {
 	Realm = {
 		Removable = {},
 		PlacedObjects = {},
+		Spawn = {},
+		Storage = {},
 		PendingResourceRefunds = {},
 	},
 }

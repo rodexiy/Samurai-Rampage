@@ -3,6 +3,7 @@ local Weapon = {}
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
 
 local Debris = game:GetService("Debris")
 local HitboxService = Knit.GetService("HitboxService")
@@ -15,7 +16,7 @@ local ExecutionService = Knit.GetService("ExecutionService")
 local HitService = Knit.GetService("HitService")
 local DamageService = Knit.GetService("DamageService")
 local ValuesService = Knit.GetService("ValuesService")
-local ClothService = Knit.GetService("ClothService")
+local ClothService = if ClothCutConfig.Enabled then Knit.GetService("ClothService") else nil
 local IntroCombatTutorialService = Knit.GetService("IntroCombatTutorialService")
 local TalentService = Knit.GetService("TalentService")
 
@@ -193,6 +194,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 
 	local StartTime = tick()
 	local AttackDuration = AttackAnimation.Length / AttackAdjustSpeed
+	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDuration)
 	local AttackingDuration = AttackDuration + 0.15
 	local ChainDelay = math.max(0, AttackDuration - 0.1)
 	local IsFinisher = Flow and WeaponService:IsLastAttack(Attacker)
@@ -215,7 +217,6 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 	DebounceService:AddDebounce(Attacker, "AttackDebounce", AttackDebounce)
 
 	local AttackDelay = ((M1Config and M1Config.HitboxDelay) or (AttackAnimation.Length * 0.2)) / AttackAdjustSpeed
-	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDelay, AttackDuration)
 
 	-- The intro owns this first sword swing before any hitbox or delayed damage is created.
 	if Attacker:GetAttribute("IntroTutorialArmed")
@@ -275,14 +276,24 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 			return
 		end
 
-		StopClothSwing = ClothService:StartSwing(Attacker, HitboxDuration, WeaponSide)
+		if ClothService then
+			StopClothSwing = ClothService:StartSwing(Attacker, HitboxDuration, WeaponSide)
+		end
 
 		task.delay(M1Animation:GetAttribute("SlashDelay") or 0.2, function()
-			WeaponService:ShowSlash(Attacker, M1Animation)
+			if not TalentAttack.Cancelled then
+				WeaponService:ShowSlash(Attacker, M1Animation)
+			end
 		end)
 
 		local function HitCharacter(Character: Model, RayCFrame: CFrame?)
-			if Character:GetAttribute("IntroTutorialProtected") then
+			local TutorialProtected = Character:GetAttribute("IntroTutorialProtected")
+			if (not TutorialProtected and not DamageService:CanDamage(Character, Attacker))
+				or not TalentService:AcceptTarget(Attacker, TalentAttack, Character) then
+				return
+			end
+
+			if TutorialProtected then
 				HitService:NormalHit(Character, Attacker, 0, {
 					RayCFrame = RayCFrame,
 					By = "Weapon",
@@ -291,9 +302,6 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 				return
 			end
 
-			if not DamageService:CanDamage(Character, Attacker) or not TalentService:AcceptTarget(Attacker, TalentAttack, Character) then
-				return
-			end
 			local Damage = DamageService:CalculateDamage(Attacker, Character, 0, { "Weapon" }, WeaponSide)
 			local PostureBonus = TalentService:GetPostureBonus(TalentAttack)
 
@@ -334,29 +342,34 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 			local TotalDuration = HitboxDuration
 			local Frames = M1Config.HitboxFrames or math.max(1, math.ceil(TotalDuration * 60))
 
-			HitboxService:CreatePartHitbox(Attacker, {
+			local StopHitbox = HitboxService:CreatePartHitbox(Attacker, {
 				Size = M1Config.HitboxSize,
 				Frames = Frames,
 				Data = {
 					Action = "Attack",
 				},
 			}, function(Character: Model)
-				local CharacterRootPart = Character:FindFirstChild("HumanoidRootPart")
+				local CharacterRootPart = Character.PrimaryPart
 				local RayCFrame = CharacterRootPart
 					and CFrame.new(CharacterRootPart.Position, CharacterRootPart.Position - Attacker:GetPivot().LookVector)
 					or Character:GetPivot()
 
 				HitCharacter(Character, RayCFrame)
 			end)
+			TalentService:SetFeintCleanup(TalentAttack, function()
+				StopHitbox()
+				Cancel()
+			end)
 			return
 		end
 
-		HitboxService:CharacterRaycastHitbox(Attacker, HitboxDuration, function(Character, Hit, Result)
+		local StopHitbox = HitboxService:CharacterRaycastHitbox(Attacker, HitboxDuration, function(Character, Hit, Result)
 			HitCharacter(Character, CFrame.new(Hit.Position, Result.Position + -Result.Normal))
 		end, Cancel, {
 			HandHitbox = GetHitboxHand(M1Config),
 			Action = "Attack",
 		})
+		TalentService:SetFeintCleanup(TalentAttack, StopHitbox or Cancel)
 	end)
 end
 
@@ -375,7 +388,7 @@ Weapon.StrongAttack = function(Attacker: Model, _Data: { any })
 	local WeaponSide = GetWeaponSide(M2Config)
 	local DamageMultiplier = GetDamageMultiplier(M2Config, 2)
 	local AttackDelay = (M2Config and (M2Config.HitboxDelay or M2Config.Delay)) or AttackDuration * 0.35
-	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDelay, AttackDuration)
+	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDuration)
 	local SlashDelay = M2Config and M2Config.SlashDelay
 	
 
@@ -424,7 +437,9 @@ Weapon.StrongAttack = function(Attacker: Model, _Data: { any })
 			return
 		end
 
-		StopClothSwing = ClothService:StartSwing(Attacker, HitboxDuration, WeaponSide)
+		if ClothService then
+			StopClothSwing = ClothService:StartSwing(Attacker, HitboxDuration, WeaponSide)
+		end
 
 		if not SlashDelay then
 			task.delay(0.1, function()

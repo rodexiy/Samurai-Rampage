@@ -26,7 +26,7 @@ function BowRaycast.GetExclusions(Character: Model?): { Instance }
 		local Player = Players:GetPlayerFromCharacter(Character)
 		if Player and Character:GetAttribute("InHorse") == true then
 			for _, Horse in CollectionService:GetTagged(HorseConfig.Tag) do
-				if Horse:GetAttribute("RiderUserId") == Player.UserId then
+				if Horse:GetAttribute("RiderUserId") == Player.UserId or Horse:GetAttribute("PassengerUserId") == Player.UserId then
 					table.insert(Excluded, Horse)
 					break
 				end

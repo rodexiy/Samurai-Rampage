@@ -1,6 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local WaveFunction = {}
+local WaveFunction = { OceanPivotY = 0 }
 
 local TAU = 2 * math.pi
 local DEFAULT_GRAVITY_SCALE = 1

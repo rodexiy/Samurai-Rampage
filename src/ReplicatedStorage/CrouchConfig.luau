@@ -15,7 +15,7 @@ local CrouchConfig = {
 		"Rolling", "Climbing", "WallRunning", "Vaulting", "Meditating",
 		"Carried", "Carrying", "InCell", "InLabor", "PostureBreak",
 		"HeavyDeflect", "BeenDeflected", "Attack", "Attacking",
-		"SkillLockMovement", "UsingSkillCantAttack", "CameraCutscene", "RealmTeleporting",
+		"SkillLockMovement", "UsingSkillCantAttack", "CameraCutscene", "RealmTeleporting", "InWater",
 	},
 }
 

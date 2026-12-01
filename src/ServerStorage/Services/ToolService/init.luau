@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local ToolService = Knit.CreateService({
 	Name = "ToolService",
@@ -14,6 +15,9 @@ local DataService
 local Tools = {}
 
 function ToolService:ToolInput(Character: Model, Input: string, Data: { any })
+	if not Character or (Input ~= "Unequipped" and Input ~= "Deactivated" and Water.BlocksActions(Character)) then
+		return
+	end
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if Player and Player:GetAttribute("InIntroCutscene") and (Input == "Equipped" or Input == "Activated") then
 		return

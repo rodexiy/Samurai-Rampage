@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 
 local RealmDeletionController = Knit.CreateController({ Name = "RealmDeletionController" })
 local Changed = Instance.new("BindableEvent")
@@ -98,7 +99,8 @@ local function Step()
 		SetTarget(nil)
 		return
 	end
-	SetTarget(Pointer:GetTarget(Realm))
+	local Object = Pointer:GetTarget(Realm)
+	SetTarget(if Object and Object:GetAttribute("PlacementId") ~= Building.SpawnPlacementId then Object else nil)
 end
 
 function RealmDeletionController:Start(): boolean

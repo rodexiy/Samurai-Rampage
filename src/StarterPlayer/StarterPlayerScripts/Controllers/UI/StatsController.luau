@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local StatService
@@ -56,6 +57,7 @@ local ProgressValues: { [string]: Progress } = {}
 local OtherLabels: { [string]: TextLabel } = {}
 local WatchedAttributes = {
 	SwordDamage = true,
+	Health = true,
 	MaxHealth = true,
 	MaxStamina = true,
 	MaxPosture = true,
@@ -118,14 +120,12 @@ local function GetOtherValue(CurrentCharacter: Model, Key: string): number?
 		return GetEquipmentResistance(CurrentCharacter, Key)
 	end
 
-	if Key == "WalkSpeed" or Key == "RunSpeed" then
-		local Speed = GetNumber(CurrentCharacter, "DefaultWalkSpeed", 12)
-		if Key == "RunSpeed" then
-			Speed = GetNumber(CurrentCharacter, "RunningWalkSpeed", 24)
-					* GetNumber(CurrentCharacter, "RunSpeedMultiplier", 1)
-				+ GetNumber(CurrentCharacter, "RunSpeedIncrease", 0)
-		end
+	if Key == "RunSpeed" then
+		return CharacterShared:GetRunSpeed(CurrentCharacter)
+	end
 
+	if Key == "WalkSpeed" then
+		local Speed = GetNumber(CurrentCharacter, "DefaultWalkSpeed", 12)
 		if not CurrentCharacter:GetAttribute("Weapon") and not CurrentCharacter:GetAttribute("LeftWeapon") then
 			Speed *= 1.2
 		end

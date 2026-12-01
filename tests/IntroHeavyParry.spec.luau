@@ -232,11 +232,6 @@ return function(Sources: { [string]: string }): string
 				Model:SetAttribute(Name, true)
 			end,
 		}
-		Services.PartyService = {
-			GetPlayerParty = function()
-				return nil
-			end,
-		}
 		Services.LagCompensationService = { GetCompensation = function(_: any, Target: any): number
 			return Target:GetAttribute("Ping") or 0
 		end }
@@ -341,6 +336,7 @@ return function(Sources: { [string]: string }): string
 			},
 			workspace = Space,
 			Instance = Instance,
+			Color3 = { fromRGB = function(...: any): any return { ... } end },
 			Enum = {
 				AnimationPriority = { Action = { Value = 2 }, Action4 = { Value = 5 } },
 				RaycastFilterType = { Exclude = "Exclude" },
@@ -401,6 +397,7 @@ return function(Sources: { [string]: string }): string
 				)
 			)
 		)
+		local Parties = Load(Sources.Party)
 		local Posture, Hit, Damage = Load(Sources.Posture), Load(Sources.Hit), Load(Sources.Damage)
 		Intro.KnitInit()
 		Hit.KnitInit()
@@ -445,9 +442,8 @@ return function(Sources: { [string]: string }): string
 				PlayerByCharacter[Boss] = OtherPlayer
 				Boss.PrimaryPart:SetNetworkOwner(OtherPlayer)
 				if SecondPlayer == "Ally" then
-					Services.PartyService.GetPlayerParty = function(): any
-						return { Members = { Player, OtherPlayer } }
-					end
+					local Party = Parties:CreateParty(Player)
+					table.insert(Party.Members, OtherPlayer)
 				end
 			end
 
@@ -749,10 +745,27 @@ return function(Sources: { [string]: string }): string
 
 	local Allies = Fixture()
 	Allies:EnableMeleeClashes("Ally")
-	Allies.Hit:MeleeHit(Allies.Boss, Allies.Character, 10, { By = "Weapon" })
-	Allies.Hit:MeleeHit(Allies.Character, Allies.Boss, 10, { By = "Weapon" })
+	Allies.Boss:SetAttribute("Posture", 30)
+	Allies.Boss:SetAttribute("MaxPosture", 100)
+	Allies.Character:SetAttribute("Posture", 15)
+	Allies.Character:SetAttribute("MaxPosture", 100)
+	Allies.Hit:MeleeHit(Allies.Boss, Allies.Character, 10, { By = "Weapon", TalentPosture = 90 })
+	Allies.Hit:MeleeHit(Allies.Character, Allies.Boss, 10, { By = "Weapon", TalentPosture = 90 })
 	Allies:Advance(0.06)
 	Check(#Allies.MeleeAnimations == 0, "Party allies cannot start a mutual Heavy Parry")
+	Allies.Posture:DealPostureDamage(Allies.Character, 10, true, Allies.Boss)
+	Allies.Posture:PostureBreak(Allies.Boss, Allies.Character)
+	Check(Allies.Boss:GetAttribute("Posture") == 30 and Allies.Character:GetAttribute("Posture") == 15,
+		"Talent hits, deflects and forced guard breaks preserve allied posture in both directions")
+	Check(not Allies.Boss:GetAttribute("PostureBreak") and not Allies.Character:GetAttribute("PostureBreak"),
+		"Party allies cannot break each other's guard")
+
+	local Enemies = Fixture()
+	Enemies:EnableMeleeClashes("Enemy")
+	Enemies.Boss:SetAttribute("Posture", 30)
+	Enemies.Boss:SetAttribute("MaxPosture", 100)
+	Enemies.Posture:DealPostureDamage(Enemies.Boss, 10, false, Enemies.Character)
+	Check(Enemies.Boss:GetAttribute("Posture") == 40, "Enemy attacks still damage posture")
 
 	local WakeUp = Fixture()
 	WakeUp.Intro.KnitStart()

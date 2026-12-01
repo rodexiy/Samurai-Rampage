@@ -21,6 +21,8 @@ local TalentService
 local WeaponsModules = {}
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 local Weapons = ReplicatedStorage.Assets.Weapons
 local Stances = require(ReplicatedStorage.Shared.Index.Stances)
 
@@ -339,11 +341,11 @@ function WeaponService:SetEquippedState(Character: Model, State: boolean)
 	end
 
 	if State then
-		Character:SetAttribute("AnimationPreset", Character:GetAttribute("Stance"))
+		Appearance.SetAnimationPreset(Character, Character:GetAttribute("Stance"))
 	else
 		Character:SetAttribute("SwordOnFire", false)
 		Character:SetAttribute("ConfettiOnSword", false)
-		Character:SetAttribute("AnimationPreset", "Default")
+		Appearance.SetAnimationPreset(Character, "Default")
 	end
 end
 
@@ -427,7 +429,7 @@ function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: nu
 	self:SetEquippedState(Character, State)
 end
 function WeaponService.Client:Equip(Player: Player, State: boolean)
-	if Player:GetAttribute("InIntroCutscene") then
+	if not Player.Character or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Player.Character) then
 		return
 	end
 
@@ -642,7 +644,11 @@ function WeaponService:SwordTrailsEnabled(Character: Model, State: boolean, Weap
 end
 
 function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any })
-	if Character:GetAttribute("RealmEditing") then
+	if (Action == "Attack" or Action == "StrongAttack") and Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
+	end
+
+	if Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) then
 		return
 	end
 	if Action == "Feint" then
@@ -680,7 +686,7 @@ function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any
 end
 function WeaponService.Client:WeaponInput(Player: Player, Action: string, Data: { any })
 	local Character = Player.Character
-	if not Character or Character:GetAttribute("RealmEditing") then
+	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) then
 		return
 	end
 
@@ -706,7 +712,7 @@ WeaponService.CancelM1Attributes = {
 	"Clashed",
 }
 function WeaponService:DidCancel(Attacker: Model)
-	if Attacker:GetAttribute("Clashed") then
+	if Attacker:GetAttribute("Clashed") or Water.BlocksActions(Attacker) then
 		return true
 	end
 

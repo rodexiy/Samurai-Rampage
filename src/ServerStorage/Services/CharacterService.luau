@@ -1,15 +1,18 @@
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 local CharacterService = Knit.CreateService({
 	Name = "CharacterService",
 	Client = {
 		CharacterDowned = Knit.CreateSignal(),
 		Died = Knit.CreateSignal(),
+		ResetRequested = Knit.CreateSignal(),
 	},
 })
 
@@ -34,10 +37,59 @@ local PrisonService
 local KillStreakService
 local RugService
 local IntroCutsceneService
+local CarryService
+local HorseService
 
 local CachedParts = {}
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local ZERO_VECTOR = Vector3.new(0, 0, 0)
+local RESPAWN_DELAY = 10
+local VOID_CHECK_INTERVAL = 0.1
+local VOID_HEIGHT_MARGIN = 48
+local TrackedCharacters: { [Player]: Model } = {}
+local PendingRespawns: { [Player]: Model } = {}
+
+local function ScheduleRespawn(Player: Player, Character: Model)
+	if Player.Parent ~= Players or PendingRespawns[Player] == Character
+		or (Player.Character and Player.Character ~= Character) then
+		return
+	end
+
+	PendingRespawns[Player] = Character
+	task.delay(RESPAWN_DELAY, function()
+		if PendingRespawns[Player] ~= Character then
+			return
+		end
+		PendingRespawns[Player] = nil
+		if Player.Parent ~= Players or (Player.Character and Player.Character ~= Character) then
+			return
+		end
+		if Character.Parent then
+			Character:Destroy()
+		end
+		CharacterService:LoadCharacter(Player)
+	end)
+end
+
+local function CheckVoid()
+	local VoidHeight = workspace.FallenPartsDestroyHeight + VOID_HEIGHT_MARGIN
+	for Player, Character in TrackedCharacters do
+		if Player.Parent ~= Players or (Player.Character and Player.Character ~= Character) then
+			TrackedCharacters[Player] = nil
+			continue
+		end
+
+		-- Roblox can remove the root or character before the next height check.
+		local Root = Character.PrimaryPart
+		if Character:GetAttribute("Loaded") and (not Character.Parent or not Root or Root.Position.Y <= VoidHeight) then
+			TrackedCharacters[Player] = nil
+			ScheduleRespawn(Player, Character)
+			if Character.Parent and not Character:GetAttribute("Died") then
+				Character:SetAttribute("Died", true)
+			end
+		end
+	end
+end
 
 local function ConfigureSmartBoneCollision(Character: Model)
 	local Root = Character.PrimaryPart
@@ -159,7 +211,7 @@ function CharacterService:SetAttributes(Character: Model, Player: Player?)
 	end
 
 	if not Character:GetAttribute("WeaponType") then
-		Character:SetAttribute("AnimationPreset", "NoWeapon")
+		Appearance.SetAnimationPreset(Character, "NoWeapon")
 	end
 
 	ValuesService:UpdateAll(Character, true)
@@ -181,13 +233,24 @@ local UpdateBothAttributes = {
 	"SkillLockMovement",
 }
 
-function CharacterService:BindEvents(Character: Model, Owner: Player)
+function CharacterService:BindEvents(Character: Model, Owner: Player?)
+	if Owner then
+		TrackedCharacters[Owner] = Character
+	end
+
 	Character:GetAttributeChangedSignal("Died"):Connect(function()
 		if Character:GetAttribute("Died") then
+			local Player = Players:GetPlayerFromCharacter(Character)
+			if not Player and Owner and PendingRespawns[Owner] == Character then
+				Player = Owner
+			end
+			if Player then
+				ScheduleRespawn(Player, Character)
+			end
+
 			QuestService:CallQuestFunction(Owner, "Died")
 			SkillService:ClearSkillData(Character)
 
-			local Player = Players:GetPlayerFromCharacter(Character)
 			if Player then
 				KillStreakService:Reset(Player)
 				CharacterService.Client.Died:Fire(Player)
@@ -207,21 +270,20 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 				return
 			end
 
-			task.wait(10)
-			Character:Destroy()
-
-			if Player then
-				CharacterService:LoadCharacter(Player)
+			if not Player then
+				task.delay(RESPAWN_DELAY, function()
+					Character:Destroy()
+				end)
 			end
 		end
 	end)
 
 	Character:GetAttributeChangedSignal("WeaponType"):Connect(function()
 		if not Character:GetAttribute("WeaponType") then
-			Character:SetAttribute("AnimationPreset", "NoWeapon")
+			Appearance.SetAnimationPreset(Character, "NoWeapon")
 		else
 			if not Character:GetAttribute("WeaponEquipped") then
-				Character:SetAttribute("AnimationPreset", "Default")
+				Appearance.SetAnimationPreset(Character, "Default")
 			end
 		end
 	end)
@@ -269,7 +331,9 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 				end
 			end
 		elseif Character:GetAttribute("Health") < MinHealthToGetUp and not Character:GetAttribute("Carried") then
-			InteractionService:CreateButton(Character, Enum.KeyCode.C, "Carry", "CarryPrompt", nil, 2, "Carry")
+			if not Character:GetAttribute("Died") then
+				InteractionService:CreateButton(Character, Enum.KeyCode.C, "Carry", "CarryPrompt", nil, 2, "Carry")
+			end
 			for _, v in pairs(Character:GetChildren()) do
 				if v:IsA("BasePart") then
 					v.CanCollide = false
@@ -295,6 +359,12 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 		end
 	end)
 
+	local function UpdateRunningSpeed()
+		if not Character:GetAttribute("IsAI") and Character:GetAttribute("Running") then
+			CharacterShared:UpdateWalkspeed(Character)
+		end
+	end
+
 	Character:GetAttributeChangedSignal("Health"):Connect(function()
 		local MinHealthToGetUp = Character:GetAttribute("MaxHealth") * 0.2
 		if
@@ -305,7 +375,11 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 			Character:SetAttribute("Downed", false)
 			RagdollService:Unragdoll(Character)
 		end
+
+		UpdateRunningSpeed()
 	end)
+
+	Character:GetAttributeChangedSignal("MaxHealth"):Connect(UpdateRunningSpeed)
 
 	for _, att in UpdateBothAttributes do
 		Character:GetAttributeChangedSignal(att):Connect(function()
@@ -323,7 +397,9 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 	end)
 
 	Character:GetAttributeChangedSignal("Running"):Connect(function()
-		if not Character:GetAttribute("Running") then
+		if Character:GetAttribute("Running") then
+			UpdateRunningSpeed()
+		else
 			CharacterShared:UpdateBoth(Character)
 		end
 	end)
@@ -341,6 +417,25 @@ function CharacterService:BindEvents(Character: Model, Owner: Player)
 	end)
 end
 
+function CharacterService:ResetCharacter(Player: Player, Character: Model)
+	if not Character or Player.Character ~= Character or not Character:IsDescendantOf(workspace)
+		or not Character:GetAttribute("Loaded") or Character:GetAttribute("Died") then
+		return
+	end
+
+	Character:SetAttribute("Health", 0)
+	Character:SetAttribute("Died", true)
+
+	HorseService:Dismount(Player)
+	CarryService:ReleaseCharacter(Character)
+	local CarryPrompt = Character:FindFirstChild("CarryPrompt")
+	if CarryPrompt then
+		CarryPrompt:Destroy()
+	end
+
+	RagdollService:Ragdoll(Character)
+end
+
 function CharacterService:SetStates(Character: Model)
 	local Humanoid: Humanoid = Character:FindFirstChild("Humanoid")
 	if not Humanoid then
@@ -353,7 +448,7 @@ function CharacterService:SetStates(Character: Model)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, Character:GetAttribute("IsAI") ~= true)
 end
 
 function CharacterService:EnableForceField(Character: Model, state: boolean)
@@ -446,6 +541,8 @@ function CharacterService:LoadCharacter(Player: Player)
 	if Player.Parent ~= Players then
 		return
 	end
+	PendingRespawns[Player] = nil
+	TrackedCharacters[Player] = nil
 
 	local IntroSpawn = IntroCutsceneService:GetSpawnCFrame(Player)
 	local SpawnCFrame = IntroSpawn or RugService:GetSpawnCFrame(Player)
@@ -709,11 +806,30 @@ function CharacterService.KnitInit()
 	KillStreakService = Knit.GetService("KillStreakService")
 	RugService = Knit.GetService("RugService")
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
+	CarryService = Knit.GetService("CarryService")
+	HorseService = Knit.GetService("HorseService")
 	local Entity = Instance.new("Folder")
 	Entity.Name = "Entity"
 	Entity.Parent = game.Workspace
 end
 
-function CharacterService.KnitStart() end
+function CharacterService.KnitStart()
+	CharacterService.Client.ResetRequested:Connect(function(Player: Player, Character: Model)
+		CharacterService:ResetCharacter(Player, Character)
+	end)
+
+	local Elapsed = 0
+	RunService.Heartbeat:Connect(function(DeltaTime: number)
+		Elapsed += DeltaTime
+		if Elapsed >= VOID_CHECK_INTERVAL then
+			Elapsed = 0
+			CheckVoid()
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(Player: Player)
+		PendingRespawns[Player] = nil
+		TrackedCharacters[Player] = nil
+	end)
+end
 
 return CharacterService

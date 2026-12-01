@@ -22,7 +22,8 @@ type Chunk = { Min: Vector3, Max: Vector3, Indices: { number } }
 type Sampler = (number, { number }?, Vector3?) -> { Vector3 }
 
 local function GetGridCenter(Position: Vector3): Vector3
-	return Vector3.new(math.round(Position.X / GRID_SIZE) * GRID_SIZE, 0, math.round(Position.Z / GRID_SIZE) * GRID_SIZE)
+	return Vector3.new(math.round(Position.X / GRID_SIZE) * GRID_SIZE, WaveFunction.OceanPivotY,
+		math.round(Position.Z / GRID_SIZE) * GRID_SIZE)
 end
 
 local function IsInView(Camera: Camera, Center: Vector3, Radius: number): boolean

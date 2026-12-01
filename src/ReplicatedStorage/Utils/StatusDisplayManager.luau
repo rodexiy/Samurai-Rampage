@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local StatusDisplay = {}
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 function StatusDisplay:AddTopDisplay(Character: Model)
 	local Connections = Collector.new()
@@ -27,7 +28,18 @@ function StatusDisplay:AddTopDisplay(Character: Model)
 	TopDisplay.Parent = Character.PrimaryPart
 
 	local Name = if Player then Player.DisplayName else Character.Name
-	TopDisplay.EntityName.Text = Character:GetAttribute("DisplayName") or Name
+	local function UpdateName()
+		TopDisplay.EntityName.Text = Appearance.GetAttribute(Character, "DisplayName") or Name
+	end
+	local function UpdateDisguise(Child: Instance)
+		if Child.Name == Appearance.Name then
+			UpdateName()
+		end
+	end
+	UpdateName()
+	Connections:Add(Character:GetAttributeChangedSignal("DisplayName"):Connect(UpdateName))
+	Connections:Add(Character.ChildAdded:Connect(UpdateDisguise))
+	Connections:Add(Character.ChildRemoved:Connect(UpdateDisguise))
 
 	local Humanoid: Humanoid = Character:FindFirstChild("Humanoid")
 

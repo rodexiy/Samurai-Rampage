@@ -127,6 +127,7 @@ return function(Sources: { [string]: string }): string
 			BowConfig = { DrawWalkSpeed = 6 },
 			CrouchConfig = { WalkSpeed = 6 },
 			SkillTreeConfig = { Effects = {} },
+			ClothCutConfig = { Enabled = false },
 		}
 		local Storage = {
 			Assets = { Weapons = {}, Animations = {} },
@@ -220,12 +221,14 @@ return function(Sources: { [string]: string }): string
 			GetAttackSpeed = function(): number
 				return 1
 			end,
-			BeginAttack = Noop,
+			BeginAttack = function(): any
+				return {}
+			end,
 			ActivateAttack = function(): boolean
 				return true
 			end,
+			SetFeintCleanup = Noop,
 		}
-		Services.ClothService = { StartSwing = Noop }
 		Services.HitboxService = { CharacterRaycastHitbox = Noop }
 
 		local Weapons = Load("Weapons")

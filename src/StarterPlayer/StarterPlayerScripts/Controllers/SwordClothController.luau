@@ -2,14 +2,22 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
+if not ClothCutConfig.Enabled then
+	return {}
+end
+
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local SwordClothController = Knit.CreateController({ Name = "SwordClothController" })
 
 local Player = Players.LocalPlayer
 local ClothController
 
+local MAX_START_DISPLACEMENT = 8
+
+type BladeSource = { Base: Attachment, Tip: Attachment, StartBase: Vector3?, StartTip: Vector3? }
 type Blade = { Base: Attachment, Tip: Attachment, PreviousBase: Vector3, PreviousTip: Vector3 }
-type Swing = { Id: number, Character: Model, EndsAt: number, Blades: { Blade }, Cuts: any }
+type Swing = { Id: number, Character: Model, EndsAt: number, SampledAt: number, Blades: { Blade }, Cuts: any }
 local CurrentSwing: Swing?
 local RenderConnection: RBXScriptConnection?
 
@@ -21,7 +29,7 @@ local function StopSwing(Apply: boolean?)
 		RenderConnection = nil
 	end
 	if Swing and Apply ~= false then
-		ClothController:CommitBladeCuts(Swing.Cuts)
+		ClothController:CommitBladeCuts(Swing.Cuts, true)
 	end
 end
 
@@ -34,24 +42,32 @@ local function StepSwing()
 		StopSwing(false)
 		return
 	end
-	if workspace:GetServerTimeNow() >= Swing.EndsAt then
-		StopSwing()
-		return
-	end
+	local Now = workspace:GetServerTimeNow()
+	local Finished = Now >= Swing.EndsAt
+	local Alpha = if Now > Swing.EndsAt then math.clamp((Swing.EndsAt - Swing.SampledAt) / (Now - Swing.SampledAt), 0, 1) else 1
 
 	for _, Blade in Swing.Blades do
-		if not Blade.Base:IsDescendantOf(Swing.Character) or not Blade.Tip:IsDescendantOf(Swing.Character) then
+		if Alpha <= 0 or not Blade.Base:IsDescendantOf(Swing.Character) or not Blade.Tip:IsDescendantOf(Swing.Character) then
 			continue
 		end
 
-		local Base, Tip = Blade.Base.WorldPosition, Blade.Tip.WorldPosition
-		ClothController:CollectBladeCuts(Swing.Cuts, Blade.PreviousBase, Blade.PreviousTip, Base, Tip)
+		local Base = Blade.PreviousBase:Lerp(Blade.Base.WorldPosition, Alpha)
+		local Tip = Blade.PreviousTip:Lerp(Blade.Tip.WorldPosition, Alpha)
+		if not Finished or Base ~= Blade.PreviousBase or Tip ~= Blade.PreviousTip then
+			ClothController:CollectBladeCuts(Swing.Cuts, Blade.PreviousBase, Blade.PreviousTip, Base, Tip)
+		end
 		Blade.PreviousBase, Blade.PreviousTip = Base, Tip
+	end
+
+	Swing.SampledAt = math.min(Now, Swing.EndsAt)
+	if Finished then
+		StopSwing()
 	end
 end
 
-function SwordClothController:StartSwing(Id: number, Character: Model, EndsAt: number, Blades: { { Base: Attachment, Tip: Attachment } })
-	if Player:GetAttribute("ClothCut") == false or Character ~= Player.Character or EndsAt <= workspace:GetServerTimeNow() then
+function SwordClothController:StartSwing(Id: number, Character: Model, EndsAt: number, Blades: { BladeSource }, StartedAt: number?)
+	local Now = workspace:GetServerTimeNow()
+	if Player:GetAttribute("ClothCut") == false or Character ~= Player.Character or EndsAt <= Now then
 		return
 	end
 
@@ -59,9 +75,14 @@ function SwordClothController:StartSwing(Id: number, Character: Model, EndsAt: n
 	local Active: { Blade } = {}
 	for _, Blade in Blades do
 		if Blade.Base and Blade.Tip and Blade.Base:IsDescendantOf(Character) and Blade.Tip:IsDescendantOf(Character) then
+			local Base, Tip = Blade.Base.WorldPosition, Blade.Tip.WorldPosition
+			if Blade.StartBase and Blade.StartTip and (Blade.StartBase - Base).Magnitude <= MAX_START_DISPLACEMENT
+				and (Blade.StartTip - Tip).Magnitude <= MAX_START_DISPLACEMENT then
+				Base, Tip = Blade.StartBase, Blade.StartTip
+			end
 			table.insert(Active, {
 				Base = Blade.Base, Tip = Blade.Tip,
-				PreviousBase = Blade.Base.WorldPosition, PreviousTip = Blade.Tip.WorldPosition,
+				PreviousBase = Base, PreviousTip = Tip,
 			})
 		end
 	end
@@ -69,7 +90,7 @@ function SwordClothController:StartSwing(Id: number, Character: Model, EndsAt: n
 		return
 	end
 
-	CurrentSwing = { Id = Id, Character = Character, EndsAt = EndsAt, Blades = Active, Cuts = {} }
+	CurrentSwing = { Id = Id, Character = Character, EndsAt = EndsAt, SampledAt = math.min(StartedAt or Now, Now), Blades = Active, Cuts = {} }
 	RenderConnection = RunService.PreRender:Connect(StepSwing)
 end
 
@@ -78,11 +99,13 @@ function SwordClothController.KnitInit()
 end
 
 function SwordClothController.KnitStart()
-	Knit.GetService("ClothService").Swing:Connect(function(Action: string, Id: number, Character: Model, EndsAt: number?, Blades: any)
-		if Action == "Start" and EndsAt and Blades then
-			SwordClothController:StartSwing(Id, Character, EndsAt, Blades)
+	Knit.GetService("ClothService").Swing:Connect(function(Action: string, Id: number, Character: Model,
+		At: number?, Blades: { BladeSource }?, StartedAt: number?)
+		if Action == "Start" and At and Blades then
+			SwordClothController:StartSwing(Id, Character, At, Blades, StartedAt)
 		elseif Action == "Stop" and CurrentSwing and CurrentSwing.Id == Id then
-			StopSwing()
+			CurrentSwing.EndsAt = math.min(CurrentSwing.EndsAt, At or workspace:GetServerTimeNow())
+			StepSwing()
 		end
 	end)
 	Player.CharacterRemoving:Connect(function()

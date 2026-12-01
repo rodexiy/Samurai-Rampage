@@ -139,6 +139,45 @@ function InventoryStackService:PlanAdd(
 	return Raw.Stack - Remaining, Updates, NewItems, Positions
 end
 
+function InventoryStackService:PlanGridTransfer(
+	Data: ItemData,
+	Source: ItemData,
+	Layout: ItemData,
+	Request: ItemData
+): (number, ItemData, { ItemData }, ItemData)
+	local Definition = ItemService:GetItemData(Source.Name)
+	if not Definition then
+		return 0, {}, {}, Layout.Positions
+	end
+	local Limit = Definition.MaxStack or 1
+	if Request.Target ~= nil then
+		local Target = InventoryStacks.Find(Data.Inventory, Request.Target)
+		if not Target or Target.Stack ~= Request.TargetStack or not Layout.Positions[Request.Target] then
+			return 0, {}, {}, Layout.Positions
+		end
+		local Amount = InventoryStacks.MergeAmount(Source, Target, Limit, true)
+		return Amount, { [Request.Target] = Target.Stack + Amount }, {}, Layout.Positions
+	end
+	if Request.Column == nil then
+		return self:PlanAdd(Data, Source, Layout)
+	end
+
+	local Placement = InventoryGrid.Placement(ItemService:ImplementData(Source), Request.Column, Request.Row, Request.Rotated)
+	if not InventoryGrid.Fits(Layout.Positions, Placement, Layout.Columns, Layout.Rows) then
+		return 0, {}, {}, Layout.Positions
+	end
+	local Used = {}
+	for _, Item in Data.Inventory do
+		Used[InventoryStacks.Key(Item)] = true
+	end
+	local Copy = DeepCopy(Source)
+	Copy.Id = NewId(Source.Name, Used)
+	Copy.Stack = math.min(Source.Stack, Limit)
+	local Positions = table.clone(Layout.Positions)
+	Positions[Copy.Id] = Placement
+	return Copy.Stack, {}, { Copy }, Positions
+end
+
 function InventoryStackService:PlanMerge(
 	Data: ItemData,
 	SourceId: string,

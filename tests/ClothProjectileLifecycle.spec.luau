@@ -1,5 +1,5 @@
 -- Run in Studio's Edit context, passing the production BowProjectileController source.
-return function(ProductionSource: string): string
+return function(ProductionSource: string, ClothCutEnabled: boolean?): string
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Checks = 0
 	local Player = { Character = nil }
@@ -21,6 +21,7 @@ return function(ProductionSource: string): string
 
 	local TraceCalls = {}
 	local BirdCalls = 0
+	local ClothLookups = 0
 	local Caster = { LengthChanged = Signal(), CastTerminating = Signal() }
 	local Casts: { [number]: any } = {}
 	local NextCast = 0
@@ -51,6 +52,9 @@ return function(ProductionSource: string): string
 			CreateController = function(Controller: any): any return Controller end,
 			GetService = function(_Name: string): any return { Projectile = Projectile } end,
 			GetController = function(Name: string): any
+				if Name == "ClothController" then
+					ClothLookups += 1
+				end
 				return {
 					HitByProjectile = function(_Self: any, Origin: Vector3, Displacement: Vector3, IsFirearm: any, _Hits: any): boolean
 						if Name == "ClothController" then
@@ -70,6 +74,8 @@ return function(ProductionSource: string): string
 	end
 
 	local Source = string.gsub(ProductionSource, "local Knit = require%(ReplicatedStorage%.Packages%.Knit%)", "local Knit = Dependencies.Knit")
+	Source = string.gsub(Source, "local ClothCutConfig = require%(ReplicatedStorage%.Shared%.ClothCutConfig%)",
+		"local ClothCutConfig = { Enabled = " .. tostring(ClothCutEnabled ~= false) .. " }")
 	Source = string.gsub(Source, "local FastCast = require%(ReplicatedStorage%.Assets%.Libraries%.FastCast%)", "local FastCast = Dependencies.FastCast")
 	Source = string.gsub(Source, 'local Players = game:GetService%("Players"%)', "local Players = Dependencies.Players")
 	local Module = Instance.new("ModuleScript")
@@ -83,6 +89,17 @@ return function(ProductionSource: string): string
 	local Origin = Vector3.new(0, 2000, 0)
 	local Velocity = Vector3.xAxis * 2400
 	local Success, Error = pcall(function()
+		if ClothCutEnabled == false then
+			Projectile:Fire("Launch", 1, Player, Origin, Velocity, Vector3.zero, 0, "Bow")
+			Caster.LengthChanged:Fire(Casts[1], Origin, Vector3.xAxis, 2, Velocity, nil)
+			local Impact = Origin + Vector3.xAxis * 6
+			Projectile:Fire("Hit", 1, Impact, Velocity, nil)
+			Check(ClothLookups == 0 and #TraceCalls == 0, "Disabled cloth must not initialize or trace the shot")
+			Check(BirdCalls == 1 and Casts[1].RayInfo.CosmeticBulletObject.Parent ~= nil,
+				"Projectile and bird visuals still run while cutting is disabled")
+			return
+		end
+
 		for Index, ItemName in { "Bow", "Tanegashima" } do
 			table.clear(TraceCalls)
 			Projectile:Fire("Launch", Index, Player, Origin, Velocity, Vector3.zero, 0, ItemName)

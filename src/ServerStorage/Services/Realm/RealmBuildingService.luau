@@ -26,11 +26,14 @@ local RealmBuildingService = Knit.CreateService({
 	},
 })
 
-local RealmService, DataService, HistoryService, ResourceService
+local RealmService, DataService, HistoryService, ResourceService, StorageService
 local Sessions: { [Player]: Model } = {}
 local LastRequest: { [Player]: number } = {}
 
 local function FindRecord(Data: any, Id: string): any
+	if Id == Building.SpawnPlacementId then
+		return Data.Realm.Spawn
+	end
 	for _, Record in Data.Realm.PlacedObjects do
 		if Record.Id == Id then
 			return Record
@@ -66,7 +69,47 @@ local function CommitMove(Realm: Model, Object: PVInstance, Record: any, Frame: 
 	PublishWindMove(Object)
 end
 
+local function DecodeTransform(Realm: Model, Transform: any): CFrame?
+	if typeof(Transform) ~= "table" or #Transform ~= 12 then
+		return nil
+	end
+	for Index = 1, 12 do
+		local Component = Transform[Index]
+		if typeof(Component) ~= "number" or not Building.IsFinite(Component) then
+			return nil
+		end
+	end
+	return Realm:GetPivot() * CFrame.new(table.unpack(Transform, 1, 12))
+end
+
+local function LoadSpawn(Realm: Model, OwnerId: number, Data: any)
+	local Spawn = Building.GetSpawn(Realm)
+	if not Spawn then
+		return
+	end
+	if typeof(Data.Realm.Spawn) ~= "table" then
+		Data.Realm.Spawn = {}
+	end
+
+	local Record = Data.Realm.Spawn
+	local Frame = DecodeTransform(Realm, Record.Transform)
+	if Frame then
+		local Bounds = Building.GetBounds(Spawn)
+		if Building.IsInside(Realm, Frame * Bounds.Offset, Bounds.Size)
+			and Building.IsTerrainClear(Realm, Frame * Bounds.Offset, Bounds.Size) then
+			Spawn:PivotTo(Frame)
+			Spawn:SetAttribute("PlacementAngle", Record.Angle)
+		end
+	end
+	Spawn:SetAttribute("PlacementId", Building.SpawnPlacementId)
+	Spawn:SetAttribute("RealmId", OwnerId)
+end
+
 local function GetOwnedObject(Realm: Model, Player: Player, Id: string): PVInstance?
+	if Id == Building.SpawnPlacementId then
+		local Spawn = Building.GetSpawn(Realm)
+		return if Spawn and Building.IsEditableObject(Realm, Spawn, Player.UserId) then Spawn else nil
+	end
 	local Objects = Realm:FindFirstChild("PlacedObjects")
 	if Objects then
 		for _, Object in Objects:GetChildren() do
@@ -94,6 +137,7 @@ function RealmBuildingService:Load(Player: Player, Realm: Model)
 		return
 	end
 	ResourceService:FlushPending(Player)
+	LoadSpawn(Realm, Player.UserId, Data)
 
 	local Objects = Realm:FindFirstChild("PlacedObjects")
 	if not Objects then
@@ -103,22 +147,15 @@ function RealmBuildingService:Load(Player: Player, Realm: Model)
 	end
 	for Index, Record in Data.Realm.PlacedObjects do
 		if typeof(Index) ~= "number" or Index > Building.MaxObjects or typeof(Record) ~= "table"
-			or typeof(Record.Transform) ~= "table" or #Record.Transform ~= 12 then
+			or Record.Id == Building.SpawnPlacementId then
 			continue
 		end
-		local Valid = true
-		for _, Component in Record.Transform do
-			if typeof(Component) ~= "number" or not Building.IsFinite(Component) then
-				Valid = false
-				break
-			end
-		end
+		local Frame = DecodeTransform(Realm, Record.Transform)
 		local Asset = Building.Resolve(Record.Asset)
-		if not Valid or not Asset then
+		if not Frame or not Asset then
 			continue
 		end
 
-		local Frame = Realm:GetPivot() * CFrame.new(table.unpack(Record.Transform))
 		local Bounds = Building.GetBounds(Asset)
 		if not Building.IsInside(Realm, Frame * Bounds.Offset, Bounds.Size) then
 			continue
@@ -131,6 +168,7 @@ function RealmBuildingService:Load(Player: Player, Realm: Model)
 		Object:PivotTo(Frame)
 		Object.Parent = Objects
 		RestoreTags()
+		StorageService:Register(Player, Object, Record.Id, Record.Asset)
 	end
 end
 
@@ -244,6 +282,7 @@ function RealmBuildingService:Place(Player: Player, Request: any): (boolean, str
 		Angle = Request.Angle % 360,
 	}
 	table.insert(Data.Realm.PlacedObjects, Record)
+	StorageService:Register(Player, Object, Id, Record.Asset)
 	HistoryService:Record(Player, Realm, { Kind = "Place", Record = Record, Index = #Data.Realm.PlacedObjects, Refund = {} })
 	self:PublishHistory(Player)
 
@@ -303,17 +342,23 @@ function RealmBuildingService:UpdateObject(Player: Player, Request: any, Transfo
 	if not Frame then
 		return false, Reason
 	end
+	if Request.PlacementId == Building.SpawnPlacementId then
+		local Bounds = Building.GetBounds(Object)
+		if not Building.IsTerrainClear(Realm, Frame * Bounds.Offset, Bounds.Size) then
+			return false, "The spawn must stay above ground."
+		end
+	end
 	local Previous = Object:GetPivot()
 	if (Frame.Position - Previous.Position).Magnitude < 0.001 and Frame.LookVector:Dot(Previous.LookVector) > 0.999999
 		and Frame.UpVector:Dot(Previous.UpVector) > 0.999999 then
 		return true
 	end
-	local Before = DeepCopy(Record.Transform)
-	local BeforeAngle = Record.Angle
+	local Before = { Realm:GetPivot():ToObjectSpace(Previous):GetComponents() }
+	local BeforeAngle = Object:GetAttribute("PlacementAngle")
 	local Angle = if not Transform and typeof(Object:GetAttribute("PlacementAngle")) == "number" then Request.Angle % 360 else nil
 	CommitMove(Realm, Object, Record, Frame, Angle)
 	HistoryService:Record(Player, Realm, {
-		Kind = "Move", Record = { Id = Record.Id }, Refund = {},
+		Kind = "Move", Record = { Id = Request.PlacementId }, Refund = {},
 		Before = Before, After = Record.Transform, BeforeAngle = BeforeAngle, AfterAngle = Record.Angle,
 	})
 	self:PublishHistory(Player)
@@ -355,6 +400,9 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 	if typeof(PlacementId) ~= "string" or #PlacementId > 64 then
 		return false, "Invalid object."
 	end
+	if PlacementId == Building.SpawnPlacementId then
+		return false, "The spawn cannot be removed."
+	end
 
 	local Realm = Sessions[Player]
 	local Data = DataService:GetData(Player)
@@ -365,6 +413,9 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 	local Object = GetOwnedObject(Realm, Player, PlacementId)
 	if not Object then
 		return false, "Object is unavailable."
+	end
+	if not StorageService:CanRemove(Data, PlacementId) then
+		return false, "Empty the chest before removing it."
 	end
 
 	for Index, Record in Data.Realm.PlacedObjects do
@@ -386,6 +437,9 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 end
 
 function RealmBuildingService:RestoreRecord(Player: Player, Realm: Model, Record: any, Index: number): (boolean, string?)
+	if Record.Id == Building.SpawnPlacementId then
+		return false, "The spawn already belongs to the realm."
+	end
 	local Data = DataService:GetData(Player)
 	local Objects = Realm:FindFirstChild("PlacedObjects")
 	local Asset = Building.Resolve(Record.Asset)
@@ -418,6 +472,7 @@ function RealmBuildingService:RestoreRecord(Player: Player, Realm: Model, Record
 	Object.Parent = Objects
 	RestoreTags()
 	table.insert(Data.Realm.PlacedObjects, math.clamp(Index, 1, #Data.Realm.PlacedObjects + 1), DeepCopy(Record))
+	StorageService:Register(Player, Object, Record.Id, Record.Asset)
 
 	return true
 end
@@ -439,13 +494,20 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		if Player.Character then
 			table.insert(Exclude, Player.Character)
 		end
-		if not Building.IsClear(Realm, Building.GetBounds(Object), Frame, Exclude, true) then
+		local Bounds = Building.GetBounds(Object)
+		if not Building.IsClear(Realm, Bounds, Frame, Exclude, true) then
 			return false, "The original position is blocked or outside your realm."
+		end
+		if Action.Record.Id == Building.SpawnPlacementId and not Building.IsTerrainClear(Realm, Frame * Bounds.Offset, Bounds.Size) then
+			return false, "The spawn must stay above ground."
 		end
 		local Angle = if Undo then Action.BeforeAngle else Action.AfterAngle
 		CommitMove(Realm, Object, Record, Frame, Angle)
 
 		return true
+	end
+	if Action.Record.Id == Building.SpawnPlacementId then
+		return false, "The spawn cannot be removed."
 	end
 	local Restore = (Action.Kind == "Delete" and Undo) or (Action.Kind == "Place" and not Undo)
 	local Cost = if Action.Kind == "Place" then (Action.Record.ResourcesSpent or {}) else Action.Refund
@@ -465,6 +527,9 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		local Object = GetOwnedObject(Realm, Player, Action.Record.Id)
 		if not Object then
 			return false, "The object is no longer available."
+		end
+		if not StorageService:CanRemove(Data, Action.Record.Id) then
+			return false, "Empty the chest before removing it."
 		end
 		local Found: number? = nil
 		for Index, Record in Data.Realm.PlacedObjects do
@@ -503,6 +568,7 @@ function RealmBuildingService.KnitInit()
 	DataService = Knit.GetService("DataService")
 	HistoryService = Knit.GetService("RealmHistoryService")
 	ResourceService = Knit.GetService("RealmResourceService")
+	StorageService = Knit.GetService("RealmStorageService")
 end
 
 function RealmBuildingService.KnitStart()

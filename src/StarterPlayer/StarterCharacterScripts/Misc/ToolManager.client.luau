@@ -1,7 +1,10 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 Knit.OnStart():await()
 
-local Player = game.Players.LocalPlayer
+local Player = Players.LocalPlayer
 local Character = Player.Character or Player.CharacterAdded:Wait()
 local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
 
@@ -10,13 +13,6 @@ local ActivatedConnection = nil
 
 local ToolService = Knit.GetService("ToolService")
 local AnimationController = Knit.GetController("AnimationController")
-local WeaponService = Knit.GetService("WeaponService")
-
-local Validate = require(game.ReplicatedStorage.Shared.Validate)
-
-local contextBindsNames = {}
-local InputController = require(script.Parent.Parent.InputController)
-
 local ToolsClient = {}
 
 local function CallToolClientFunction(tool: Tool, Function: string)
@@ -25,8 +21,12 @@ local function CallToolClientFunction(tool: Tool, Function: string)
 	end
 end
 
-function toolEquipped(tool)
+function toolEquipped(tool: Tool)
 	local toolType = tool:GetAttribute("Class")
+	if toolType == "Skill" and tool:GetAttribute("EquipBeforeUse") then
+		CallToolClientFunction(tool, "Equipped")
+		return
+	end
 
 	local ToolTypes = {
 		Usable = function()
@@ -34,10 +34,6 @@ function toolEquipped(tool)
 		end,
 
 		Skill = function()
-			local skillName = tool:GetAttribute("SkillName")
-
-			-- SkillService:SkillInput(skillName, Enum.UserInputState.Begin, {CharacterCFrame = Character:GetPivot()})
-
 			repeat
 				task.wait()
 			until tool.Parent == Character

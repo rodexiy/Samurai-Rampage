@@ -2,6 +2,7 @@ local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local GetAssemblyMass = require(ReplicatedStorage.Shared.Utils.GetAssemblyMass)
 
 local KnockbackService = Knit.CreateService({
 	Name = "KnockbackService",
@@ -12,11 +13,22 @@ local RagdollService
 local FlingSpeed = 50
 local FlingForceDuration = 0.2
 local FlingRagdollDuration = 1
+local MaxAcceleration = 900
 
 function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: number)
 	local Root = Character.PrimaryPart
 	if not Root or Root.Anchored then
 		return
+	end
+
+	local Mass = GetAssemblyMass(Character)
+	if Mass <= 0 or not (Velocity.Magnitude < math.huge) then
+		return
+	end
+
+	local Previous = Root:FindFirstChild("Knockback")
+	if Previous and Previous:IsA("Attachment") then
+		Previous:Destroy()
 	end
 
 	local Attachment = Instance.new("Attachment")
@@ -27,7 +39,8 @@ function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: nu
 	Force.RelativeTo = Enum.ActuatorRelativeTo.World
 	Force.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
 	Force.VectorVelocity = Velocity
-	Force.ForceLimitsEnabled = false
+	Force.ForceLimitsEnabled = true
+	Force.MaxForce = Mass * MaxAcceleration
 	Force.Parent = Attachment
 	Attachment.Parent = Root
 	Debris:AddItem(Attachment, Duration)
@@ -64,8 +77,13 @@ function KnockbackService:FlingInDirection(
 end
 
 function KnockbackService:Fling(Character: Model, Attacker: Model, ShouldRagdoll: boolean?, Speed: number?)
-	local Offset = Character:GetPivot().Position - Attacker:GetPivot().Position
-	local Direction = if Offset.Magnitude > 0.001 then Offset.Unit else Attacker:GetPivot().LookVector
+	local AttackerFrame = Attacker:GetPivot()
+	local Offset = Character:GetPivot().Position - AttackerFrame.Position
+	local Direction = Vector3.new(Offset.X, 0, Offset.Z)
+	if Direction.Magnitude <= 0.001 then
+		local Look = AttackerFrame.LookVector
+		Direction = Vector3.new(Look.X, 0, Look.Z)
+	end
 	self:FlingInDirection(Character, Direction, ShouldRagdoll, Speed)
 end
 

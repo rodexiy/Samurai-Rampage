@@ -29,6 +29,56 @@ return function(Service: any, Player: Player): string
 		Checks += 1
 	end
 
+	local function CreateGuest(Offset: number): any
+		local Guest = Instance.new("Model")
+		Guest.Name = "HorseTestGuest"
+		local GuestRoot = Instance.new("Part")
+		GuestRoot.Name = "HumanoidRootPart"
+		GuestRoot.Parent = Guest
+		Guest.PrimaryPart = GuestRoot
+		local GuestHumanoid = Instance.new("Humanoid")
+		GuestHumanoid.RequiresNeck = false
+		GuestHumanoid.Parent = Guest
+		Guest.Parent = Platform
+
+		return { UserId = Player.UserId + Offset, Character = Guest }
+	end
+
+	local OtherPlayer = CreateGuest(1)
+	local ThirdPlayer = CreateGuest(2)
+
+	local function CreateDrawnKatana(Guest: Model): (Weld, Weld)
+		local GuestRoot = assert(Guest.PrimaryPart, "The guest needs a root for the weapon welds")
+		local Assets = Instance.new("Folder")
+		Assets.Name = "Assets"
+		Assets.Parent = Guest
+		local WeaponFolder = Instance.new("Folder")
+		WeaponFolder.Name = "Weapon"
+		WeaponFolder.Parent = Assets
+		local Katana = Instance.new("Model")
+		Katana.Name = "Weapon"
+		Katana.Parent = WeaponFolder
+		local Blade = Instance.new("Part")
+		Blade.CanCollide = false
+		Blade.CanQuery = false
+		Blade.Parent = Katana
+		local HandWeld = Instance.new("Weld")
+		HandWeld.Name = "HandWeld"
+		HandWeld.Part0, HandWeld.Part1 = GuestRoot, Blade
+		HandWeld.Parent = Katana
+		local SheathWeld = Instance.new("Weld")
+		SheathWeld.Name = "SheathWeld"
+		SheathWeld.Part0, SheathWeld.Part1 = GuestRoot, Blade
+		SheathWeld.Enabled = false
+		SheathWeld.Parent = Katana
+		Guest:SetAttribute("WeaponType", "Katana")
+		Guest:SetAttribute("WeaponEquipped", true)
+		return HandWeld, SheathWeld
+	end
+
+	local HandWeld, SheathWeld = CreateDrawnKatana(OtherPlayer.Character)
+	CreateDrawnKatana(ThirdPlayer.Character)
+
 	local Success, Error = pcall(function()
 		Service:Despawn(Player)
 		Root.CFrame = CFrame.new(0, 2005, 40)
@@ -59,9 +109,21 @@ return function(Service: any, Player: Player): string
 		Service:Spawn(Player)
 		Check(Horse.Parent ~= nil, "Spawn requests are rate limited")
 
-		local OtherPlayer: any = { UserId = Player.UserId + 1, Character = Character }
+		OtherPlayer.Character:PivotTo(HorseRoot.CFrame * CFrame.new(0, 0, 7))
 		Service:Mount(OtherPlayer, Horse)
-		Check(Horse:GetAttribute("RiderUserId") == nil, "A non-owner cannot mount")
+		Check(Horse:GetAttribute("PassengerUserId") == OtherPlayer.UserId and Horse:GetAttribute("RiderUserId") == nil,
+			"A guest goes straight to the back even when the front seat is free")
+		local PassengerJoint = HorseRoot:FindFirstChild("PassengerWeld") :: Weld
+		Check(PassengerJoint and PassengerJoint.C0 == Config.PassengerOffset
+			and PassengerJoint.Part1 == OtherPlayer.Character.PrimaryPart, "Attach the guest at the rear seat")
+		Check(OtherPlayer.Character:GetAttribute("WeaponEquipped") == false and not HandWeld.Enabled and SheathWeld.Enabled,
+			"Mounting immediately moves the drawn katana from the passenger's hand to the sheath")
+		Check(HorseRoot:GetNetworkOwner() == nil, "A passenger alone does not control the horse")
+		ThirdPlayer.Character:PivotTo(HorseRoot.CFrame * CFrame.new(4, 0, 7))
+		Service:Mount(ThirdPlayer, Horse)
+		Check(not ThirdPlayer.Character:GetAttribute("Mounted"), "An occupied rear seat rejects a third occupant")
+		Check(ThirdPlayer.Character:GetAttribute("WeaponEquipped") == true, "An unsuccessful mount leaves the katana drawn")
+		ThirdPlayer.Character:PivotTo(HorseRoot.CFrame * CFrame.new(0, 0, 40))
 
 		Root.CFrame = HorseRoot.CFrame * CFrame.new(0, 0, 50)
 		Service:Mount(Player, Horse)
@@ -71,6 +133,7 @@ return function(Service: any, Player: Player): string
 		Service:Mount(Player, Horse)
 		Check(Character:GetAttribute("Mounted") == true and Humanoid.PlatformStand, "Mounting suspends character movement")
 		Check(Horse:GetAttribute("RiderUserId") == Player.UserId, "The owner becomes the rider")
+		Check(Horse:GetAttribute("PassengerUserId") == OtherPlayer.UserId, "Mounting the owner keeps the guest on the horse")
 		Check(HorseRoot:GetNetworkOwner() == Player, "The rider simulates the horse physics")
 		Check(HorseRoot:FindFirstChild("RiderWeld") ~= nil, "The rider is physically attached")
 		local RiderJoint = HorseRoot:FindFirstChild("RiderWeld") :: Weld
@@ -89,6 +152,8 @@ return function(Service: any, Player: Player): string
 		Check(Horse:GetAttribute("RiderLookDirection"):Dot(Direction) > 0.999, "Rate-limit gaze packets")
 
 		Service:Dismount(Player)
+		Check(Horse:GetAttribute("PassengerUserId") == OtherPlayer.UserId and OtherPlayer.Character:GetAttribute("Mounted"),
+			"Dismounting the driver leaves the passenger seated")
 		Check(Horse:GetAttribute("RiderLookDirection") == nil and Horse:GetAttribute("RiderLookTime") == nil, "Dismount releases the rider's gaze")
 		Check(not Character:GetAttribute("Mounted") and not Humanoid.PlatformStand, "Dismount restores character movement")
 		Check(Humanoid.AutoRotate == OriginalAutoRotate, "Dismount restores rotation")
@@ -100,8 +165,21 @@ return function(Service: any, Player: Player): string
 
 		Root.CFrame = HorseRoot.CFrame * CFrame.new(0, 0, 7)
 		Service:Mount(Player, Horse)
+		Service:Dismount(OtherPlayer)
+		Check(not OtherPlayer.Character:GetAttribute("Mounted") and HorseRoot:FindFirstChild("PassengerWeld") == nil,
+			"The passenger can dismount independently")
+		Check(Horse:GetAttribute("RiderUserId") == Player.UserId and HorseRoot:GetNetworkOwner() == Player,
+			"Passenger dismount preserves the owner's control")
+		OtherPlayer.Character:PivotTo(HorseRoot.CFrame * CFrame.new(0, 0, 7))
+		-- Normal sheathing clears WeaponEquipped before moving the weapon model.
+		SheathWeld.Enabled, HandWeld.Enabled = false, true
+		Service:Mount(OtherPlayer, Horse)
+		Check(Horse:GetAttribute("PassengerUserId") == OtherPlayer.UserId and Horse:GetAttribute("RiderUserId") == Player.UserId,
+			"A guest can mount behind a driver already on the horse")
+		Check(not HandWeld.Enabled and SheathWeld.Enabled, "Mounting finishes a sheath already in progress")
 		Service:Despawn(Player)
 		Check(Horse.Parent == nil and not Character:GetAttribute("Mounted"), "Despawning a mounted horse releases the rider")
+		Check(not OtherPlayer.Character:GetAttribute("Mounted"), "Despawning also releases the passenger")
 	end)
 
 	Service:Despawn(Player)

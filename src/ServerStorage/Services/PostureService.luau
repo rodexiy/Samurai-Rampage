@@ -29,6 +29,7 @@ local StaminaService
 local SkillTreeService
 local QuestService
 local TalentService
+local PartyService
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
@@ -43,6 +44,10 @@ type HeavyRecoil = {
 	Connection: RBXScriptConnection?,
 }
 local HeavyRecoils: { [BasePart]: HeavyRecoil } = setmetatable({}, { __mode = "k" })
+
+local function ArePartyMembers(Character: Model, Attacker: Model): boolean
+	return PartyService:ArePartyMembers(Players:GetPlayerFromCharacter(Attacker), Players:GetPlayerFromCharacter(Character))
+end
 
 local function FinishHeavyRecoil(Character: Model, RootPart: BasePart, Recoil: HeavyRecoil)
 	if HeavyRecoils[RootPart] ~= Recoil then
@@ -348,7 +353,7 @@ function PostureService:Dodged(Character: Model, _Attacker: Model)
 end
 
 function PostureService:PostureBreak(Character: Model, Attacker: Model)
-	if Character:GetAttribute("PostureBreak") then
+	if Character:GetAttribute("PostureBreak") or ArePartyMembers(Character, Attacker) then
 		return
 	end
 
@@ -372,7 +377,7 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 end
 
 function PostureService:DealPostureDamage(Character: Model, Damage: number, ByDeflect: boolean, Attacker: Model)
-	if Character:GetAttribute("Downed") or Character:GetAttribute("IntroWakeUp") then
+	if Character:GetAttribute("Downed") or Character:GetAttribute("IntroWakeUp") or ArePartyMembers(Character, Attacker) then
 		return
 	end
 	Character:SetAttribute(
@@ -526,6 +531,7 @@ function PostureService.KnitInit()
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	QuestService = Knit.GetService("QuestService")
 	TalentService = Knit.GetService("TalentService")
+	PartyService = Knit.GetService("PartyService")
 end
 
 function PostureService.KnitStart()

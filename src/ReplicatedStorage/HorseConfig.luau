@@ -61,6 +61,7 @@ local HorseConfig = {
 	Tag = "HorseMount",
 	-- Offset from the center of the horse's world-aligned bounding box to the rider's root.
 	RiderOffset = CFrame.new(0, 3.2, 0.5),
+	PassengerOffset = CFrame.new(0, 3.2, 2.75),
 	MountedAim = {
 		MaximumYaw = math.rad(75),
 		TorsoResponse = 14,
@@ -342,7 +343,7 @@ local HorseConfig = {
 		"Died", "Downed", "Ragdoll", "Carried", "Carrying", "InCell", "InLabor",
 		"Meditating", "Climbing", "WallRunning", "Vaulting", "Rolling", "PostureBreak",
 		"HeavyDeflect", "BeenDeflected", "RealmTeleporting", "CameraCutscene",
-		"Attacking", "Attack", "Blocking", "UsingSkillCantAttack", "SkillLockMovement",
+		"Attacking", "Attack", "Blocking", "UsingSkillCantAttack", "SkillLockMovement", "InWater",
 	},
 	Tiers = {
 		{ ModelName = "Horse1", Speed = 44, Acceleration = 24, TurnSpeed = 5 },
@@ -355,6 +356,10 @@ local HorseConfig = {
 
 function HorseConfig.GetTier(Tier: number): HorseStats?
 	return HorseConfig.Tiers[Tier]
+end
+
+function HorseConfig.IsMounted(Character: Model?): boolean
+	return Character ~= nil and (Character:GetAttribute("InHorse") == true or Character:GetAttribute("Mounted") == true)
 end
 
 function HorseConfig.CanMount(Character: Model): boolean

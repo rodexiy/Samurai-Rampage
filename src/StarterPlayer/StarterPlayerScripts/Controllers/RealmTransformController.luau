@@ -117,6 +117,9 @@ local function Refresh()
 		table.insert(Exclude, Player.Character)
 	end
 	Valid = Building.IsClear(Realm, Bounds, Frame, Exclude, true)
+	if Valid and Object and Object:GetAttribute("PlacementId") == Building.SpawnPlacementId then
+		Valid = Building.IsTerrainClear(Realm, Box, Bounds.Size)
+	end
 	if Highlight then
 		Highlight.Enabled = not Valid
 	end
@@ -124,8 +127,7 @@ end
 
 local function Step()
 	local Realm = Editor:GetRealm()
-	local Objects = Realm and Realm:FindFirstChild("PlacedObjects")
-	if not Editor:IsOpen() or not Realm or (Object and Object.Parent ~= Objects) then
+	if not Editor:IsOpen() or not Realm or (Object and not Building.IsEditableObject(Realm, Object, Player.UserId)) then
 		RealmTransformController:Cancel()
 		return
 	end
@@ -148,10 +150,9 @@ end
 
 function RealmTransformController:Start(ObjectToEdit: PVInstance): boolean
 	local Realm = Editor:GetRealm()
-	local Objects = Realm and Realm:FindFirstChild("PlacedObjects")
 	if not Active or Pending or Placement:IsPending() or Deletion:IsPending() or not Editor:IsOpen()
-		or not Objects or ObjectToEdit.Parent ~= Objects or ObjectToEdit:GetAttribute("RealmId") ~= Player.UserId
-		or typeof(ObjectToEdit:GetAttribute("PlacementId")) ~= "string" or #Building.GetParts(ObjectToEdit) == 0 then
+		or not Realm or not Building.IsEditableObject(Realm, ObjectToEdit, Player.UserId)
+		or #Building.GetParts(ObjectToEdit) == 0 then
 		return false
 	end
 	ClearSelection()

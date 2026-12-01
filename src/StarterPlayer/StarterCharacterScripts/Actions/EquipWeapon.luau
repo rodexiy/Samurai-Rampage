@@ -9,6 +9,9 @@ local Character = Player.Character
 local WeaponService
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 local AnimationController
 local SoundEffectController
@@ -18,7 +21,7 @@ local SwitchingFromRanged = false
 
 local EquipWeapon = {
 	callback = function(inputState: Enum.UserInputState)
-		if Player:GetAttribute("InIntroCutscene") then
+		if Player:GetAttribute("InIntroCutscene") or HorseConfig.IsMounted(Character) or Water.BlocksActions(Character) then
 			return
 		end
 
@@ -88,7 +91,7 @@ local EquipWeapon = {
 				Character:SetAttribute("Unequipping", true)
 
 				CharacterShared:UpdateBoth(Character)
-				Character:SetAttribute("AnimationPreset", "Default")
+				Appearance.SetAnimationPreset(Character, "Default")
 
 				local DelayDuration = 1.4
 				
@@ -120,6 +123,16 @@ function EquipWeapon.Start()
 	BowController = Knit.GetController("BowController")
 
 	DeviceController:BindAction("EquipWeapon", EquipWeapon.callback, "Equip", UDim2.fromScale(0.8, 0.2))
+
+	local function StopDraw()
+		if Character:GetAttribute("InHorse") or Character:GetAttribute("InWater") then
+			SwitchingFromRanged = false
+			AnimationController:StopAnimationFind(Character, "EquipHold")
+			Character:SetAttribute("Equipping", false)
+		end
+	end
+	Character:GetAttributeChangedSignal("InHorse"):Connect(StopDraw)
+	Character:GetAttributeChangedSignal("InWater"):Connect(StopDraw)
 
 	Character:GetAttributeChangedSignal("CallUnequipWeaponClient"):Connect(function()
 		if

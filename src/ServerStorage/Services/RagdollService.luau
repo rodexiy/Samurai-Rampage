@@ -19,6 +19,7 @@ local RagdollService = Knit.CreateService({
 local PendingRecovery: { [Model]: number } = {}
 local RecoveryTimers: { [Model]: thread } = {}
 local RecoveryConnection: RBXScriptConnection?
+local WaterService
 type Handoff = { Id: number, Player: Player?, SentAt: number? }
 local Handoffs: { [Model]: Handoff } = {}
 local NextRagdollId = 0
@@ -84,6 +85,7 @@ local function FinishRecovery(Character: Model, State: Handoff)
 	Handoffs[Character] = nil
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid") :: Humanoid
 	Humanoid.AutoRotate = true
+	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, Character:GetAttribute("IsAI") ~= true)
 	Character:SetAttribute("Ragdoll", false)
 	Character:SetAttribute("RagdollRecoveryId", nil)
 	if not State.Player then
@@ -140,7 +142,11 @@ local function StepRecovery(DeltaTime: number)
 		end
 
 		local Root = Character.PrimaryPart :: BasePart
-		if Root.AssemblyLinearVelocity.Magnitude > Config.RecoveryMaxSpeed
+		local Velocity = Root.AssemblyLinearVelocity
+		if WaterService:IsFloating(Character) then
+			Velocity = Vector3.new(Velocity.X, 0, Velocity.Z)
+		end
+		if Velocity.Magnitude > Config.RecoveryMaxSpeed
 			or Root.AssemblyAngularVelocity.Magnitude > Config.RecoveryMaxAngularSpeed then
 			PendingRecovery[Character] = 0
 			continue
@@ -215,6 +221,7 @@ function RagdollService:Ragdoll(Character: Model, Impulse: number?, Direction: V
 		SetCharacterOwner(Character, Owner)
 	end
 	Character:SetAttribute("Ragdoll", true)
+	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
 	Character:SetAttribute("RagdollRecoveryId", nil)
 
 	if NewRig and not Carried then
@@ -257,7 +264,9 @@ function RagdollService:Unragdoll(Character: Model)
 	end
 end
 
-function RagdollService.KnitInit() end
+function RagdollService.KnitInit()
+	WaterService = Knit.GetService("WaterService")
+end
 
 function RagdollService.KnitStart()
 	RagdollRig.ConfigureCollision()

@@ -1,4 +1,7 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local BowConfig = {
 	WeaponName = "Bow",
@@ -72,7 +75,7 @@ local BowConfig = {
 	CancelAttributes = {
 		"Died", "Downed", "Ragdoll", "BeenHitted", "PostureBreak", "HeavyDeflect",
 		"BeenDeflected", "Meditating", "Rolling", "RollClientDebounce", "Climbing",
-		"Vaulting", "WallRunning", "CameraCutscene", "RealmTeleporting", "RealmEditing", "SkillLockMovement",
+		"Vaulting", "WallRunning", "CameraCutscene", "RealmTeleporting", "RealmEditing", "SkillLockMovement", "InWater",
 		"InCell", "InLabor", "Attacking", "Blocking", "UsingSkillCantAttack", "Kicking",
 	},
 }
@@ -114,7 +117,7 @@ end
 
 function BowConfig.CanUse(Character: Model): boolean
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
-	if not Character.Parent or not Character.PrimaryPart or not Humanoid or Humanoid.Health <= 0 then
+	if not Character.Parent or not Character.PrimaryPart or not Humanoid or Humanoid.Health <= 0 or Water.BlocksActions(Character) then
 		return false
 	end
 

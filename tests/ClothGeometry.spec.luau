@@ -52,6 +52,12 @@ return function(Geometry: any): string
 		"A blade swept across fabric must produce an intersection segment")
 	Check(math.abs(Start.Z) < 1e-5 and math.abs(Finish.Y) < 1e-5,
 		"The slash must lie on both the blade surface and the fabric")
+	local Coplanar = { Vector3.new(-3, 0, 0), Vector3.new(3, 0, 0), Vector3.new(3, 1, 0) }
+	local CoplanarStart, CoplanarEnd = Geometry.IntersectTriangles(Triangle, Coplanar)
+	Check(CoplanarStart and CoplanarEnd and (CoplanarEnd - CoplanarStart).Magnitude > 0.5,
+		"A blade swept along the cloth surface still intersects it")
+	Check(Geometry.IntersectTriangles(Triangle, { Coplanar[1] + Vector3.zAxis, Coplanar[2] + Vector3.zAxis,
+		Coplanar[3] + Vector3.zAxis }) == nil, "A parallel sweep on a different plane stays a miss")
 	local Slit = Geometry.CutTriangleAlongSegment(Triangle, Vector3.new(-1, 0, 0), Vector3.new(1, 0, 0), 0.06)
 	Check(Slit ~= nil and #Slit > 0, "A sword must leave fabric on both sides of its slit")
 	local SlitArea = 0

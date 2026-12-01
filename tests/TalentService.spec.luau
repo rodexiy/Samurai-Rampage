@@ -140,7 +140,7 @@ return function(Sources: { [string]: string }): string
 
 	local Actor = Character()
 	Player.Character = Actor
-	local Attack = Talents:BeginAttack(Actor, false, 0.5, 1)
+	local Attack = Talents:BeginAttack(Actor, false, 1)
 	Check(not Talents:TryFeint(Actor), "Feints require the purchased talent")
 	Actor.Talents.Feint = true
 	Actor:SetAttribute("BeenHitted", true)
@@ -149,10 +149,33 @@ return function(Sources: { [string]: string }): string
 	Check(Talents:TryFeint(Actor) and Actor:GetAttribute("Stamina") == 95, "Valid feints spend stamina once")
 	Check(not Talents:ActivateAttack(Actor, Attack), "A feinted attack cannot later activate its hitbox")
 	Check(not Talents:TryFeint(Actor), "Repeated requests cannot spend or cancel twice")
+	Attack = Talents:BeginAttack(Actor, false, 1)
+	Check(not Talents:TryFeint(Actor), "Feints have a cooldown across attacks")
+
 	Advance(4)
-	Attack = Talents:BeginAttack(Actor, false, 0.5, 1)
-	Check(Talents:ActivateAttack(Actor, Attack) and not Talents:TryFeint(Actor), "Active hitboxes cannot be feinted")
-	Attack = Talents:BeginAttack(Actor, true, 0.5, 1)
+	Talents:BeginAttack(Actor, false, 1)
+	Advance(0.201)
+	Check(not Talents:TryFeint(Actor), "The feint window expires after 0.2 seconds even during windup")
+
+	Attack = Talents:BeginAttack(Actor, false, 1)
+	Advance(0.1)
+	Check(Talents:ActivateAttack(Actor, Attack) and Talents:AcceptTarget(Actor, Attack, Character()),
+		"The swing can make contact during the feint window")
+	Check(not Talents:TryFeint(Actor) and Actor:GetAttribute("Stamina") == 95,
+		"Contact prevents feinting without charging stamina")
+
+	Attack = Talents:BeginAttack(Actor, false, 1)
+	Check(Talents:ActivateAttack(Actor, Attack), "The next swing activates its own hitbox")
+	local HitboxStopped = false
+	Talents:SetFeintCleanup(Attack, function()
+		HitboxStopped = true
+	end)
+	Advance(0.2)
+	Check(Talents:TryFeint(Actor) and HitboxStopped, "An active swing without contact can be feinted at 0.2 seconds")
+	Check(not Talents:AcceptTarget(Actor, Attack, Character()), "A feinted hitbox cannot accept late contacts")
+
+	Advance(4)
+	Attack = Talents:BeginAttack(Actor, true, 1)
 	Check(not Talents:TryFeint(Actor), "Heavy attacks cannot be feinted")
 	Talents:ActivateAttack(Actor, Attack)
 	Check(Talents:AcceptTarget(Actor, Attack, Character()), "A heavy attack accepts its first target")
@@ -162,7 +185,7 @@ return function(Sources: { [string]: string }): string
 	Check(not Talents:AcceptTarget(Actor, Attack, Character()), "Make Room has a target cap")
 	Actor.Talents["Firm Response"] = true
 	Talents:OnParry(Actor)
-	Attack = Talents:BeginAttack(Actor, false, 0.2, 1)
+	Attack = Talents:BeginAttack(Actor, false, 1)
 	Check(Talents:GetPostureBonus(Attack) == Config.Effects.ResponsePosture and Talents:GetPostureBonus(Attack) == 0, "Parry responses are consumed once")
 	Actor.Talents["Mobile Response"] = true
 	Talents:OnParry(Actor)

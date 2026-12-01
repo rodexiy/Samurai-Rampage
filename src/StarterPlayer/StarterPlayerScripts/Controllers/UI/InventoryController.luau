@@ -12,7 +12,7 @@ local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHot
 local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
 
 type ItemData = { [string]: any }
-type RenderedItem = { Button: ImageButton, Item: ItemData, Outline: UIStroke? }
+export type RenderedItem = { Button: ImageButton, Item: ItemData, Outline: UIStroke? }
 type SlotColors = { Background: Color3, Border: Color3?, Texture: Color3? }
 
 local InventoryController = Knit.CreateController({
@@ -30,6 +30,7 @@ local InventoryDragController
 local InventoryDeleteController
 local InventoryDropController
 local InventoryModalController
+local RealmStorageController
 local InventoryLayout: ItemData?
 local RenderedItems: { [string]: RenderedItem } = {}
 local VisibleEntries: { ItemData } = {}
@@ -62,6 +63,7 @@ local EquipButton: ImageButton
 local EquipLeftButton: ImageButton
 
 local CurrentTab = "Items"
+local StorageMode = false
 local SelectedItem: ImageButton? = nil
 local SelectedItemZIndex: number? = nil
 local SelectedItemData: ItemData? = nil
@@ -347,7 +349,7 @@ function InventoryController:Unselect()
 	if ItemInfo then
 		ItemInfo.Visible = false
 		Description.Visible = false
-		Equipments.Visible = CurrentTab == "Items"
+		Equipments.Visible = CurrentTab == "Items" and not StorageMode
 
 		local Viewport = Display:FindFirstChildWhichIsA("ViewportFrame")
 		if Viewport then
@@ -624,15 +626,15 @@ function InventoryController:UnequipEquipmentSlot(SlotName: string)
 	self:ChangeEquipment(Item, true, SlotName)
 end
 
-function InventoryController:ResizeBackpackCanvas()
-	local Width = ContentScroll.AbsoluteWindowSize.X
+function InventoryController:ResizeGridCanvas(Scroll: ScrollingFrame, Canvas: Frame, Columns: number, Rows: number)
+	local Width = Scroll.AbsoluteWindowSize.X
 	if Width <= 0 then
 		return
 	end
 
-	local Height = Width * GridRows / GridColumns
-	GridCanvas.Size = UDim2.fromOffset(Width, Height)
-	ContentScroll.CanvasSize = UDim2.fromOffset(0, Height)
+	local Height = Width * Rows / Columns
+	Canvas.Size = UDim2.fromOffset(Width, Height)
+	Scroll.CanvasSize = UDim2.fromOffset(0, Height)
 end
 
 function InventoryController:UpdateBackpackGrid(VisibleItems: { ItemData }): { InventoryGrid.Placement }
@@ -667,7 +669,7 @@ function InventoryController:UpdateBackpackGrid(VisibleItems: { ItemData }): { I
 		LayoutResult = InventoryGrid.Arrange(VisibleItems, GridColumns, BaseRows, true)
 	end
 	GridRows = LayoutResult.Rows
-	self:ResizeBackpackCanvas()
+	self:ResizeGridCanvas(ContentScroll, GridCanvas, GridColumns, GridRows)
 
 	local Cells = GridCanvas:FindFirstChild("CellsLayer") :: Frame
 	local CellRows = if Snapshot then BaseRows else GridRows
@@ -761,9 +763,17 @@ function InventoryController:LoadStanceViewport(Viewport: ViewportFrame, Stance:
 	end
 end
 
+function InventoryController:CreateSelectionOutline(Button: ImageButton): UIStroke
+	return CreateOutline(Button, Color3.fromRGB(255, 238, 0), 2)
+end
+
 function InventoryController:Select(Button: ImageButton, Data: ItemData?)
 	local Item = Data or SelectedItemData
 	if not Item then
+		return
+	end
+	if StorageMode then
+		RealmStorageController:SelectItem(Button, Item, false)
 		return
 	end
 
@@ -772,7 +782,7 @@ function InventoryController:Select(Button: ImageButton, Data: ItemData?)
 	SelectedItemZIndex = Button.ZIndex
 	SelectedItemData = Item
 	Button.ZIndex += 1
-	table.insert(SelectedVisuals, CreateOutline(Button, Color3.fromRGB(255, 238, 0), 2))
+	table.insert(SelectedVisuals, self:CreateSelectionOutline(Button))
 	self:UpdateSelection(true)
 end
 
@@ -855,11 +865,12 @@ function InventoryController:EquipLeftItem()
 	end
 end
 
-function InventoryController:ApplyEntryPlacement(Button: ImageButton, Placement: InventoryGrid.Placement)
+function InventoryController:ApplyEntryPlacement(Button: ImageButton, Placement: InventoryGrid.Placement, Columns: number?, Rows: number?)
+	local Width, Height = Columns or GridColumns, Rows or GridRows
 	local PreviousRotation = Button:GetAttribute("Rotated")
-	local Size = UDim2.fromScale(Placement.Width / GridColumns, Placement.Height / GridRows)
+	local Size = UDim2.fromScale(Placement.Width / Width, Placement.Height / Height)
 	local Resized = Button.Size ~= Size
-	Button.Position = UDim2.fromScale((Placement.Column - 1) / GridColumns, (Placement.Row - 1) / GridRows)
+	Button.Position = UDim2.fromScale((Placement.Column - 1) / Width, (Placement.Row - 1) / Height)
 	Button.Size = Size
 	Button:SetAttribute("Column", Placement.Column)
 	Button:SetAttribute("Row", Placement.Row)
@@ -962,7 +973,9 @@ function InventoryController:ApplyLayout(Snapshot: ItemData): boolean
 	return true
 end
 
-function InventoryController:UpdateEntry(Entry: RenderedItem, Data: ItemData, Placement: InventoryGrid.Placement?)
+function InventoryController:UpdateEntry(
+	Entry: RenderedItem, Data: ItemData, Placement: InventoryGrid.Placement?, Columns: number?, Rows: number?
+)
 	local Button, Item = Entry.Button, Entry.Item
 	local Changed = not SameData(Item, Data)
 	local ModelChanged = Item.Name ~= Data.Name
@@ -999,15 +1012,16 @@ function InventoryController:UpdateEntry(Entry: RenderedItem, Data: ItemData, Pl
 		end
 	end
 
+	local Width, Height = Columns or GridColumns, Rows or GridRows
 	if
 		Placement
 		and (
-			Button.Position ~= UDim2.fromScale((Placement.Column - 1) / GridColumns, (Placement.Row - 1) / GridRows)
-			or Button.Size ~= UDim2.fromScale(Placement.Width / GridColumns, Placement.Height / GridRows)
+			Button.Position ~= UDim2.fromScale((Placement.Column - 1) / Width, (Placement.Row - 1) / Height)
+			or Button.Size ~= UDim2.fromScale(Placement.Width / Width, Placement.Height / Height)
 			or Button:GetAttribute("Rotated") ~= Placement.Rotated
 		)
 	then
-		self:ApplyEntryPlacement(Button, Placement)
+		self:ApplyEntryPlacement(Button, Placement, Width, Height)
 	end
 	if not Changed then
 		return
@@ -1073,16 +1087,12 @@ function InventoryController:UpdateEntry(Entry: RenderedItem, Data: ItemData, Pl
 	end
 end
 
-function InventoryController:CreateEntry(Item: ItemData, Placement: InventoryGrid.Placement): ImageButton
+function InventoryController:CreateGridEntry(Id: string, Activated: (ImageButton, ItemData) -> ()): RenderedItem
 	local Template = BackpackTemplates:FindFirstChild("ItemTemplate") :: ImageButton
 	local Button = Template:Clone()
-	Button.Name = InventoryStacks.Key(Item)
+	Button.Name = Id
 	BindEntryFeedback(Button)
 	local Entry: RenderedItem = { Button = Button, Item = {} }
-	RenderedItems[InventoryStacks.Key(Item)] = Entry
-	self:UpdateEntry(Entry, Item, Placement)
-	Button.Visible = true
-	Button.Parent = Content
 
 	Button.Activated:Connect(function()
 		if InventoryDragController:ConsumesClick(Button) then
@@ -1090,15 +1100,27 @@ function InventoryController:CreateEntry(Item: ItemData, Placement: InventoryGri
 		end
 
 		PlayEntryClick()
+		Activated(Button, Entry.Item)
+	end)
+	return Entry
+end
+
+function InventoryController:CreateEntry(Item: ItemData, Placement: InventoryGrid.Placement): ImageButton
+	local Id = InventoryStacks.Key(Item)
+	local Entry = self:CreateGridEntry(Id, function(Button: ImageButton, Data: ItemData)
 		if SelectedItem == Button then
 			self:Unselect()
 		else
-			self:Select(Button, Entry.Item)
+			self:Select(Button, Data)
 		end
 	end)
-	InventoryDragController:BindItem(Button, Entry.Item)
+	RenderedItems[Id] = Entry
+	self:UpdateEntry(Entry, Item, Placement)
+	Entry.Button.Visible = true
+	Entry.Button.Parent = Content
+	InventoryDragController:BindItem(Entry.Button, Entry.Item)
 
-	return Button
+	return Entry.Button
 end
 
 function InventoryController:UpdateStatus()
@@ -1286,10 +1308,13 @@ function InventoryController:ReconcileEntries(Entries: { ItemData }, Snapshot: I
 		self:RefreshEquipmentSlots(Entries, Snapshot)
 	end
 	InventoryDragController:SetLayout(Entries, Snapshot)
+	if not Stances then
+		RealmStorageController:BackpackRendered(Snapshot and Snapshot.Revision)
+	end
 end
 
 function InventoryController:ChangeTab(TabName: string)
-	if not TabNames[TabName] then
+	if StorageMode or not TabNames[TabName] then
 		return
 	end
 	InventoryModalController:Cancel()
@@ -1304,8 +1329,17 @@ function InventoryController:ChangeTab(TabName: string)
 	self:UpdateContent()
 end
 
+function InventoryController:SetStorageMode(Active: boolean)
+	if Active then
+		self:ChangeTab("Items")
+	end
+	StorageMode = Active
+	Tabs.Visible = not Active
+	self:Unselect()
+end
+
 function InventoryController:CycleTab(Direction: number)
-	if not self:IsOpen() or InventoryModalController:IsOpen() then
+	if StorageMode or not self:IsOpen() or InventoryModalController:IsOpen() then
 		return
 	end
 
@@ -1343,6 +1377,7 @@ function InventoryController.KnitInit()
 	InventoryDeleteController = Knit.GetController("InventoryDeleteController")
 	InventoryDropController = Knit.GetController("InventoryDropController")
 	InventoryModalController = Knit.GetController("InventoryModalController")
+	RealmStorageController = Knit.GetController("RealmStorageController")
 end
 
 function InventoryController.KnitStart()
@@ -1380,6 +1415,7 @@ function InventoryController.KnitStart()
 		Scroll = ContentScroll,
 		EquipmentButtons = EquipmentButtons,
 	})
+	RealmStorageController:Configure(MainMenu, Inventory, GridCanvas.PlacementPreview, BackpackTemplates.CellTemplate)
 	local Viewport = Display:FindFirstChildWhichIsA("ViewportFrame")
 	if Viewport then
 		ViewportRotationController:BindViewport(Viewport)
@@ -1407,9 +1443,9 @@ function InventoryController.KnitStart()
 	ContentScroll.ScrollingDirection = Enum.ScrollingDirection.Y
 	ContentScroll.ClipsDescendants = true
 	ContentScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
-		InventoryController:ResizeBackpackCanvas()
+		InventoryController:ResizeGridCanvas(ContentScroll, GridCanvas, GridColumns, GridRows)
 	end)
-	InventoryController:ResizeBackpackCanvas()
+	InventoryController:ResizeGridCanvas(ContentScroll, GridCanvas, GridColumns, GridRows)
 	InventoryController:ClearContent()
 
 	local EquipmentScrollWrapper = Equipments:WaitForChild("ScrollWrapper") :: Frame

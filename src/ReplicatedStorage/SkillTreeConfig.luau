@@ -11,7 +11,7 @@ local Config = {
 		HeavyPostureMultiplier = 1.2, ContinuitySpeed = 1.12, SweepTargets = 3,
 		ImpactPushMultiplier = 1.3, PressurePushMultiplier = 0.65,
 		OpeningDuration = 2, OpeningDistance = 2,
-		ParryStaminaDivisor = 1.45, FeintCost = 5, FeintCooldown = 3, FeintStep = 1.5,
+		ParryStaminaDivisor = 1.45, FeintWindow = 0.2, FeintCost = 5, FeintCooldown = 3, FeintStep = 1.5,
 		ParryRecovery = 0.15, ResponseDuration = 1.5, ResponsePosture = 10, ResponseRollCost = 3,
 		LongRollDuration = 0.65, LongRollDistance = 1.3, ShortRollDuration = 0.35, ShortRollDistance = 0.75,
 		ModerateFallLimit = 180, FallDamageMultiplier = 0.6,
@@ -63,7 +63,7 @@ Config.Trees.Strength = CreateTree("Strength", Color3.fromRGB(163, 0, 0), "Impro
 })
 Config.Trees.Dexterity = CreateTree("Dexterity", Color3.fromRGB(144, 146, 156), "Improve precision, feints and parry responses.", {
 	Node("Deflect Stamina Recovery", "Successful parries restore more stamina.", 0, -1, {
-		Node("Feint", "Right-click during a basic melee attack windup to cancel it. Costs 5 stamina; three second cooldown.", -1, -2, {
+		Node("Feint", "Right-click within the first 0.2 seconds of a basic melee attack to cancel it before it hits a target. Costs 5 stamina. Three-second cooldown.", -1, -2, {
 			Node("Moving Feint", "A successful feint also steps forward up to 1.5 studs, respecting walls.", -1, -3),
 		}),
 		Node("Retake Initiative", "After a successful parry, return to attacking sooner.", 1, -2, {

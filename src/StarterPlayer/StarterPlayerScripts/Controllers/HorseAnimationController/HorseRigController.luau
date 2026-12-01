@@ -10,9 +10,11 @@ local HorseMotionController = require(Players.LocalPlayer.PlayerScripts.Client.C
 local HorseExpressionController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseExpressionController)
 local HorseSpringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseSpringController)
 local HorseHoofSoundController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseHoofSoundController)
+local HorseMovementEffectsController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseMovementEffectsController)
 local Settings = HorseConfig.Animation
 local Running = Settings.Running
 local MinimumSupportNormal = math.cos(HorseConfig.Grounding.MaximumSupportSlope)
+local GALLOP_EFFECT_WEIGHT = 0.5
 local HorseRigController = {}
 
 local function Blend(From: number, To: number, Weight: number): number
@@ -44,6 +46,7 @@ export type Foot = {
 	SolveRoot: number,
 	ShoulderAngle: number,
 	Sound: HorseHoofSoundController.State,
+	ShoeEffect: HorseMovementEffectsController.Shoe?,
 	ParentAxis: Vector3,
 	MaximumReach: number,
 	UpperLength: number,
@@ -90,6 +93,7 @@ export type Rig = {
 	SaddleRest: CFrame,
 	SaddleMotion: CFrame,
 	Rider: HorseRiderController.State,
+	Passenger: HorseRiderController.State,
 	Neck: Bone?,
 	NeckAxis: Vector3,
 	NeckYawAxis: Vector3,
@@ -107,6 +111,7 @@ export type Rig = {
 	Original: { [Bone]: CFrame },
 	Feet: { Foot },
 	Targets: BasePart,
+	SpeedEffect: HorseMovementEffectsController.Speed?,
 	Params: RaycastParams,
 	Scale: number,
 	Phase: number,
@@ -210,7 +215,11 @@ function HorseRigController.SetQuality(Rig: Rig, Quality: number)
 	end
 
 	Rig.Quality = Quality
+	if Quality == 0 and Rig.SpeedEffect then
+		HorseMovementEffectsController.SetSpeedEnabled(Rig.SpeedEffect, false)
+	end
 	HorseRiderController.Reset(Rig.Rider)
+	HorseRiderController.Reset(Rig.Passenger)
 	for _, Foot in Rig.Feet do
 		Foot.SolverEnabled = Quality == 2
 	end
@@ -260,6 +269,7 @@ local function CreateFoot(Rig: Rig, Bones: { [string]: Bone }, Definition: any):
 	return {
 		Target = Target, Hoof = Hoof, Joints = Joints, Rest = Rest, SolveRoot = SolveRoot, ShoulderAngle = 0,
 		Sound = HorseHoofSoundController.Create(Rig.Root, Definition.Prefix),
+		ShoeEffect = HorseMovementEffectsController.CreateShoe(Rig.Targets, Definition.Prefix),
 		MaximumReach = Length * Settings.MaximumLegExtension,
 		UpperLength = Upper.Magnitude, LowerLength = Lower.Magnitude,
 		UpperRestAngle = UpperAngle, ElbowRestAngle = (LowerAngle - UpperAngle + math.pi) % (math.pi * 2) - math.pi,
@@ -333,7 +343,7 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		Model = Model, Root = Root, Body = Bones.SK_root, Neck = Bones.SK_neck,
 		BodyRest = Root.CFrame:ToObjectSpace(Bones.SK_root.TransformedWorldCFrame),
 		BodyTransform = Original[Bones.SK_root],
-		BodyMotion = CFrame.identity, Rider = HorseRiderController.Create(),
+		BodyMotion = CFrame.identity, Rider = HorseRiderController.Create(), Passenger = HorseRiderController.Create(true),
 		SaddleBone = Bones.SK_spine_2 or Bones.SK_root,
 		SaddleRest = Root.CFrame:ToObjectSpace((Bones.SK_spine_2 or Bones.SK_root).TransformedWorldCFrame),
 		SaddleMotion = CFrame.identity,
@@ -345,6 +355,7 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		Expression = HorseExpressionController.Create(Root, Bones, Original),
 		Motion = HorseMotionController.Create(), MotionTime = 0,
 		Poses = Poses, Original = Original, Feet = {}, Targets = Targets, Params = Params, Scale = Scale,
+		SpeedEffect = HorseMovementEffectsController.CreateSpeed(Targets, Scale),
 		Phase = 0, Speed = 0, Gallop = 0, Sprint = 0, Frequency = Settings.MinimumFrequency,
 		Velocity = Vector3.zero, Quality = -1, Elapsed = 0, ProbeElapsed = 0,
 		LastFrame = Root.CFrame, Normal = Vector3.yAxis, BodyOffset = 0, GaitBounce = 0, BalanceOffset = 0,
@@ -1101,8 +1112,16 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 
 	PoseBody(Rig, DeltaTime, Now, LookDirection)
 	local Cache: { [Instance]: CFrame } = {}
-	Rig.SaddleMotion = Rig.Root.CFrame:ToObjectSpace(GetBoneFrame(Rig.SaddleBone, Cache)) * Rig.SaddleRest:Inverse()
+	local SaddleFrame = GetBoneFrame(Rig.SaddleBone, Cache)
+	Rig.SaddleMotion = Rig.Root.CFrame:ToObjectSpace(SaddleFrame) * Rig.SaddleRest:Inverse()
 	HorseRiderController.Update(Rig.Rider, Rig.Model, Rig.SaddleMotion)
+	HorseRiderController.Update(Rig.Passenger, Rig.Model, Rig.SaddleMotion)
+	local Galloping = Rig.Gallop >= GALLOP_EFFECT_WEIGHT
+	if Rig.SpeedEffect then
+		local ShowSpeed = Galloping and typeof(Rig.Model:GetAttribute("RiderUserId")) == "number"
+		HorseMovementEffectsController.UpdateSpeed(Rig.SpeedEffect, CFrame.new(SaddleFrame.Position) * Frame.Rotation, ShowSpeed)
+	end
+
 	for _, Foot in Rig.Feet do
 		-- Support transforms can change between the 30 Hz ground probes.
 		if Foot.Grounded and not Foot.InSwing then
@@ -1115,12 +1134,18 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 
 		SolveLeg(Rig, Foot, Cache, DeltaTime)
 		PoseShoulder(Rig, Foot, DeltaTime)
-		HorseHoofSoundController.Update(Foot.Sound, Foot, Rig.Root, Rig.Params, Rig.Speed, Rig.Sprint, DeltaTime)
+		local Hit = HorseHoofSoundController.Update(Foot.Sound, Foot, Rig.Root, Rig.Params, Rig.Speed, Rig.Sprint, DeltaTime)
+		if Galloping and Hit and Foot.ShoeEffect and HorseConfig.HoofSounds.SoftMaterials[Hit.Material] then
+			local Position = if Foot.SolverEnabled then Foot.LastTarget else Hit.Position
+			local Normal = if Foot.SolverEnabled then Foot.Normal else Hit.Normal
+			HorseMovementEffectsController.EmitShoe(Foot.ShoeEffect, Position, Normal, Frame.LookVector)
+		end
 	end
 end
 
 function HorseRigController.Destroy(Rig: Rig)
 	HorseRiderController.Reset(Rig.Rider)
+	HorseRiderController.Reset(Rig.Passenger)
 	for _, Foot in Rig.Feet do
 		HorseHoofSoundController.Destroy(Foot.Sound)
 	end

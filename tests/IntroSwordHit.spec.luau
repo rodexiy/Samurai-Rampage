@@ -67,14 +67,10 @@ return function(Source: string): string
 				end,
 			},
 			DebounceService = { AddDebounce = Noop },
-			ClothService = {
-				StartSwing = function(): any
-					return Noop
-				end,
-			},
 			HitboxService = {
-				CreatePartHitbox = function(_: any, _: any, _: any, Callback: any)
+				CreatePartHitbox = function(_: any, _: any, _: any, Callback: any): () -> ()
 					Hitbox(Callback)
+					return Noop
 				end,
 				CharacterRaycastHitbox = function(_: any, _: any, _: any, Callback: any)
 					Hitbox(Callback)
@@ -100,6 +96,7 @@ return function(Source: string): string
 				ActivateAttack = function(): boolean
 					return true
 				end,
+				SetFeintCleanup = Noop,
 				AcceptTarget = function(): boolean
 					Result.TalentTargets += 1
 					return Accept
@@ -129,6 +126,7 @@ return function(Source: string): string
 		local Storage = {
 			Packages = { Knit = "Knit" },
 			Shared = {
+				ClothCutConfig = "ClothCutConfig",
 				Validate = "Validate",
 				Utils = { GetModelMass = "Mass" },
 				Index = { Stances = "Stances" },
@@ -152,6 +150,9 @@ return function(Source: string): string
 				require = function(Name: string): any
 					if Name == "Knit" then
 						return Knit
+					end
+					if Name == "ClothCutConfig" then
+						return { Enabled = false }
 					end
 					if Name == "Validate" then
 						return {
@@ -196,8 +197,8 @@ return function(Source: string): string
 			"Preserve lesson action context"
 		)
 		Check(
-			Tutorial.DamageCalculations == 0 and Tutorial.TalentTargets == 0,
-			"Lesson contact does not consume talent effects"
+			Tutorial.DamageChecks == 0 and Tutorial.DamageCalculations == 0 and Tutorial.TalentTargets == 1,
+			"Lesson contact is recorded without using the normal damage path"
 		)
 		local Immune = Attack(Box, false, true, true)
 		Check(#Immune.Hits == 0 and Immune.DamageCalculations == 0, "Ordinary invulnerability remains effective")

@@ -22,6 +22,7 @@ local HitService
 local RenderService
 local WeaponService
 local BowService
+local PartyService
 local LoadedPlayers: { [Player]: boolean } = {}
 local LastPositions: { [Player]: Vector3 } = {}
 local MeditationPositions: { [Player]: Vector3 } = {}
@@ -221,6 +222,10 @@ function StatService:RecordHit(Character: Model, Attacker: Model, Result: string
 
 	local Defender = Players:GetPlayerFromCharacter(Character)
 	local AttackingPlayer = Players:GetPlayerFromCharacter(Attacker)
+	if PartyService:ArePartyMembers(AttackingPlayer, Defender) then
+		return
+	end
+
 	if Result == "Hit" and AttackingPlayer and Data.By == "Weapon" then
 		self:GiveXP(AttackingPlayer, "Strength", Progression.Training.MeleeHit)
 	elseif Defender then
@@ -237,7 +242,7 @@ end
 local function CanMeditate(Player: Player, Character: Model): boolean
 	local Root = Character.PrimaryPart
 	if not Root or Player:GetAttribute("InIntroCutscene") or Character:GetAttribute("Died") or Character:GetAttribute("Downed") or Player:GetAttribute("InCombat")
-		or Character:GetAttribute("EgoCutscene")
+		or Character:GetAttribute("EgoCutscene") or Character:GetAttribute("InWater")
 		or Character:GetAttribute("InCombat") or Player:GetAttribute("InWisdomWorld") or Character:GetAttribute("RealmEditing") then
 		return false
 	end
@@ -316,6 +321,7 @@ function StatService.KnitInit()
 	RenderService = Knit.GetService("RenderService")
 	WeaponService = Knit.GetService("WeaponService")
 	BowService = Knit.GetService("BowService")
+	PartyService = Knit.GetService("PartyService")
 end
 
 function StatService.KnitStart()

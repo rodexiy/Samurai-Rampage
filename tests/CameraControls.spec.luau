@@ -179,6 +179,57 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Character:SetAttribute("ClientBlocking", false)
 		Test.Rotate(1)
 		Check(Humanoid.AutoRotate, "Releasing third-person aim returns body rotation to movement")
+
+		Character:SetAttribute("ClientAttacking", true)
+		Test.Rotate(1)
+		Character:SetAttribute("ClientAttacking", false)
+		Test.Rotate(1)
+		Check(Test.Controller:IsFacingCamera(), "The attack hold is active before mounting")
+		local HorseRoot = Instance.new("Part")
+		HorseRoot.Anchored = true
+		HorseRoot.Parent = Fixture
+		local Saddle = Instance.new("Weld")
+		Saddle.Part0, Saddle.Part1 = HorseRoot, Root
+		Saddle.C0 = CFrame.new(0, 3, 0)
+		Root.CFrame = HorseRoot.CFrame * Saddle.C0
+		Saddle.Parent = HorseRoot
+		local HorseHeading, SaddlePose = HorseRoot.CFrame, Root.CFrame
+		Camera.CFrame = CFrame.Angles(0, math.rad(-90), 0)
+		Character:SetAttribute("InHorse", true)
+		Test.Rotate(1)
+		Check(not Test.Controller:IsFacingCamera() and not Humanoid.AutoRotate,
+			"Mounting during the attack hold discards camera rotation without restoring auto-rotation")
+		Check(Root.CFrame == SaddlePose and HorseRoot.CFrame == HorseHeading,
+			"The post-attack camera leaves the welded rider and horse in place")
+
+		Character:SetAttribute("Mounted", true)
+		Character:SetAttribute("InHorse", false)
+		Character:SetAttribute("BowDrawing", true)
+		FirstPerson = true
+		Test.Rotate(1)
+		Check(Root.CFrame == SaddlePose and HorseRoot.CFrame == HorseHeading,
+			"Aiming in first person cannot turn the horse even when only Mounted is replicated")
+		Character:SetAttribute("BowDrawing", false)
+		Test.Rotate(1)
+		Check(Root.CFrame == SaddlePose and HorseRoot.CFrame == HorseHeading,
+			"First-person movement does not rotate the saddle")
+
+		HorseRoot:Destroy()
+		Character:SetAttribute("Mounted", false)
+		Humanoid.AutoRotate = true
+		FirstPerson = false
+		Test.Rotate(1)
+		Check(not Test.Controller:IsFacingCamera() and Humanoid.AutoRotate and Root.CFrame == SaddlePose,
+			"Dismounting within the old attack window does not restore its facing lock")
+		Character:SetAttribute("ClientAttacking", true)
+		Test.Rotate(1)
+		Check(Root.CFrame.LookVector:Dot(Camera.CFrame.LookVector) > 0.999,
+			"A new attack on foot can face the camera again")
+		Character:SetAttribute("ClientAttacking", false)
+		Test.Rotate(1)
+		Now += 3
+		Test.Rotate(1)
+
 		Input.MouseBehavior = Enum.MouseBehavior.LockCenter
 		Test.Mouse()
 		Check(Input.MouseBehavior == Enum.MouseBehavior.Default, "Free third person clears a stale centered mouse")

@@ -5,17 +5,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowRaycast = require(ReplicatedStorage.Shared.Utils.BowRaycast)
 local FastCast = require(ReplicatedStorage.Assets.Libraries.FastCast)
 local BowProjectileController = Knit.CreateController({ Name = "BowProjectileController" })
 
+type ClothTrace = { Position: Vector3, HitCloths: { [MeshPart]: boolean } }
 type Shot = {
 	Arrow: BasePart, Trail: Trail, Cast: any?,
 	IsFirearm: boolean, CleanupAt: number?,
-	HitCloths: { [MeshPart]: boolean },
-	ClothPosition: Vector3, ClothFinished: boolean,
-	CanCutCloth: boolean,
+	ClothTrace: ClothTrace?,
 	Harmless: boolean?,
 }
 local Caster = FastCast.new()
@@ -27,12 +27,21 @@ local BirdController
 local ClothController
 
 local function TraceCloth(Shot: Shot, Position: Vector3)
-	if Shot.ClothFinished or not Shot.CanCutCloth then
+	local Trace = Shot.ClothTrace
+	if not Trace or not ClothController then
 		return
 	end
 
-	ClothController:HitByProjectile(Shot.ClothPosition, Position - Shot.ClothPosition, Shot.IsFirearm, Shot.HitCloths)
-	Shot.ClothPosition = Position
+	ClothController:HitByProjectile(Trace.Position, Position - Trace.Position, Shot.IsFirearm, Trace.HitCloths, true)
+	Trace.Position = Position
+end
+
+local function FinishClothTrace(Shot: Shot, Position: Vector3, Velocity: Vector3)
+	local Trace = Shot.ClothTrace
+	if Trace and (Position - Trace.Position):Dot(Velocity) >= 0 then
+		TraceCloth(Shot, Position)
+	end
+	Shot.ClothTrace = nil
 end
 
 local function DestroyShot(Id: number, Shot: Shot)
@@ -94,10 +103,12 @@ local function Launch(Id: number, Shooter: Player?, Origin: Vector3, Velocity: V
 		end
 	end
 	table.insert(Excluded, Container)
-	-- ClothController tests the deformed triangles; the static collision mesh can truncate the segment before them.
-	for _, Cloth in CollectionService:GetTagged("Cloth") do
-		if Cloth:IsDescendantOf(workspace) then
-			table.insert(Excluded, Cloth)
+	if ClothController then
+		-- ClothController tests the deformed triangles; the static collision mesh can truncate the segment before them.
+		for _, Cloth in CollectionService:GetTagged("Cloth") do
+			if Cloth:IsDescendantOf(workspace) then
+				table.insert(Excluded, Cloth)
+			end
 		end
 	end
 	Params.FilterDescendantsInstances = Excluded
@@ -129,9 +140,9 @@ local function Launch(Id: number, Shooter: Player?, Origin: Vector3, Velocity: V
 	end
 	local Shot: Shot = {
 		Arrow = Arrow, Trail = AddTrail(Arrow, Config), Cast = Cast,
-		IsFirearm = Config.IsFirearm, HitCloths = {},
-		ClothPosition = Origin, ClothFinished = false,
-		CanCutCloth = Shooter == Players.LocalPlayer and not (Options and Options.Harmless),
+		IsFirearm = Config.IsFirearm,
+		ClothTrace = if ClothController and Shooter == Players.LocalPlayer and not (Options and Options.Harmless)
+			then { Position = Origin, HitCloths = {} } else nil,
 		Harmless = Options and Options.Harmless,
 	}
 	Shots[Id] = Shot
@@ -149,7 +160,9 @@ end
 
 function BowProjectileController.KnitInit()
 	BirdController = Knit.GetController("BirdController")
-	ClothController = Knit.GetController("ClothController")
+	if ClothCutConfig.Enabled then
+		ClothController = Knit.GetController("ClothController")
+	end
 end
 
 function BowProjectileController.KnitStart()
@@ -184,7 +197,9 @@ function BowProjectileController.KnitStart()
 			if not Shot.Harmless then
 				BirdController:HitByProjectile(LastPoint, Direction * Length, Velocity)
 			end
-			TraceCloth(Shot, LastPoint + Direction * Length)
+			if Shot.ClothTrace then
+				TraceCloth(Shot, LastPoint + Direction * Length)
+			end
 		end
 
 		if Arrow then
@@ -209,12 +224,9 @@ function BowProjectileController.KnitStart()
 			local NewId, Shooter, Position, Velocity, Acceleration, ServerTime, ItemName, Options = ...
 			local Shot = Shots[Id]
 			if Shot then
-				local Impact = Options.ImpactPosition or Position
-				local Incoming = Options.IncomingVelocity or Velocity
-				if (Impact - Shot.ClothPosition):Dot(Incoming) >= 0 then
-					TraceCloth(Shot, Impact)
+				if Shot.ClothTrace then
+					FinishClothTrace(Shot, Options.ImpactPosition or Position, Options.IncomingVelocity or Velocity)
 				end
-				Shot.ClothFinished = true
 				if Shot.Cast then
 					Shot.Cast:Terminate()
 				end
@@ -225,11 +237,10 @@ function BowProjectileController.KnitStart()
 			local Position, Velocity, HitPart = ...
 			local Shot = Shots[Id]
 			if Shot then
-				-- A close impact can arrive before the first local cast update.
-				if (Position - Shot.ClothPosition):Dot(Velocity) >= 0 then
-					TraceCloth(Shot, Position)
+				if Shot.ClothTrace then
+					-- A close impact can arrive before the first local cast update.
+					FinishClothTrace(Shot, Position, Velocity)
 				end
-				Shot.ClothFinished = true
 
 				local Facing = if Velocity.Magnitude > 0.001 then Velocity else Shot.Arrow.CFrame.LookVector
 				Shot.Arrow.CFrame = BowConfig.GetArrowCFrame(Position, Facing, Shot.Arrow.Size.Z)

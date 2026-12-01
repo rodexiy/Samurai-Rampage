@@ -23,6 +23,8 @@ return function(ProductionSource: string): string
 		Checks += 1
 	end
 	local Tasks = {}
+	local Now = 0
+	local OnCheckpoint: (() -> ())?
 	local function Queue(Callback: any)
 		table.insert(Tasks, Callback)
 	end
@@ -118,37 +120,53 @@ return function(ProductionSource: string): string
 		},
 		Knit = { CreateController = function(Object: any): any return Object end },
 		Geometry = { GetConnectedComponents = function(): { any } return {} end },
+		MeshWork = { Checkpoint = function()
+			if OnCheckpoint then
+				local Callback = OnCheckpoint
+				OnCheckpoint = nil
+				Callback()
+			end
+		end },
 		Task = { spawn = Queue, defer = Queue },
+		Clock = function(): number return Now end,
 	}
 	local Source = ProductionSource
+	Source = string.gsub(Source, "local ClothCutConfig = require%(ReplicatedStorage%.Shared%.ClothCutConfig%)",
+		"local ClothCutConfig = { Enabled = true }")
 	for _, Name in { "AssetService", "CollectionService", "Players", "RunService" } do
 		Source = string.gsub(Source, 'local ' .. Name .. ' = game:GetService%("' .. Name .. '"%)', "local " .. Name .. " = Dependencies." .. Name)
 	end
 	Source = string.gsub(Source, "local Knit = require%(ReplicatedStorage%.Packages%.Knit%)", "local Knit = Dependencies.Knit")
 	Source = string.gsub(Source, "local ClothGeometry = require%(ReplicatedStorage%.Shared%.Utils%.ClothGeometry%)", "local ClothGeometry = Dependencies.Geometry")
+	Source = string.gsub(Source, "local MeshWork = require%(ReplicatedStorage%.Shared%.Utils%.TreeMeshWork%)", "local MeshWork = Dependencies.MeshWork")
 	Source = string.gsub(Source, "Content.fromObject%(Editable%)", "Editable")
-	Source = string.gsub(Source, "return ClothController%s*$", "return { Controller=ClothController, States=States, Failed=Failed, Distant=DistantMeshes }")
+	Source = string.gsub(Source, "return ClothController%s*$", "return { Controller=ClothController, States=States, ApplyOrQueue=ApplyOrQueue }")
 	local Module = Instance.new("ModuleScript")
 	Module.Name = "ClothRespawnValidation"
-	Module.Source = "return function(Dependencies)\nlocal task=Dependencies.Task\n" .. Source .. "\nend"
+	Module.Source = "return function(Dependencies)\nlocal task=Dependencies.Task\nlocal os={clock=Dependencies.Clock}\n" .. Source .. "\nend"
 	Module.Parent = ReplicatedStorage
 	local Test = require(ReplicatedStorage.ClothRespawnValidation)(Dependencies)
 	local Success, Error = pcall(function()
 		Test.Controller.KnitStart()
 		Flush()
 		Check(Attempts[1] == "Near" and Test.States[Near] ~= nil, "Prepare nearby cloth before farther meshes consume the memory budget")
-		Check(Test.Failed[Far] == true and Test.States[Far] == nil, "Reproduce a cloth preparation failure with the initial character")
+		Check(Attempts[2] == "Far" and Test.States[Far] == nil, "Reproduce a cloth preparation failure with the initial character")
 		Check(not table.find(Attempts, "Distant"), "Do not allocate buffers for distant cloth")
 		local ExhaustedAttempts = #Attempts
-		for _ = 1, 5 do
+		for _ = 1, 4 do
+			Now += 1
 			Heartbeat:Fire(1)
 			Flush()
 		end
 		Check(#Attempts == ExhaustedAttempts, "Memory exhaustion pauses allocation instead of repeating failing requests")
+		Now += 1
+		Heartbeat:Fire(1)
+		Flush()
+		Check(#Attempts == ExhaustedAttempts + 1, "Memory exhaustion is retried without toggling the setting")
 		Player.Character = Character(Vector3.xAxis * 19, true)
 		Player.CharacterAdded:Fire(Player.Character)
 		Flush()
-		Check(Test.States[Far] ~= nil and not Test.Failed[Far], "Respawn retries the failed cloth using the new character position")
+		Check(Test.States[Far] ~= nil, "Respawn retries the failed cloth using the new character position")
 		Check(Test.States[Near] == nil and Live == 1, "Release unused old preparation buffers before preparing the new area")
 		local CutState = Test.States[Far]
 		CutState.Applied = true
@@ -186,9 +204,40 @@ return function(ProductionSource: string): string
 		Heartbeat:Fire(1)
 		Flush()
 		Check(#Attempts == PreparedAttempts and Live == 3, "A full preparation cache does not keep requesting more buffers")
-		Player.Character.PrimaryPart.Position = Vector3.xAxis * 800
+
+		local Target = Roots[5]
+		Check(Test.States[Target] == nil, "A fourth nearby cloth starts outside the preparation cache")
+		Test.ApplyOrQueue(Target, function(State: any): boolean
+			State.Applied = true
+			State.RegeneratesAt = Now + 60
+			return true
+		end)
+		Flush()
+		Check(Test.States[Target] and Test.States[Target].Applied, "A cut takes priority over unused prepared meshes")
+		Now += 59
 		Heartbeat:Fire(1)
 		Flush()
+		Check(Target.Restores == 0, "The cut remains visible before 60 seconds")
+		Now += 1
+		Heartbeat:Fire(1)
+		Flush()
+		Check(Target.Restores == 1 and Target.TextureContent == "OriginalTexture", "An in-range cloth regenerates after 60 seconds")
+
+		local Ran = false
+		local Continued = false
+		Test.ApplyOrQueue(Near, function(_State: any, Checkpoint: () -> ()): boolean
+			Ran = true
+			OnCheckpoint = function()
+				Player.Character.PrimaryPart.Position = Vector3.xAxis * 800
+				Heartbeat:Fire(1)
+			end
+			Checkpoint()
+			Continued = true
+			return false
+		end, true)
+		Check(not Ran, "A hit on an already prepared mesh is deferred off the input callback")
+		Flush()
+		Check(Ran and not Continued, "A queued edit stops if the cloth leaves range during a checkpoint")
 		Check(Live == 0, "Leaving a cloth cluster releases unused buffers well before the cut regeneration distance")
 	end)
 	Module:Destroy()

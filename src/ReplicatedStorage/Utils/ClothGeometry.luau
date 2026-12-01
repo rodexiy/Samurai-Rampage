@@ -2,6 +2,7 @@ local ClothGeometry = {}
 
 local EPSILON = 1e-7
 local HOLE_SIDES = 12
+local COPLANAR_TOLERANCE = 1e-4
 
 export type Polygon = { Vector3 } -- Barycentric coordinates in the original triangle.
 export type Component = { Faces: { number }, Area: number }
@@ -132,6 +133,33 @@ function ClothGeometry.IntersectTriangles(First: { Vector3 }, Second: { Vector3 
 		end
 	end
 
+	if #Points < 2 then
+		local Normal = (First[2] - First[1]):Cross(First[3] - First[1])
+		if Normal.Magnitude <= EPSILON then
+			return nil, nil
+		end
+		Normal = Normal.Unit
+		for _, Vertex in Second do
+			if math.abs((Vertex - First[1]):Dot(Normal)) > COPLANAR_TOLERANCE then
+				return nil, nil
+			end
+		end
+
+		-- Segment/triangle tests miss a sweep that runs along the surface of the cloth.
+		local Overlap: Polygon = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
+		for Index = 1, 3 do
+			local Start = First[Index]
+			local Edge = First[Index % 3 + 1] - Start
+			Overlap = Clip(Overlap, Second, Start, Edge:Cross(Normal), 0, true)
+			if #Overlap < 2 then
+				return nil, nil
+			end
+		end
+		for _, Coordinate in Overlap do
+			table.insert(Points, Point(Coordinate, Second))
+		end
+	end
+
 	local A, B
 	local Longest = EPSILON
 	for Index, PointA in Points do
@@ -186,13 +214,16 @@ end
 
 -- Use geometric edges because clipping creates duplicate vertices and T-junctions.
 function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
-	Positions: { [number]: Vector3 }, Groups: { [number]: number }?): { Component }
+	Positions: { [number]: Vector3 }, Groups: { [number]: number }?, Check: (() -> ())?): { Component }
 	local Parents: { [number]: number } = {}
 	local VertexFaces: { [number]: number } = {}
 	local Minimum = Vector3.new(math.huge, math.huge, math.huge)
 	local Maximum = -Minimum
 	local VertexCount = 0
 	for Face, Triangle in Faces do
+		if Check then
+			Check()
+		end
 		Parents[Face] = Face
 		for _, Id in Triangle do
 			if not VertexFaces[Id] then
@@ -224,6 +255,9 @@ function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
 	local function Collect(): { Component }
 		local Components: { [number]: Component } = {}
 		for Face, Triangle in Faces do
+			if Check then
+				Check()
+			end
 			local Root = Find(Face)
 			local Component = Components[Root]
 			if not Component then
@@ -244,6 +278,9 @@ function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
 
 	local Coincident: { [number]: { [Vector3]: number } } = {}
 	for Face, Triangle in Faces do
+		if Check then
+			Check()
+		end
 		local Group = if Groups then Groups[Face] else 1
 		local Points = Coincident[Group]
 		if not Points then
@@ -265,6 +302,9 @@ function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
 	local GroupRoots: { [number]: number } = {}
 	local Connected = true
 	for Face in Faces do
+		if Check then
+			Check()
+		end
 		local Group = if Groups then Groups[Face] else 1
 		local Root = Find(Face)
 		if GroupRoots[Group] and GroupRoots[Group] ~= Root then
@@ -280,6 +320,9 @@ function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
 	local CellSize = math.max((Maximum - Minimum).Magnitude / math.sqrt(VertexCount), CONNECTION_TOLERANCE * 4)
 	local Grid: { [Vector3]: { number } } = {}
 	for Id in VertexFaces do
+		if Check then
+			Check()
+		end
 		local Position = Positions[Id] / CellSize
 		local Cell = Vector3.new(math.floor(Position.X), math.floor(Position.Y), math.floor(Position.Z))
 		local Bucket = Grid[Cell]
@@ -299,6 +342,9 @@ function ClothGeometry.GetConnectedComponents(Faces: { [number]: { number } },
 			local Steps = math.max(1, math.ceil(Edge.Magnitude / CellSize))
 			local Visited: { [Vector3]: boolean } = {}
 			for Step = 0, Steps do
+				if Check then
+					Check()
+				end
 				local Sample = (Start + Edge * (Step / Steps)) / CellSize
 				local X, Y, Z = math.floor(Sample.X), math.floor(Sample.Y), math.floor(Sample.Z)
 				for DX = -1, 1 do

@@ -4,19 +4,30 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
+if not ClothCutConfig.Enabled then
+	return {}
+end
+
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ClothGeometry = require(ReplicatedStorage.Shared.Utils.ClothGeometry)
+local MeshWork = require(ReplicatedStorage.Shared.Utils.TreeMeshWork)
 
 local ClothController = Knit.CreateController({ Name = "ClothController" })
 
 local ARROW_HOLE_RADIUS = 0.18
 local BULLET_HOLE_RADIUS = 0.3
 local SWORD_CUT_WIDTH = 0.06
+local REGENERATION_TIME = 60
 local REGENERATION_DISTANCE = 1000
 local PREPARATION_DISTANCE = 120
 local MAX_PREPARED_MESHES = 3
 local DISTANCE_CHECK_INTERVAL = 1
+local PREPARATION_RETRY_TIME = 5
+local HIT_REPLAY_TIME = 6
+local MAX_PENDING_HITS = 24
 local EPSILON = 1e-7
+local SWEEP_BOUNDS_PADDING = Vector3.one * 1e-4
 
 type Vertex = { Position: Vector3, Bones: { number }, Weights: { number } }
 type Binding = { Bone: Bone, Inverse: CFrame }
@@ -26,28 +37,43 @@ type State = {
 	Bindings: { [number]: Binding }, Applied: boolean,
 	FaceGroups: { [number]: number },
 	FaceOrigins: { [number]: number },
+	RegeneratesAt: number?,
 }
 type FaceStyle = { UVs: { Vector2 }, Normals: { Vector3 }, Colors: { Color3 }, Alphas: { number } }
 type Cut = { Face: number, Triangle: { number }, Polygons: { ClothGeometry.Polygon } }
 type Stroke = { Start: Vector3, Finish: Vector3, Width: number }
-export type BladeBatch = { [MeshPart]: { State: State, Marks: { [number]: { Stroke } } } }
+type Pose = { Frame: CFrame, Bones: { [string]: CFrame } }
+type Sweep = { A: Vector3, B: Vector3, C: Vector3, D: Vector3, Pose: Pose }
+type Checkpoint = () -> ()
+type HitAction = (State, Checkpoint?) -> boolean
+type PendingHit = { Expires: number, Apply: HitAction }
+export type BladeBatch = { [MeshPart]: { Sweep } }
 
 local States: { [MeshPart]: State } = {}
+local WorkingOn: { [MeshPart]: State } = {}
 local Loading: { [MeshPart]: {} } = {}
-local Failed: { [MeshPart]: boolean } = {}
+local Failed: { [MeshPart]: number } = {}
 local DistantMeshes: { [MeshPart]: boolean } = {}
+local EligibleMeshes: { [MeshPart]: boolean } = {}
+local PendingHits: { [MeshPart]: { PendingHit } } = {}
 local RootConnections: { [Instance]: { RBXScriptConnection } } = {}
 local RefreshPending = false
 local PreparationActive = false
-local MemoryBlocked = false
+local MemoryBlockedUntil = 0
 local BudgetWarningShown = false
 local ScheduleRefresh: () -> ()
+local CutWorkerActive = false
+local ScheduleCutWork: () -> ()
 
 local function IsEnabled(): boolean
 	return Players.LocalPlayer:GetAttribute("ClothCut") ~= false
 end
 
 local function DestroyState(State: State)
+	if WorkingOn[State.Mesh] == State then
+		return
+	end
+
 	if State.Applied and State.Mesh.Parent then
 		local Texture = State.Mesh.TextureContent
 		State.Mesh:ApplyMesh(State.Original)
@@ -57,15 +83,78 @@ local function DestroyState(State: State)
 	State.Prepared:Destroy()
 	State.Original:Destroy()
 	State.Editable:Destroy()
-	MemoryBlocked = false
-	if next(Failed) then
-		table.clear(Failed)
-		ScheduleRefresh()
-	end
+	MemoryBlockedUntil = 0
 end
 
-local function LoadMesh(Mesh: MeshPart)
-	if PreparationActive or MemoryBlocked or not IsEnabled() or States[Mesh] or Loading[Mesh] or Failed[Mesh] or DistantMeshes[Mesh] then
+local function RunHit(State: State, Apply: HitAction, Budgeted: boolean?): boolean
+	local Mesh = State.Mesh
+	local function Check()
+		MeshWork.Checkpoint()
+		if States[Mesh] ~= State or not IsEnabled() or not Mesh:IsDescendantOf(workspace) then
+			error("Cloth changed while cutting", 0)
+		end
+	end
+
+	WorkingOn[Mesh] = State
+	local Success, Result = pcall(Apply, State, if Budgeted then Check else nil)
+	WorkingOn[Mesh] = nil
+	if States[Mesh] ~= State then
+		DestroyState(State)
+		ScheduleRefresh()
+		return false
+	end
+	if not Success then
+		States[Mesh] = nil
+		DestroyState(State)
+		if IsEnabled() and Mesh:IsDescendantOf(workspace) then
+			Failed[Mesh] = os.clock() + PREPARATION_RETRY_TIME
+			warn("[ClothController] Cannot cut " .. Mesh:GetFullName() .. ": " .. tostring(Result))
+		end
+		ScheduleRefresh()
+		return false
+	end
+
+	return Result
+end
+
+ScheduleCutWork = function()
+	if CutWorkerActive then
+		return
+	end
+
+	CutWorkerActive = true
+	task.defer(function()
+		while IsEnabled() do
+			local Ready: State?
+			local Hit: PendingHit?
+			for Mesh, Hits in PendingHits do
+				local State = States[Mesh]
+				if State and not WorkingOn[Mesh] and Mesh:IsDescendantOf(workspace) then
+					Ready = State
+					Hit = table.remove(Hits, 1)
+					if #Hits == 0 then
+						PendingHits[Mesh] = nil
+					end
+					break
+				end
+			end
+			if not Ready or not Hit then
+				break
+			end
+
+			if Hit.Expires > os.clock() then
+				RunHit(Ready, Hit.Apply, true)
+			end
+		end
+		CutWorkerActive = false
+		ScheduleRefresh()
+	end)
+end
+
+local function LoadMesh(Mesh: MeshPart, Requested: boolean)
+	local Now = os.clock()
+	if PreparationActive or MemoryBlockedUntil > Now or not IsEnabled() or States[Mesh] or Loading[Mesh] or WorkingOn[Mesh]
+		or (Failed[Mesh] or 0) > Now or (not Requested and DistantMeshes[Mesh]) then
 		return
 	end
 	local Character = Players.LocalPlayer.Character
@@ -74,8 +163,11 @@ local function LoadMesh(Mesh: MeshPart)
 		return
 	end
 	local Offset = Mesh.Position - Root.Position
-	if Offset:Dot(Offset) >= PREPARATION_DISTANCE * PREPARATION_DISTANCE then
-		DistantMeshes[Mesh] = true
+	local Distance = if Requested then REGENERATION_DISTANCE else PREPARATION_DISTANCE
+	if Offset:Dot(Offset) >= Distance * Distance then
+		if not Requested then
+			DistantMeshes[Mesh] = true
+		end
 		return
 	end
 
@@ -87,6 +179,13 @@ local function LoadMesh(Mesh: MeshPart)
 		local Prepared: MeshPart?
 		local Original: MeshPart?
 		local Success, Result = pcall(function(): State
+			local function Check()
+				MeshWork.Checkpoint()
+				if Loading[Mesh] ~= Token or not IsEnabled() then
+					error("Cloth preparation was cancelled", 0)
+				end
+			end
+
 			Editable = AssetService:CreateEditableMeshAsync(Mesh.MeshContent, { FixedSize = false })
 			assert(Editable, "EditableMesh memory budget exhausted")
 			Prepared = AssetService:CreateMeshPartAsync(Content.fromObject(Editable))
@@ -101,6 +200,7 @@ local function LoadMesh(Mesh: MeshPart)
 
 			local Bindings: { [number]: Binding } = {}
 			for _, Id in Editable:GetBones() do
+				Check()
 				local Bone = Bones[Editable:GetBoneName(Id)]
 				if Bone then
 					local Bind = Editable:GetBoneCFrame(Id)
@@ -110,6 +210,7 @@ local function LoadMesh(Mesh: MeshPart)
 
 			local Vertices: { [number]: Vertex } = {}
 			for _, Id in Editable:GetVertices() do
+				Check()
 				Vertices[Id] = {
 					Position = Editable:GetPosition(Id), Bones = Editable:GetVertexBones(Id),
 					Weights = Editable:GetVertexBoneWeights(Id),
@@ -119,16 +220,18 @@ local function LoadMesh(Mesh: MeshPart)
 			local Faces: { [number]: { number } } = {}
 			local FaceOrigins: { [number]: number } = {}
 			for _, Id in Editable:GetFaces() do
+				Check()
 				Faces[Id] = Editable:GetFaceVertices(Id)
 				FaceOrigins[Id] = Id
 			end
 
 			local Positions: { [number]: Vector3 } = {}
 			for Id, Vertex in Vertices do
+				Check()
 				Positions[Id] = Vertex.Position * Scale
 			end
 			local FaceGroups: { [number]: number } = {}
-			for Group, Component in ClothGeometry.GetConnectedComponents(Faces, Positions) do
+			for Group, Component in ClothGeometry.GetConnectedComponents(Faces, Positions, nil, Check) do
 				for _, Face in Component.Faces do
 					FaceGroups[Face] = Group
 				end
@@ -147,8 +250,12 @@ local function LoadMesh(Mesh: MeshPart)
 		if Active then
 			Loading[Mesh] = nil
 		end
-		if Success and Active and Mesh:IsDescendantOf(workspace) then
+		if Success and Active and IsEnabled() and Mesh:IsDescendantOf(workspace) then
 			States[Mesh] = Result
+			Failed[Mesh] = nil
+			if PendingHits[Mesh] then
+				ScheduleCutWork()
+			end
 			ScheduleRefresh()
 			return
 		end
@@ -162,21 +269,19 @@ local function LoadMesh(Mesh: MeshPart)
 		if Editable then
 			Editable:Destroy()
 		end
-		if not Active and Editable and next(Failed) then
-			table.clear(Failed)
-			MemoryBlocked = false
-			ScheduleRefresh()
+		if not Active and Editable then
+			MemoryBlockedUntil = 0
 		end
 		if not Success and Active then
-			Failed[Mesh] = true
 			local Message = string.lower(tostring(Result))
 			if string.find(Message, "budget", 1, true) or string.find(Message, "memory", 1, true) then
-				MemoryBlocked = true
+				MemoryBlockedUntil = os.clock() + PREPARATION_RETRY_TIME
 				if not BudgetWarningShown then
 					BudgetWarningShown = true
-					warn("[ClothController] EditableMesh budget reached; preparation paused until buffers are released.")
+					warn("[ClothController] EditableMesh budget reached; cloth preparation will retry.")
 				end
 			else
+				Failed[Mesh] = os.clock() + PREPARATION_RETRY_TIME
 				warn("[ClothController] Cannot prepare " .. Mesh:GetFullName() .. ": " .. tostring(Result))
 			end
 		end
@@ -187,27 +292,25 @@ end
 local function UpdateDistance()
 	local Character = Players.LocalPlayer.Character
 	local Root = Character and Character.PrimaryPart
-	if not Root or not Character:GetAttribute("Loaded") then
-		return
-	end
-
-	local Position = Root.Position
-	local DistanceSquared = REGENERATION_DISTANCE * REGENERATION_DISTANCE
+	local Position = if Root and Character:GetAttribute("Loaded") then Root.Position else nil
+	local Now = os.clock()
 	for Mesh, State in States do
-		local Offset = Mesh.Position - Position
-		local Limit = if State.Applied then DistanceSquared else PREPARATION_DISTANCE * PREPARATION_DISTANCE
-		if Offset:Dot(Offset) >= Limit then
+		local Limit = if State.Applied then REGENERATION_DISTANCE else PREPARATION_DISTANCE
+		local IsDistant = Position ~= nil and (Mesh.Position - Position).Magnitude >= Limit
+		if IsDistant or (not WorkingOn[Mesh] and State.RegeneratesAt and Now >= State.RegeneratesAt) then
 			States[Mesh] = nil
-			DistantMeshes[Mesh] = true
+			if IsDistant then
+				DistantMeshes[Mesh] = true
+			end
 			DestroyState(State)
 		end
 	end
 
-	for Mesh in DistantMeshes do
-		local Offset = Mesh.Position - Position
-		if Offset:Dot(Offset) < PREPARATION_DISTANCE * PREPARATION_DISTANCE then
-			DistantMeshes[Mesh] = nil
-			ScheduleRefresh()
+	if Position then
+		for Mesh in DistantMeshes do
+			if (Mesh.Position - Position).Magnitude < PREPARATION_DISTANCE then
+				DistantMeshes[Mesh] = nil
+			end
 		end
 	end
 	ScheduleRefresh()
@@ -228,6 +331,7 @@ local function Refresh()
 			Eligible[Mesh] = true
 		end
 	end
+	EligibleMeshes = Eligible
 
 	for Mesh, State in States do
 		if not Eligible[Mesh] then
@@ -250,6 +354,16 @@ local function Refresh()
 			DistantMeshes[Mesh] = nil
 		end
 	end
+	local Now = os.clock()
+	for Mesh, Hits in PendingHits do
+		if not Eligible[Mesh] or Hits[#Hits].Expires <= Now then
+			PendingHits[Mesh] = nil
+		end
+	end
+	if PreparationActive then
+		return
+	end
+
 	local Ordered = {}
 	for Mesh in Eligible do
 		table.insert(Ordered, Mesh)
@@ -263,17 +377,65 @@ local function Refresh()
 		end)
 	end
 	local PreparedCount = 0
-	for _, State in States do
-		if not State.Applied then
+	local Evictable: State?
+	for Index = #Ordered, 1, -1 do
+		local State = States[Ordered[Index]]
+		if State and not State.Applied then
 			PreparedCount += 1
+			if not WorkingOn[State.Mesh] and not PendingHits[State.Mesh] then
+				Evictable = Evictable or State
+			end
 		end
 	end
+
 	for _, Mesh in Ordered do
-		if PreparationActive or MemoryBlocked or PreparedCount >= MAX_PREPARED_MESHES then
+		if not PendingHits[Mesh] or States[Mesh] or WorkingOn[Mesh] or (Failed[Mesh] or 0) > Now or not Root
+			or (Mesh.Position - Root.Position).Magnitude >= REGENERATION_DISTANCE then
+			continue
+		end
+		if Evictable and (PreparedCount >= MAX_PREPARED_MESHES or MemoryBlockedUntil > Now) then
+			States[Evictable.Mesh] = nil
+			DestroyState(Evictable)
+		elseif PreparedCount >= MAX_PREPARED_MESHES then
+			return
+		end
+		LoadMesh(Mesh, true)
+		return
+	end
+
+	for _, Mesh in Ordered do
+		if PreparationActive or MemoryBlockedUntil > Now or PreparedCount >= MAX_PREPARED_MESHES then
 			break
 		end
-		LoadMesh(Mesh)
+		LoadMesh(Mesh, false)
 	end
+end
+
+local function ApplyOrQueue(Mesh: MeshPart, Apply: HitAction, Deferred: boolean?): boolean
+	if not IsEnabled() or not EligibleMeshes[Mesh] or not Mesh:IsDescendantOf(workspace) then
+		return false
+	end
+
+	local State = States[Mesh]
+	if State and not WorkingOn[Mesh] and not Deferred and not PendingHits[Mesh] then
+		return RunHit(State, Apply)
+	end
+
+	local Hits = PendingHits[Mesh]
+	if not Hits then
+		Hits = {}
+		PendingHits[Mesh] = Hits
+	end
+	if #Hits >= MAX_PENDING_HITS then
+		table.remove(Hits, 1)
+	end
+	table.insert(Hits, { Expires = os.clock() + HIT_REPLAY_TIME, Apply = Apply })
+	if State then
+		ScheduleCutWork()
+	else
+		ScheduleRefresh()
+	end
+	return false
 end
 
 ScheduleRefresh = function()
@@ -291,7 +453,8 @@ local function RefreshCharacter(Character: Model)
 	-- Release unused preparation buffers; keep nearby cuts until normal regeneration.
 	table.clear(Loading)
 	table.clear(Failed)
-	MemoryBlocked = false
+	table.clear(PendingHits)
+	MemoryBlockedUntil = 0
 	for Mesh, State in States do
 		if not State.Applied then
 			States[Mesh] = nil
@@ -329,14 +492,29 @@ local function TrackRoot(Root: Instance)
 	ScheduleRefresh()
 end
 
-local function GetWorldVertices(State: State): { [number]: Vector3 }
+local function CapturePose(Mesh: MeshPart): Pose
+	local Bones: { [string]: CFrame } = {}
+	for _, Bone in Mesh:QueryDescendants("Bone") :: { Bone } do
+		Bones[Bone.Name] = Bone.TransformedWorldCFrame
+	end
+	return { Frame = Mesh.CFrame, Bones = Bones }
+end
+
+local function GetWorldVertices(State: State, PoseAtContact: Pose?, Check: Checkpoint?): { [number]: Vector3 }
+	local Frame = if PoseAtContact then PoseAtContact.Frame else State.Mesh.CFrame
 	local Transforms: { [number]: CFrame } = {}
 	for Id, Binding in State.Bindings do
-		Transforms[Id] = Binding.Bone.TransformedWorldCFrame * Binding.Inverse
+		local Transform = if PoseAtContact then PoseAtContact.Bones[Binding.Bone.Name] else Binding.Bone.TransformedWorldCFrame
+		if Transform then
+			Transforms[Id] = Transform * Binding.Inverse
+		end
 	end
 
 	local Positions: { [number]: Vector3 } = {}
 	for Id, Vertex in State.Vertices do
+		if Check then
+			Check()
+		end
 		local Position = Vertex.Position * State.Scale
 		local World = Vector3.zero
 		local Total = 0
@@ -349,7 +527,7 @@ local function GetWorldVertices(State: State): { [number]: Vector3 }
 			end
 		end
 
-		Positions[Id] = if Total > EPSILON then World / Total else State.Mesh.CFrame:PointToWorldSpace(Position)
+		Positions[Id] = if Total > EPSILON then World / Total else Frame:PointToWorldSpace(Position)
 	end
 
 	return Positions
@@ -443,13 +621,16 @@ local function AddFace(State: State, Triangle: { number }, Weights: { Vector3 },
 	State.FaceOrigins[Face] = Origin
 end
 
-local function RemoveDetachedPieces(State: State)
+local function RemoveDetachedPieces(State: State, Check: Checkpoint?)
 	local Positions: { [number]: Vector3 } = {}
 	for Id, Vertex in State.Vertices do
+		if Check then
+			Check()
+		end
 		Positions[Id] = Vertex.Position * State.Scale
 	end
 
-	local Components = ClothGeometry.GetConnectedComponents(State.Faces, Positions, State.FaceGroups)
+	local Components = ClothGeometry.GetConnectedComponents(State.Faces, Positions, State.FaceGroups, Check)
 	local Largest: { [number]: ClothGeometry.Component } = {}
 	for _, Component in Components do
 		local Group = State.FaceGroups[Component.Faces[1]]
@@ -466,6 +647,9 @@ local function RemoveDetachedPieces(State: State)
 		end
 
 		for _, Face in Component.Faces do
+			if Check then
+				Check()
+			end
 			State.Editable:RemoveFace(Face)
 			State.Faces[Face] = nil
 			State.FaceGroups[Face] = nil
@@ -474,11 +658,17 @@ local function RemoveDetachedPieces(State: State)
 	end
 end
 
-local function ApplyCuts(State: State, Cuts: { Cut })
+local function ApplyCuts(State: State, Cuts: { Cut }, Check: Checkpoint?)
 	for _, Cut in Cuts do
+		if Check then
+			Check()
+		end
 		local Style = ReadStyle(State.Editable, Cut.Face)
 		for _, Polygon in Cut.Polygons do
 			for Index = 2, #Polygon - 1 do
+				if Check then
+					Check()
+				end
 				local Weights = { Polygon[1], Polygon[Index], Polygon[Index + 1] }
 				local A, B = Weights[2] - Weights[1], Weights[3] - Weights[1]
 				if A:Cross(B).Magnitude > EPSILON then
@@ -493,33 +683,59 @@ local function ApplyCuts(State: State, Cuts: { Cut })
 		State.FaceOrigins[Cut.Face] = nil
 	end
 
-	if #Cuts > 0 then
-		RemoveDetachedPieces(State)
+	RemoveDetachedPieces(State, Check)
+	if Check then
+		Check()
 	end
 	State.Editable:RemoveUnused()
 	local UsedVertices: { [number]: boolean } = {}
 	for _, Triangle in State.Faces do
+		if Check then
+			Check()
+		end
 		for _, Id in Triangle do
 			UsedVertices[Id] = true
 		end
 	end
 	for Id in State.Vertices do
+		if Check then
+			Check()
+		end
 		if not UsedVertices[Id] then
 			State.Vertices[Id] = nil
 		end
 	end
 
-	if not State.Applied and #Cuts > 0 then
+	if not State.Applied then
+		if Check then
+			Check()
+		end
 		local Texture = State.Mesh.TextureContent
 		State.Mesh:ApplyMesh(State.Prepared)
-		State.Mesh.TextureContent = Texture
 		State.Applied = true
+		State.Mesh.TextureContent = Texture
 	end
 end
 
-local function PunchHole(State: State, Positions: { [number]: Vector3 }, Center: Vector3, Direction: Vector3, Radius: number)
+local function CommitCuts(State: State, Cuts: { Cut }, Check: Checkpoint?): boolean
+	if #Cuts == 0 then
+		return false
+	end
+
+	ApplyCuts(State, Cuts, Check)
+	State.RegeneratesAt = os.clock() + REGENERATION_TIME
+	ScheduleRefresh()
+	return true
+end
+
+local function PunchHole(
+	State: State, Positions: { [number]: Vector3 }, Center: Vector3, Direction: Vector3, Radius: number, Check: Checkpoint?
+): boolean
 	local Cuts: { Cut } = {}
 	for Face, Triangle in State.Faces do
+		if Check then
+			Check()
+		end
 		local World = { Positions[Triangle[1]], Positions[Triangle[2]], Positions[Triangle[3]] }
 		local Polygons = ClothGeometry.CutTriangle(World, Center, Direction, Radius)
 		if Polygons then
@@ -527,7 +743,7 @@ local function PunchHole(State: State, Positions: { [number]: Vector3 }, Center:
 		end
 	end
 
-	ApplyCuts(State, Cuts)
+	return CommitCuts(State, Cuts, Check)
 end
 
 local function MaterialPoint(State: State, Triangle: { number }, Coordinate: Vector3): Vector3
@@ -535,27 +751,29 @@ local function MaterialPoint(State: State, Triangle: { number }, Coordinate: Vec
 		+ State.Vertices[Triangle[3]].Position * Coordinate.Z) * State.Scale
 end
 
-function ClothController:CollectBladeCuts(Batch: BladeBatch, PreviousBase: Vector3, PreviousTip: Vector3, Base: Vector3, Tip: Vector3): boolean
-	if not IsEnabled() or ((Base - PreviousBase).Magnitude < EPSILON and (Tip - PreviousTip).Magnitude < EPSILON) then
-		return false
-	end
-
-	local Sweeps = { { PreviousBase, PreviousTip, Tip }, { PreviousBase, Tip, Base } }
-	local Center = (PreviousBase + PreviousTip + Base + Tip) * 0.25
-	local SweepRadius = math.max((PreviousBase - Center).Magnitude, (PreviousTip - Center).Magnitude,
-		(Base - Center).Magnitude, (Tip - Center).Magnitude)
-	local Hit = false
-	for Mesh, State in States do
-		if not Mesh:IsDescendantOf(workspace) or (Mesh.Position - Center).Magnitude > Mesh.Size.Magnitude * 1.5 + SweepRadius then
-			continue
-		end
-
-		local Positions = GetWorldVertices(State)
+local function GetSweepMarks(State: State, Sweeps: { Sweep }, Check: Checkpoint?): { [number]: { Stroke } }
+	local MarksByOrigin: { [number]: { Stroke } } = {}
+	for _, Sweep in Sweeps do
+		local Triangles = { { Sweep.A, Sweep.B, Sweep.D }, { Sweep.A, Sweep.D, Sweep.C } }
+		local SweepMin = Sweep.A:Min(Sweep.B):Min(Sweep.C):Min(Sweep.D) - SWEEP_BOUNDS_PADDING
+		local SweepMax = Sweep.A:Max(Sweep.B):Max(Sweep.C):Max(Sweep.D) + SWEEP_BOUNDS_PADDING
+		local Positions = GetWorldVertices(State, Sweep.Pose, Check)
 		for Face, Triangle in State.Faces do
-			local World = { Positions[Triangle[1]], Positions[Triangle[2]], Positions[Triangle[3]] }
+			if Check then
+				Check()
+			end
+
+			local P0, P1, P2 = Positions[Triangle[1]], Positions[Triangle[2]], Positions[Triangle[3]]
+			local FaceMin, FaceMax = P0:Min(P1):Min(P2), P0:Max(P1):Max(P2)
+			if FaceMin.X > SweepMax.X or FaceMax.X < SweepMin.X or FaceMin.Y > SweepMax.Y or FaceMax.Y < SweepMin.Y
+				or FaceMin.Z > SweepMax.Z or FaceMax.Z < SweepMin.Z then
+				continue
+			end
+
+			local World = { P0, P1, P2 }
 			local Start, Finish
-			for _, Sweep in Sweeps do
-				local A, B = ClothGeometry.IntersectTriangles(World, Sweep)
+			for _, SweptTriangle in Triangles do
+				local A, B = ClothGeometry.IntersectTriangles(World, SweptTriangle)
 				if A and B then
 					if not Start then
 						Start, Finish = A, B
@@ -587,75 +805,102 @@ function ClothController:CollectBladeCuts(Batch: BladeBatch, PreviousBase: Vecto
 				if not Offset then
 					continue
 				end
-				local Entry = Batch[Mesh]
-				if not Entry or Entry.State ~= State then
-					Entry = { State = State, Marks = {} }
-					Batch[Mesh] = Entry
-				end
 				local Origin = State.FaceOrigins[Face]
-				local Marks = Entry.Marks[Origin]
+				local Marks = MarksByOrigin[Origin]
 				if not Marks then
 					Marks = {}
-					Entry.Marks[Origin] = Marks
+					MarksByOrigin[Origin] = Marks
 				end
 				local RestStart = MaterialPoint(State, Triangle, A)
 				table.insert(Marks, {
 					Start = RestStart, Finish = MaterialPoint(State, Triangle, B),
 					Width = (MaterialPoint(State, Triangle, Offset) - RestStart).Magnitude * 2,
 				})
-				Hit = true
 			end
 		end
 	end
+	return MarksByOrigin
+end
 
+function ClothController:CollectBladeCuts(Batch: BladeBatch, PreviousBase: Vector3, PreviousTip: Vector3, Base: Vector3, Tip: Vector3): boolean
+	if not IsEnabled() or ((Base - PreviousBase).Magnitude < EPSILON and (Tip - PreviousTip).Magnitude < EPSILON) then
+		return false
+	end
+
+	local Center = (PreviousBase + PreviousTip + Base + Tip) * 0.25
+	local SweepRadius = math.max((PreviousBase - Center).Magnitude, (PreviousTip - Center).Magnitude,
+		(Base - Center).Magnitude, (Tip - Center).Magnitude)
+	local Hit = false
+	for Mesh in EligibleMeshes do
+		if not Mesh:IsDescendantOf(workspace) or (Mesh.Position - Center).Magnitude > Mesh.Size.Magnitude * 1.5 + SweepRadius then
+			continue
+		end
+
+		local Sweeps = Batch[Mesh]
+		if not Sweeps then
+			Sweeps = {}
+			Batch[Mesh] = Sweeps
+		end
+		table.insert(Sweeps, { A = PreviousBase, B = PreviousTip, C = Base, D = Tip, Pose = CapturePose(Mesh) })
+		Hit = true
+	end
 	return Hit
 end
 
-function ClothController:CommitBladeCuts(Batch: BladeBatch): boolean
-	local Hit = false
-	if IsEnabled() then
-		for Mesh, Entry in Batch do
-			local State = Entry.State
-			if States[Mesh] ~= State or not Mesh:IsDescendantOf(workspace) then
-				continue
-			end
-
-			local Cuts: { Cut } = {}
-			for Face, Triangle in State.Faces do
-				local Marks = Entry.Marks[State.FaceOrigins[Face]]
-				if not Marks then
+local function CutSweeps(State: State, Sweeps: { Sweep }, Check: Checkpoint?): boolean
+	local MarksByOrigin = GetSweepMarks(State, Sweeps, Check)
+	local Cuts: { Cut } = {}
+	for Face, Triangle in State.Faces do
+		if Check then
+			Check()
+		end
+		local Marks = MarksByOrigin[State.FaceOrigins[Face]]
+		if not Marks then
+			continue
+		end
+		local Rest = { State.Vertices[Triangle[1]].Position * State.Scale,
+			State.Vertices[Triangle[2]].Position * State.Scale, State.Vertices[Triangle[3]].Position * State.Scale }
+		local Polygons: { ClothGeometry.Polygon } = { { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis } }
+		local Changed = false
+		for _, Mark in Marks do
+			local Remaining = {}
+			for _, Polygon in Polygons do
+				if Check then
+					Check()
+				end
+				local Pieces = ClothGeometry.CutPolygonAlongSegment(Polygon, Rest, Mark.Start, Mark.Finish, Mark.Width)
+				if not Pieces then
+					table.insert(Remaining, Polygon)
 					continue
 				end
-				local Rest = { State.Vertices[Triangle[1]].Position * State.Scale,
-					State.Vertices[Triangle[2]].Position * State.Scale, State.Vertices[Triangle[3]].Position * State.Scale }
-				local Polygons: { ClothGeometry.Polygon } = { { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis } }
-				local Changed = false
-				for _, Mark in Marks do
-					local Remaining = {}
-					for _, Polygon in Polygons do
-						local Pieces = ClothGeometry.CutPolygonAlongSegment(Polygon, Rest, Mark.Start, Mark.Finish, Mark.Width)
-						if Pieces then
-							Changed = true
-							for _, Piece in Pieces do
-								table.insert(Remaining, Piece)
-							end
-						else
-							table.insert(Remaining, Polygon)
-						end
-					end
-					Polygons = Remaining
-					if #Polygons == 0 then
-						break
-					end
-				end
-				if Changed then
-					table.insert(Cuts, { Face = Face, Triangle = Triangle, Polygons = Polygons })
+
+				Changed = true
+				for _, Piece in Pieces do
+					table.insert(Remaining, Piece)
 				end
 			end
-			if #Cuts > 0 then
-				ApplyCuts(State, Cuts)
-				Hit = true
+			Polygons = Remaining
+			if #Polygons == 0 then
+				break
 			end
+		end
+		if Changed then
+			table.insert(Cuts, { Face = Face, Triangle = Triangle, Polygons = Polygons })
+		end
+	end
+	return CommitCuts(State, Cuts, Check)
+end
+
+function ClothController:CommitBladeCuts(Batch: BladeBatch, Deferred: boolean?): boolean
+	local Hit = false
+	if IsEnabled() then
+		for Mesh, Sweeps in Batch do
+			if not ApplyOrQueue(Mesh, function(State: State, Check: Checkpoint?): boolean
+				return CutSweeps(State, Sweeps, Check)
+			end, Deferred) then
+				continue
+			end
+			Hit = true
 		end
 	end
 
@@ -670,13 +915,13 @@ function ClothController:CutByBlade(PreviousBase: Vector3, PreviousTip: Vector3,
 end
 
 function ClothController:HitByProjectile(Origin: Vector3, Displacement: Vector3,
-	IsFirearm: boolean, HitCloths: { [MeshPart]: boolean }): boolean
+	IsFirearm: boolean, HitCloths: { [MeshPart]: boolean }, Deferred: boolean?): boolean
 	if not IsEnabled() or Displacement.Magnitude < EPSILON then
 		return false
 	end
 
 	local Hit = false
-	for Mesh, State in States do
+	for Mesh in EligibleMeshes do
 		if HitCloths[Mesh] or not Mesh:IsDescendantOf(workspace) then
 			continue
 		end
@@ -686,20 +931,33 @@ function ClothController:HitByProjectile(Origin: Vector3, Displacement: Vector3,
 			continue
 		end
 
-		local Positions = GetWorldVertices(State)
-		local Closest: number?
-		for _, Triangle in State.Faces do
-			local Alpha = ClothGeometry.IntersectTriangle(Origin, Displacement,
-				{ Positions[Triangle[1]], Positions[Triangle[2]], Positions[Triangle[3]] })
-			if Alpha and (not Closest or Alpha < Closest) then
-				Closest = Alpha
+		local State = States[Mesh]
+		local PoseAtContact = if Deferred or not State or WorkingOn[Mesh] or PendingHits[Mesh] then CapturePose(Mesh) else nil
+		if ApplyOrQueue(Mesh, function(Ready: State, Check: Checkpoint?): boolean
+			if HitCloths[Mesh] then
+				return false
 			end
-		end
 
-		if Closest then
-			PunchHole(State, Positions, Origin + Displacement * Closest, Displacement.Unit,
-				if IsFirearm then BULLET_HOLE_RADIUS else ARROW_HOLE_RADIUS)
+			local Positions = GetWorldVertices(Ready, PoseAtContact, Check)
+			local Closest: number?
+			for _, Triangle in Ready.Faces do
+				if Check then
+					Check()
+				end
+				local Alpha = ClothGeometry.IntersectTriangle(Origin, Displacement,
+					{ Positions[Triangle[1]], Positions[Triangle[2]], Positions[Triangle[3]] })
+				if Alpha and (not Closest or Alpha < Closest) then
+					Closest = Alpha
+				end
+			end
+			if not Closest or not PunchHole(Ready, Positions, Origin + Displacement * Closest, Displacement.Unit,
+				if IsFirearm then BULLET_HOLE_RADIUS else ARROW_HOLE_RADIUS, Check) then
+				return false
+			end
+
 			HitCloths[Mesh] = true
+			return true
+		end, Deferred) then
 			Hit = true
 		end
 	end
@@ -708,7 +966,16 @@ function ClothController:HitByProjectile(Origin: Vector3, Displacement: Vector3,
 end
 
 function ClothController.KnitStart()
-	Players.LocalPlayer:GetAttributeChangedSignal("ClothCut"):Connect(ScheduleRefresh)
+	Players.LocalPlayer:GetAttributeChangedSignal("ClothCut"):Connect(function()
+		if not IsEnabled() then
+			table.clear(Loading)
+			table.clear(PendingHits)
+			for Mesh in WorkingOn do
+				States[Mesh] = nil
+			end
+		end
+		ScheduleRefresh()
+	end)
 	Players.LocalPlayer.CharacterAdded:Connect(BindCharacter)
 	if Players.LocalPlayer.Character then
 		BindCharacter(Players.LocalPlayer.Character)

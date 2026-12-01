@@ -170,9 +170,9 @@ local function Check(Character: Model)
 	return true
 end
 
-function HitboxService:CreatePartHitbox(Character: Model, HitboxData: HitboxData, callback)
-	local HitboxData = HitboxData or {}
-	local RootPart = Character:WaitForChild("HumanoidRootPart")
+function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?, callback: (Model) -> boolean?): () -> ()
+	local HitboxData = Settings or {}
+	local RootPart = Character:WaitForChild("HumanoidRootPart") :: BasePart
 
 	local Hitbox = Instance.new("Part")
 	Hitbox.Name = "Hitbox"
@@ -186,12 +186,24 @@ function HitboxService:CreatePartHitbox(Character: Model, HitboxData: HitboxData
 
 	local Hitted = HitboxData.Hitted or {}
 
+	local Stopped = false
+	local function Stop()
+		if not Stopped then
+			Stopped = true
+			Hitbox:Destroy()
+		end
+	end
+
 	Params.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
 
 	DebounceService:AddDebounce(Character, "HitboxStart", 0.05)
 
 	task.spawn(function()
-		for i = 0, HitboxData.Frames or 12, 1 do
+		for _ = 0, HitboxData.Frames or 12, 1 do
+			if Stopped then
+				return
+			end
+
 			if not HitboxData.DontWeld then
 				if HitboxData.CFrame then
 					Hitbox.CFrame = HitboxData.CFrame
@@ -202,6 +214,9 @@ function HitboxService:CreatePartHitbox(Character: Model, HitboxData: HitboxData
 			local CharactersInside = HitboxService:GetCharactersInPart(Hitbox, Params)
 
 			for _, char in CharactersInside do
+				if Stopped then
+					return
+				end
 				if char == Character then
 					continue
 				end
@@ -228,8 +243,10 @@ function HitboxService:CreatePartHitbox(Character: Model, HitboxData: HitboxData
 			task.wait()
 		end
 
-		Hitbox:Destroy()
+		Stop()
 	end)
+
+	return Stop
 end
 
 function HitboxService:CreateCircleHitbox(Character: Model, HitboxData: HitboxData, callback)
@@ -324,8 +341,14 @@ local Rayparams = RaycastParams.new()
 local Collector = require(game.ReplicatedStorage.Shared.Collector)
 Rayparams.FilterType = Enum.RaycastFilterType.Include
 Rayparams.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
-function HitboxService:CharacterRaycastHitbox(Character: Model, Duration: number, callback, onDisconnect, Data)
-	local Data = Data or {}
+function HitboxService:CharacterRaycastHitbox(
+	Character: Model,
+	Duration: number,
+	callback: (Model, BasePart, RaycastResult) -> (),
+	onDisconnect: (() -> ())?,
+	Settings: { [string]: any }?
+): (() -> ())?
+	local Data = Settings or {}
 	local HandHitbox = Data.HandHitbox
 	local WeaponFolder = Character.Assets.Weapon
 
@@ -341,7 +364,7 @@ function HitboxService:CharacterRaycastHitbox(Character: Model, Duration: number
 	end
 
 	if not PartHitbox then
-		return
+		return nil
 	end
 
 	local Hitbox = RaycastHitboxV4.new(PartHitbox)
@@ -352,13 +375,17 @@ function HitboxService:CharacterRaycastHitbox(Character: Model, Duration: number
 	local Connections = Collector.new()
 
 	local disconnected = false
-	local function DisconnectAll(shouldfire)
+	local HitConnection: RBXScriptConnection?
+	local function DisconnectAll(shouldfire: boolean?)
 		if disconnected then
 			return
 		end
 		disconnected = true
 
 		Connections:Destroy()
+		if HitConnection then
+			HitConnection:Disconnect()
+		end
 
 		if Hitbox.HitStop then
 			Hitbox:HitStop()
@@ -375,9 +402,13 @@ function HitboxService:CharacterRaycastHitbox(Character: Model, Duration: number
 		end))
 	end
 
-	Hitbox.OnHit:Connect(function(hit, humanoid, result)
+	HitConnection = Hitbox.OnHit:Connect(function(hit: BasePart, humanoid: Humanoid, result: RaycastResult)
+		if disconnected then
+			return
+		end
+
 		local CharacterHitted = humanoid.Parent
-		if Character == CharacterHitted then
+		if not CharacterHitted or not CharacterHitted:IsA("Model") or Character == CharacterHitted then
 			return
 		end
 
@@ -394,12 +425,16 @@ function HitboxService:CharacterRaycastHitbox(Character: Model, Duration: number
 			CharacterHitted.HitboxDetected:Fire(Character, Data or {})
 		end
 
-		callback(humanoid.Parent, hit, result)
+		callback(CharacterHitted, hit, result)
 	end)
 
 	task.delay(Duration, function()
 		DisconnectAll()
 	end)
+
+	return function()
+		DisconnectAll(true)
+	end
 end
 
 function HitboxService.KnitInit()

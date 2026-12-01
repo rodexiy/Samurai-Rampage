@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
+local ResetRequested = Instance.new("BindableEvent")
 
 for _, ui in game.ReplicatedStorage.Assets.UIS:GetChildren() do
 	if ui:IsA("ScreenGui") then
@@ -18,7 +19,7 @@ end
 task.spawn(function()
 	repeat
 		local success = pcall(function()
-			StarterGui:SetCore("ResetButtonCallback", false)
+			StarterGui:SetCore("ResetButtonCallback", ResetRequested)
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -46,6 +47,14 @@ repeat
 until Player:GetAttribute("Loaded")
 Knit.Start({ ServicePromises = false }):catch(warn):await()
 print("[KNIT]: Client started!")
+
+local CharacterService = Knit.GetService("CharacterService")
+ResetRequested.Event:Connect(function()
+	local Character = Player.Character
+	if Character then
+		CharacterService.ResetRequested:Fire(Character)
+	end
+end)
 
 local LoadingService = Knit.GetService("LoadingService")
 LoadingService:KnitClientLoaded()

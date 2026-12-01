@@ -40,7 +40,7 @@ function PartyService:UpdateParty(Party: PartyData)
 	end
 end
 
-function PartyService:GetPlayerParty(Player: Player): PartyData?
+function PartyService:GetPlayerParty(Player: Player?): PartyData?
 	if not Player then
 		return nil
 	end
@@ -52,6 +52,15 @@ function PartyService:GetPlayerParty(Player: Player): PartyData?
 		end
 	end
 	return nil
+end
+
+function PartyService:ArePartyMembers(First: Player?, Second: Player?): boolean
+	if not First or not Second then
+		return false
+	end
+
+	local Party = self:GetPlayerParty(First)
+	return Party ~= nil and table.find(Party.Members, Second) ~= nil
 end
 
 function PartyService:GetLeaderParty(Player: Player): PartyData?

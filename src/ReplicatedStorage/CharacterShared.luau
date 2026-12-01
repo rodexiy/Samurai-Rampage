@@ -8,6 +8,8 @@ local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local Shared = {}
 
 local NO_WEAPON_SPEED_MULTIPLIER = 1.2
+local LOW_HEALTH_RUN_THRESHOLD = 0.2
+local LOW_HEALTH_RUN_MULTIPLIER = 0.75
 local M1MovementOverrides = {
 	"PostureBreak",
 	"SkillLockMovement",
@@ -37,6 +39,23 @@ local function ApplyNoWeaponSpeedBonus(Character: Model, walkspeed: number): num
 	end
 
 	return walkspeed * NO_WEAPON_SPEED_MULTIPLIER
+end
+
+function Shared:GetRunSpeed(Character: Model): number
+	local Speed = ApplyNoWeaponSpeedBonus(
+		Character,
+		(Character:GetAttribute("RunningWalkSpeed") or 24) * (Character:GetAttribute("RunSpeedMultiplier") or 1)
+			+ (Character:GetAttribute("RunSpeedIncrease") or 0)
+	)
+
+	local Health = Character:GetAttribute("Health")
+	local MaxHealth = Character:GetAttribute("MaxHealth")
+	if not Character:GetAttribute("IsAI") and typeof(Health) == "number" and typeof(MaxHealth) == "number"
+		and MaxHealth > 0 and Health < MaxHealth * LOW_HEALTH_RUN_THRESHOLD then
+		Speed *= LOW_HEALTH_RUN_MULTIPLIER
+	end
+
+	return Speed
 end
 
 function Shared:GetM1WalkSpeed(Character: Model): number?
@@ -129,15 +148,7 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 		end,
 
 		Running = function()
-			change(
-				"Running",
-				ApplyNoWeaponSpeedBonus(
-					Character,
-					(Character:GetAttribute("RunningWalkSpeed") or 24)
-						* (Character:GetAttribute("RunSpeedMultiplier") or 1)
-						+ (Character:GetAttribute("RunSpeedIncrease") or 0)
-				)
-			)
+			change("Running", self:GetRunSpeed(Character))
 		end,
 
 		Default = function()

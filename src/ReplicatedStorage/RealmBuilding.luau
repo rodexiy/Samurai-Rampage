@@ -7,10 +7,11 @@ local RealmBuilding = {
 	GridSize = 1,
 	RotationStep = 15,
 	MaxObjects = 1000,
+	SpawnPlacementId = "RealmSpawn",
 	BlockedStates = {
 		"Died", "Downed", "Ragdoll", "InCombat", "RealmTeleporting", "InWisdomWorld",
 		"Mounted", "InHorse", "Climbing", "WallRunning", "Vaulting", "Meditating",
-		"Attack", "Attacking", "Blocking", "BowDrawing", "SkillLockMovement", "SkillState",
+		"Attack", "Attacking", "Blocking", "BowDrawing", "SkillLockMovement", "SkillState", "InWater",
 	},
 }
 
@@ -27,6 +28,29 @@ local DecorationAliases = {
 	["Utility/Water/Well"] = true,
 	["Utility/Storage/Wood Crate"] = true,
 }
+
+function RealmBuilding.GetSpawn(Realm: Model): PVInstance?
+	local Structures = Realm:FindFirstChild("Structures") or Realm:FindFirstChild("Structure")
+	local Spawn = Structures and Structures:FindFirstChild("Spawn")
+	return if Spawn and (Spawn:IsA("Model") or Spawn:IsA("BasePart")) then Spawn else nil
+end
+
+function RealmBuilding.GetSpawnArrival(Frame: CFrame): CFrame
+	return Frame * CFrame.new(0, -2, -5)
+end
+
+function RealmBuilding.IsEditableObject(Realm: Model, Object: PVInstance, OwnerId: number): boolean
+	local Id = Object:GetAttribute("PlacementId")
+	if typeof(Id) ~= "string" or Object:GetAttribute("RealmId") ~= OwnerId then
+		return false
+	end
+	if Id == RealmBuilding.SpawnPlacementId then
+		return Object == RealmBuilding.GetSpawn(Realm)
+	end
+
+	local Objects = Realm:FindFirstChild("PlacedObjects")
+	return Objects ~= nil and Object.Parent == Objects
+end
 
 function RealmBuilding.Clone(Object: PVInstance): (PVInstance, () -> ())
 	local Marker = "RealmClone_" .. string.gsub(HttpService:GenerateGUID(false), "-", "")
@@ -228,6 +252,35 @@ function RealmBuilding.IsInside(Realm: Model, Frame: CFrame, Size: Vector3): boo
 	end
 
 	return true
+end
+
+function RealmBuilding.GetTerrainTop(Realm: Model): number?
+	local Center, Size = Realm:GetAttribute("TerrainCenter"), Realm:GetAttribute("TerrainSize")
+	if typeof(Center) == "Vector3" and typeof(Size) == "Vector3" then
+		return Center.Y + Size.Y / 2 + 130
+	end
+	return nil
+end
+
+function RealmBuilding.IsTerrainClear(Realm: Model, Frame: CFrame, Size: Vector3): boolean
+	local Top = RealmBuilding.GetTerrainTop(Realm)
+	if not Top then
+		return false
+	end
+	local Half = Size / 2
+	local Height = math.abs(Frame.RightVector.Y) * Half.X + math.abs(Frame.UpVector.Y) * Half.Y
+		+ math.abs(Frame.LookVector.Y) * Half.Z
+	local Distance = Top + Height - Frame.Position.Y
+	if Distance <= 0 then
+		return true
+	end
+
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Include
+	Params.FilterDescendantsInstances = { workspace.Terrain }
+	-- Sweep from above the realm so even a box entirely buried in terrain is detected.
+	local Hit = workspace:Blockcast(Frame + Vector3.yAxis * Distance, Size, -Vector3.yAxis * Distance, Params)
+	return Hit == nil or Hit.Distance >= Distance - 0.15
 end
 
 function RealmBuilding.CanUseSurface(Realm: Model, Hit: RaycastResult, Asset: PVInstance): boolean

@@ -9,7 +9,7 @@ local Player = Players.LocalPlayer
 local Character = Player.Character
 assert(Character, "[Climb] Character was not available.")
 
-local Humanoid = Character:FindFirstChildOfClass("Humanoid") or Character:WaitForChild("Humanoid", 5)
+local Humanoid = Character:FindFirstChildWhichIsA("Humanoid") or Character:WaitForChild("Humanoid", 5) :: Humanoid?
 assert(Humanoid, "[Climb] Humanoid was not available.")
 
 local StaminaService
@@ -24,48 +24,48 @@ local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local AlignPosition
 local AlignOrientation
+local CantMove = false
+local MoveBlockId = 0
 
 local ClimbSpeed = 10
 local MaxClimbNormalY = 0.75
 local MaxClimbAngle = math.rad(50)
 
-local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
-
 local MoveAnimation: AnimationTrack
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
 
-local function StopClimb(DontApplyForce)
-	RunService:UnbindFromRenderStep("Climbing")
-	Character:SetAttribute("Climbing", false)
+local function StopClimb(DontApplyForce: boolean?)
+	local PositionConstraint = AlignPosition
+	if not PositionConstraint then
+		return
+	end
 
-	task.spawn(function()
-		if MovementService then
-			MovementService:Climb(false)
-		end
-	end)
+	AlignPosition = nil
+	MoveBlockId += 1
+	CantMove = false
+	RunService:UnbindFromRenderStep("Climbing")
+	PositionConstraint:Destroy()
+	if AlignOrientation then
+		AlignOrientation:Destroy()
+		AlignOrientation = nil
+	end
 
 	if MoveAnimation then
 		MoveAnimation:Stop()
 	end
 
 	Humanoid.PlatformStand = false
-
+	Character:SetAttribute("Climbing", false)
 	SetAutoRotate(Character, true)
 
-	if AlignPosition then
-		AlignPosition:Destroy()
-		AlignPosition = nil
+	local Root = Character.PrimaryPart
+	if not DontApplyForce and Root and not Root.Anchored then
+		Root:ApplyImpulse(Vector3.yAxis * (2 * Root.AssemblyMass))
 	end
 
-	if AlignOrientation then
-		AlignOrientation:Destroy()
-		AlignOrientation = nil
-	end
-
-	task.defer(function()
-		if not DontApplyForce then
-			local Mass = GetModelMass(Character)
-			Character.PrimaryPart:ApplyImpulse(Vector3.new(0, 2, 0) * Mass)
+	task.spawn(function()
+		if MovementService then
+			MovementService:Climb(false)
 		end
 	end)
 end
@@ -78,7 +78,7 @@ local OverParams = OverlapParams.new()
 OverParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function refreshFilters()
-	local Filter = {}
+	local Filter: { Instance } = { Character }
 	local Entity = workspace:FindFirstChild("Entity")
 
 	if Entity then
@@ -98,9 +98,6 @@ refreshFilters()
 local function GetPosition(ray)
 	return (CFrame.new(ray.Position, ray.Position + ray.Normal) * CFrame.new(0, 0, -1.5)).Position
 end
-
-local CantMove = false
-local MoveBlockId = 0
 
 local function setupMoveVector()
 	local PlayerScripts = Player:WaitForChild("PlayerScripts", 5)
@@ -163,7 +160,7 @@ end
 local function filterPart(ray: RaycastResult): boolean
 	local Part = ray.Instance
 
-	if not Part or CollectionService:HasTag(Part, "Unclimbable") then
+	if not Part or math.abs(ray.Normal.Y) > MaxClimbNormalY or CollectionService:HasTag(Part, "Unclimbable") then
 		return false
 	end
 
@@ -177,7 +174,7 @@ local function filterPart(ray: RaycastResult): boolean
 	end
 
 	if isTerrain(ray) then
-		return ray.Material ~= Enum.Material.Water and math.abs(ray.Normal.Y) <= MaxClimbNormalY
+		return ray.Material ~= Enum.Material.Water
 	end
 
 	if not Part:IsA("BasePart") then
@@ -220,13 +217,18 @@ local Climb = {
 			AlertController:Alert("Cannot climb while learning wall run", "Error")
 			return
 		end
-		if Character:GetAttribute("Climbing") then
+		if AlignPosition then
 			StopClimb(true)
 			return
 		end
 
-		if not Validate:CanClimb(Character) then
-			StopClimb(true)
+		if not Validate:CanClimb(Character) or Humanoid.PlatformStand then
+			return
+		end
+
+		local Root = Character.PrimaryPart
+		local RootAttachment = Root and Root:FindFirstChild("RootAttachment")
+		if not RootAttachment or not RootAttachment:IsA("Attachment") then
 			return
 		end
 
@@ -258,14 +260,14 @@ local Climb = {
 
 		AlignPosition = Instance.new("AlignPosition")
 		AlignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
-		AlignPosition.Attachment0 = Character.HumanoidRootPart.RootAttachment
+		AlignPosition.Attachment0 = RootAttachment
 		AlignPosition.RigidityEnabled = true
 		AlignPosition.Position = GetPosition(FindRay)
 		AlignPosition.Parent = Character
 
 		AlignOrientation = Instance.new("AlignOrientation")
 		AlignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
-		AlignOrientation.Attachment0 = Character.HumanoidRootPart.RootAttachment
+		AlignOrientation.Attachment0 = RootAttachment
 		AlignOrientation.RigidityEnabled = true
 		AlignOrientation.CFrame = CFrame.new(FindRay.Position, FindRay.Position - FindRay.Normal)
 		AlignOrientation.Parent = Character
@@ -461,7 +463,7 @@ function Climb.Start()
 
 	Character:GetAttributeChangedSignal("Climbing"):Connect(function()
 		if not Character:GetAttribute("Climbing") then
-			StopClimb()
+			StopClimb(true)
 		end
 	end)
 end

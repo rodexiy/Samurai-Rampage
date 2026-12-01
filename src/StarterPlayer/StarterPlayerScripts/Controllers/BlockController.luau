@@ -151,7 +151,7 @@ local function TrackCharacter(Character: Model)
 			UpdateWeapon()
 		end
 		if ((Attribute == "Died" or Attribute == "PostureBreak" or Attribute == "Ragdoll" or Attribute == "RealmEditing"
-			or Attribute == "EgoCutscene") and Character:GetAttribute(Attribute))
+			or Attribute == "EgoCutscene" or Attribute == "InWater") and Character:GetAttribute(Attribute))
 			or (Attribute == "Rolling" and Character:GetAttribute("Rolling") and (Character:GetAttribute("Race") ~= "Raijin"
 				or SkillTreeController:IsSkillUnlocked("Lightning Dash"))) then
 			Release()

@@ -71,6 +71,8 @@ return function(ProductionSource: string): string
 		},
 	}
 	local Source = string.gsub(ProductionSource, "local Knit = require%(ReplicatedStorage%.Packages%.Knit%)", "local Knit = Dependencies.Knit")
+	Source = string.gsub(Source, "local ClothCutConfig = require%(ReplicatedStorage%.Shared%.ClothCutConfig%)",
+		"local ClothCutConfig = { Enabled = true }")
 	Source = string.gsub(Source, 'local Players = game:GetService%("Players"%)', "local Players = Dependencies.Players")
 	Source = string.gsub(Source, 'local RunService = game:GetService%("RunService"%)', "local RunService = Dependencies.RunService")
 	local Module = Instance.new("ModuleScript")
@@ -124,6 +126,23 @@ return function(ProductionSource: string): string
 		Remote:Fire("Start", 7, Character, 104, Blades)
 		PreRender:Fire()
 		Check(#Calls == 3, "Disabled Cloth Cut must ignore new swings")
+
+		Attributes.ClothCut = true
+		SettingChanged:Fire()
+		Clock = 200
+		local CurrentBase, CurrentTip = Base.WorldPosition, Tip.WorldPosition
+		Remote:Fire("Start", 8, Character, 201, {
+			{ Base = Base, Tip = Tip, StartBase = CurrentBase - Vector3.xAxis, StartTip = CurrentTip - Vector3.xAxis },
+		}, 199.9)
+		PreRender:Fire()
+		Check(#Calls == 4 and Calls[4][1] == CurrentBase - Vector3.xAxis and Calls[4][3] == CurrentBase,
+			"The server's initial blade positions retain movement before the start signal arrived")
+		Clock = 202
+		Handle.CFrame += Vector3.xAxis * 2
+		PreRender:Fire()
+		Check(#Calls == 5 and Calls[5][1] == CurrentBase and Calls[5][3] == CurrentBase + Vector3.xAxis,
+			"The last frame is sampled only up to the end of the swing")
+		Check(#Commits == 2, "The final movement is included in the same cut")
 	end)
 
 	Player.CharacterRemoving:Fire(Character)

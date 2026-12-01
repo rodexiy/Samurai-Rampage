@@ -124,6 +124,9 @@ local function Step()
 			table.insert(Exclude, Player.Character)
 		end
 		Valid = CanAfford() and Building.CanUseSurface(Realm, Hit, Preview) and Building.IsClear(Realm, Bounds, Frame, Exclude)
+		if Valid and Moving and Moving:GetAttribute("PlacementId") == Building.SpawnPlacementId then
+			Valid = Building.IsTerrainClear(Realm, Box, Bounds.Size)
+		end
 	else
 		Preview:PivotTo(CFrame.new(Ray.Origin + Ray.Direction * 32))
 		Anchor.Position = Preview:GetPivot().Position - Vector3.yAxis * (Bounds.Size.Y / 2 + 1)
@@ -255,9 +258,8 @@ end
 
 function RealmPlacementController:StartMoving(Object: PVInstance, Input: InputObject?): boolean
 	local Realm = Editor:GetRealm()
-	local Objects = Realm and Realm:FindFirstChild("PlacedObjects")
-	if not Editor:IsOpen() or not Objects or Object.Parent ~= Objects or Object:GetAttribute("RealmId") ~= Player.UserId
-		or typeof(Object:GetAttribute("PlacementId")) ~= "string" or #Building.GetParts(Object) == 0 then
+	if not Editor:IsOpen() or not Realm or not Building.IsEditableObject(Realm, Object, Player.UserId)
+		or #Building.GetParts(Object) == 0 then
 		return false
 	end
 	local Rotation = Object:GetAttribute("PlacementAngle")

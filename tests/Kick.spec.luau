@@ -166,7 +166,12 @@ return function(Sources: { [string]: string }): string
 			Children = {},
 			Position = Vector.new(0, 0, Z),
 			CFrame = Frames.new(0, 0, Z),
-			FindFirstChild = function(): any
+			FindFirstChild = function(Current: any, Name: string): any
+				for _, Child in Created do
+					if Child.Parent == Current and Child.Name == Name then
+						return Child
+					end
+				end
 				return nil
 			end,
 			GetChildren = function(Current: any): any
@@ -303,6 +308,7 @@ return function(Sources: { [string]: string }): string
 	}
 	local Modules: any = {
 		Knit = Knit,
+		Water = { BlocksActions = function(): boolean return false end },
 		SkillTreeConfig = { Effects = { GuardWalkSpeed = 10 } },
 		BowConfig = { DrawWalkSpeed = 4 },
 		CrouchConfig = { WalkSpeed = 5 },
@@ -320,7 +326,7 @@ return function(Sources: { [string]: string }): string
 			SkillTreeConfig = "SkillTreeConfig",
 			BowConfig = "BowConfig",
 			CrouchConfig = "CrouchConfig",
-			Utils = { GetAssemblyMass = "Mass" },
+			Utils = { GetAssemblyMass = "Mass", Water = "Water" },
 		},
 		Assets = { Animations = { Combat = { Hit = {} } } },
 	}
@@ -595,8 +601,8 @@ return function(Sources: { [string]: string }): string
 				Case.Expected .. " reduces the fixed kick velocity"
 			)
 			Check(
-				Force.Parent.Lifetime == 0.2 and Force.ForceLimitsEnabled == false,
-				Case.Expected .. " uses the combo's force duration without ragdoll"
+				Force.Parent.Lifetime == 0.2 and Force.ForceLimitsEnabled and Force.MaxForce > 0 and Force.MaxForce < math.huge,
+				Case.Expected .. " uses a bounded push for the combo's force duration"
 			)
 		end
 		Check(
@@ -630,7 +636,9 @@ return function(Sources: { [string]: string }): string
 	Target:SetAttribute("Ragdoll", true)
 	Target.Mass = 10
 	Knockback:Fling(Target, Attacker)
-	local LightTargetVelocity = Created[#Created].VectorVelocity.Z
+	local LightForce = Created[#Created]
+	local LightAttachment = LightForce.Parent
+	local LightTargetVelocity = LightForce.VectorVelocity.Z
 	local BeforePushes = Pushes()
 	local BeforeKnockdowns = KnockdownRequests
 	Target.Mass = 200
@@ -641,6 +649,13 @@ return function(Sources: { [string]: string }): string
 		"An already ragdolled target receives the combo push and restarts the recovery delay"
 	)
 	Check(DefaultVelocity == LightTargetVelocity, "Heavy targets receive the same combo speed as light targets")
+	Check(LightAttachment.Parent == nil and Created[#Created].MaxForce > LightForce.MaxForce,
+		"A new hit replaces the previous push and scales its force limit with the target's mass")
+	local PreviousFrame = Target.PrimaryPart.CFrame
+	Target.PrimaryPart.CFrame = Frames.new(0, 1, -0.1)
+	Knockback:Fling(Target, Attacker)
+	Check(Created[#Created].VectorVelocity.Y == 0, "A combo on a higher target still knocks them back horizontally")
+	Target.PrimaryPart.CFrame = PreviousFrame
 	Knockback:FlingInDirection(Target, Vector.new(1, 0, 0))
 	Check(
 		Created[#Created].VectorVelocity.X == -DefaultVelocity and Created[#Created].VectorVelocity.Z == 0,

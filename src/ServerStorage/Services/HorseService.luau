@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local HorseGrounding = require(ReplicatedStorage.Shared.HorseGrounding)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local HorseService = Knit.CreateService({
 	Name = "HorseService",
@@ -15,8 +16,13 @@ local HorseService = Knit.CreateService({
 	},
 })
 
+local WATER_CHECK_INTERVAL = 0.15
+local WATER_CONTACT_DEPTH = 0.25
+
 type PartState = { CanCollide: boolean, Massless: boolean }
+type DismountMode = "Knockback" | "Water"
 type RiderState = {
+	Player: Player,
 	Character: Model,
 	Humanoid: Humanoid,
 	AutoRotate: boolean,
@@ -25,6 +31,7 @@ type RiderState = {
 	Weld: Weld,
 }
 type HorseState = {
+	Owner: Player,
 	Model: Model,
 	Root: BasePart,
 	Prompt: ProximityPrompt,
@@ -32,6 +39,7 @@ type HorseState = {
 	Orientation: AlignOrientation,
 	Tier: number,
 	Rider: RiderState?,
+	Passenger: RiderState?,
 	LastPosition: Vector3,
 	LastCheck: number,
 	LastLook: number,
@@ -40,11 +48,14 @@ type HorseState = {
 }
 
 local Horses: { [Player]: HorseState } = {}
+local HorsesByModel: { [Model]: HorseState } = {}
+local MountedHorses: { [Player]: HorseState } = {}
 local LastSpawn: { [Player]: number } = {}
 local HorseFolder: Folder
 local LookEvent: UnreliableRemoteEvent
 local DataService
 local KnockbackService
+local WeaponService
 
 local function GetGroundParams(Character: Model): RaycastParams
 	local Params = RaycastParams.new()
@@ -159,57 +170,90 @@ local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrie
 	return Root, Velocity, Orientation, Size
 end
 
-function HorseService:Dismount(Player: Player, PreserveMomentum: boolean?)
-	local State = Horses[Player]
-	local Rider = State and State.Rider
+local function UpdateMountPrompt(State: HorseState)
+	State.Prompt.Enabled = not State.Rider or not State.Passenger
+end
+
+local function GetOccupant(State: HorseState, Player: Player): RiderState?
+	return if State.Owner == Player then State.Rider else State.Passenger
+end
+
+function HorseService:GetMountedHorse(Player: Player): Model?
+	local State = MountedHorses[Player]
+	local Rider = State and GetOccupant(State, Player)
+	return if State and Rider and Rider.Character == Player.Character then State.Model else nil
+end
+
+local function PlaceDismountedRider(State: HorseState, Rider: RiderState, Root: BasePart, IsDriver: boolean)
+	local Height = Rider.Humanoid.HipHeight + Root.Size.Y * 0.5 + 0.5
+	local Params = GetGroundParams(Rider.Character)
+	local Offset = State.Root.Size.X * 0.5 + 3
+	local Origin = if IsDriver then State.Root.Position
+		else State.Root.CFrame:PointToWorldSpace(Vector3.new(0, 0, HorseConfig.PassengerOffset.Z))
+	local PreferredSide = if IsDriver then 1 else -1
+
+	for _, Sign in { PreferredSide, -PreferredSide } do
+		local Direction = State.Root.CFrame.RightVector * Offset * Sign
+		if workspace:Raycast(Origin, Direction, Params) then
+			continue
+		end
+
+		local Position = Origin + Direction
+		local GroundDistance = State.Root.Size.Y + Rider.Humanoid.HipHeight + Root.Size.Y
+		local Ground = workspace:Raycast(Position, -Vector3.yAxis * GroundDistance, Params)
+		if Ground and Ground.Normal.Y >= HorseConfig.MinimumGroundNormal then
+			Position = Ground.Position + Vector3.yAxis * Height
+		end
+
+		local Heading = HorseGrounding.HorizontalDirection(State.Root.CFrame.LookVector)
+		Root.CFrame = CFrame.lookAt(Position, Position + Heading)
+		break
+	end
+end
+
+function HorseService:Dismount(Player: Player, Mode: DismountMode?)
+	local State = MountedHorses[Player]
+	local Rider = State and GetOccupant(State, Player)
 	if not State or not Rider then
 		return
 	end
 
+	local IsDriver = State.Owner == Player
+	local PreserveMomentum = Mode == "Knockback"
 	local MountVelocity = State.Root.AssemblyLinearVelocity
-	State.CoastingVelocity = if PreserveMomentum then MountVelocity * Vector3.new(1, 0, 1) else nil
-	State.Rider = nil
-	State.Model:SetAttribute("RiderLookDirection", nil)
-	State.Model:SetAttribute("RiderLookTime", nil)
+	MountedHorses[Player] = nil
+	if IsDriver then
+		State.Rider = nil
+		State.Model:SetAttribute("RiderLookDirection", nil)
+		State.Model:SetAttribute("RiderLookTime", nil)
+	else
+		State.Passenger = nil
+	end
+
 	Rider.Weld:Destroy()
 	Rider.Character:SetAttribute("Mounted", nil)
 	Rider.Character:SetAttribute("InHorse", false)
-	State.Model:SetAttribute("RiderUserId", nil)
-	State.Velocity.Enabled = true
-	State.Velocity.PlaneVelocity = if State.CoastingVelocity then Vector2.new(MountVelocity.X, MountVelocity.Z) else Vector2.zero
-	State.Orientation.CFrame = State.Root.CFrame.Rotation
-	State.Root.AssemblyLinearVelocity = if PreserveMomentum then MountVelocity else Vector3.new(0, MountVelocity.Y, 0)
-	State.Root.AssemblyAngularVelocity = Vector3.zero
-	HorseGrounding.Reset(State.Grounding)
-	HorseGrounding.Update(State.Grounding, 0)
-	if State.Root:IsDescendantOf(workspace) then
-		State.Root:SetNetworkOwner(nil)
+	State.Model:SetAttribute(if IsDriver then "RiderUserId" else "PassengerUserId", nil)
+	if IsDriver then
+		State.CoastingVelocity = if PreserveMomentum then MountVelocity * Vector3.new(1, 0, 1) else nil
+		State.Velocity.Enabled = true
+		State.Velocity.PlaneVelocity = if State.CoastingVelocity then Vector2.new(MountVelocity.X, MountVelocity.Z) else Vector2.zero
+		State.Orientation.CFrame = State.Root.CFrame.Rotation
+		State.Root.AssemblyLinearVelocity = if PreserveMomentum then MountVelocity else Vector3.new(0, MountVelocity.Y, 0)
+		State.Root.AssemblyAngularVelocity = Vector3.zero
+		HorseGrounding.Reset(State.Grounding)
+		HorseGrounding.Update(State.Grounding, 0)
+		if State.Root:IsDescendantOf(workspace) then
+			State.Root:SetNetworkOwner(nil)
+		end
 	end
-	State.Prompt.Enabled = true
+	UpdateMountPrompt(State)
 
 	local CharacterRoot = Rider.Character.PrimaryPart
 	if CharacterRoot and Rider.Character.Parent and not PreserveMomentum then
-		local Params = GetGroundParams(Rider.Character)
-		local Offset = State.Root.Size.X * 0.5 + 3
-
-		for _, Sign in { 1, -1 } do
-			local Direction = State.Root.CFrame.RightVector * Offset * Sign
-			if workspace:Raycast(State.Root.Position, Direction, Params) then
-				continue
-			end
-
-			local Position = State.Root.Position + Direction
-			local GroundDistance = State.Root.Size.Y + Rider.Humanoid.HipHeight + CharacterRoot.Size.Y
-			local Ground = workspace:Raycast(Position, -Vector3.yAxis * GroundDistance, Params)
-			if Ground and Ground.Normal.Y >= HorseConfig.MinimumGroundNormal then
-				Position = Ground.Position + Vector3.yAxis * (Rider.Humanoid.HipHeight + CharacterRoot.Size.Y * 0.5 + 0.5)
-			end
-
-			local Heading = HorseGrounding.HorizontalDirection(State.Root.CFrame.LookVector)
-			CharacterRoot.CFrame = CFrame.lookAt(Position, Position + Heading)
-			break
+		if Mode ~= "Water" then
+			PlaceDismountedRider(State, Rider, CharacterRoot, IsDriver)
 		end
-
 		CharacterRoot.AssemblyLinearVelocity = Vector3.zero
 		CharacterRoot.AssemblyAngularVelocity = Vector3.zero
 		if CharacterRoot:IsDescendantOf(workspace) then
@@ -234,8 +278,9 @@ end
 
 function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirection: Vector3?): boolean
 	local Player = Players:GetPlayerFromCharacter(Character)
-	local State = Player and Horses[Player]
-	if not State or not State.Rider or State.Rider.Character ~= Character then
+	local State = Player and MountedHorses[Player]
+	local Rider = State and Player and GetOccupant(State, Player)
+	if not Player or not State or not Rider or Rider.Character ~= Character then
 		return false
 	end
 
@@ -246,7 +291,7 @@ function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirectio
 		Direction = HorseGrounding.HorizontalDirection(Attacker:GetPivot().LookVector)
 	end
 
-	self:Dismount(Player, true)
+	self:Dismount(Player, "Knockback")
 	KnockbackService:FlingWithVelocity(Character, Velocity
 		+ Direction.Unit * HorseConfig.HitDismount.KnockbackSpeed
 		+ Vector3.yAxis * HorseConfig.HitDismount.UpwardSpeed)
@@ -255,13 +300,14 @@ function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirectio
 end
 
 function HorseService:Mount(Player: Player, Model: Model)
-	local State = Horses[Player]
+	local State = HorsesByModel[Model]
 	local Character = Player.Character
-	if not State or State.Model ~= Model or State.Rider or not Character then
+	if not State or not Character or MountedHorses[Player] or not State.Root:IsDescendantOf(workspace) then
 		return
 	end
 
-	if not State.Prompt.Enabled or not HorseConfig.CanMount(Character) then
+	local IsDriver = State.Owner == Player
+	if GetOccupant(State, Player) or not State.Prompt.Enabled or not HorseConfig.CanMount(Character) then
 		return
 	end
 
@@ -274,6 +320,10 @@ function HorseService:Mount(Player: Player, Model: Model)
 	local Params = GetGroundParams(Character)
 	if workspace:Raycast(Root.Position, State.Root.Position - Root.Position, Params) then
 		return
+	end
+
+	if Character:GetAttribute("WeaponType") == "Katana" then
+		WeaponService:SetEquippedState(Character, false)
 	end
 
 	local Parts: { [BasePart]: PartState } = {}
@@ -290,30 +340,38 @@ function HorseService:Mount(Player: Player, Model: Model)
 	Humanoid.PlatformStand = true
 	Humanoid.Jump = false
 	Character:SetAttribute("Running", false)
-	HorseGrounding.Reset(State.Grounding)
-	Root.CFrame = State.Root.CFrame * HorseConfig.RiderOffset
+	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
+	Root.CFrame = State.Root.CFrame * Seat
 
 	local Weld = Instance.new("Weld")
-	Weld.Name = "RiderWeld"
+	Weld.Name = if IsDriver then "RiderWeld" else "PassengerWeld"
 	Weld.Part0 = State.Root
 	Weld.Part1 = Root
-	Weld.C0 = HorseConfig.RiderOffset
+	Weld.C0 = Seat
 	Weld.C1 = CFrame.identity
 	Weld.Parent = State.Root
-	State.Rider = {
-		Character = Character, Humanoid = Humanoid, AutoRotate = AutoRotate,
+	local Occupant: RiderState = {
+		Player = Player, Character = Character, Humanoid = Humanoid, AutoRotate = AutoRotate,
 		PlatformStand = PlatformStand, Parts = Parts, Weld = Weld,
 	}
-	State.LastLook = -math.huge
-	State.CoastingVelocity = nil
+	MountedHorses[Player] = State
+	if IsDriver then
+		State.Rider = Occupant
+		State.LastLook = -math.huge
+		State.CoastingVelocity = nil
+		State.LastPosition = State.Root.Position
+		State.LastCheck = os.clock()
+		State.Velocity.MaxForce = State.Root.AssemblyMass * HorseConfig.PhysicsAcceleration
+		HorseGrounding.Reset(State.Grounding)
+		State.Root:SetNetworkOwner(Player)
+	else
+		State.Passenger = Occupant
+		State.Root:SetNetworkOwner(if State.Rider then State.Owner else nil)
+	end
 
-	State.Prompt.Enabled = false
-	State.LastPosition = State.Root.Position
-	State.LastCheck = os.clock()
-	State.Velocity.MaxForce = State.Root.AssemblyMass * HorseConfig.PhysicsAcceleration
-	State.Root:SetNetworkOwner(Player)
-	State.Model:SetAttribute("RiderUserId", Player.UserId)
+	State.Model:SetAttribute(if IsDriver then "RiderUserId" else "PassengerUserId", Player.UserId)
 	Character:SetAttribute("Mounted", true)
+	UpdateMountPrompt(State)
 end
 
 function HorseService:Despawn(Player: Player)
@@ -322,9 +380,16 @@ function HorseService:Despawn(Player: Player)
 		return
 	end
 
-	self:Dismount(Player)
+	if State.Passenger then
+		self:Dismount(State.Passenger.Player)
+	end
+	if State.Rider then
+		self:Dismount(State.Rider.Player)
+	end
 	Horses[Player] = nil
+	HorsesByModel[State.Model] = nil
 	State.Model:Destroy()
+	Player:SetAttribute("HorseSpawned", false)
 end
 
 function HorseService:GetTier(Player: Player): number
@@ -355,8 +420,7 @@ end
 -- Tier is chosen by server code only; requests from clients never accept a tier.
 function HorseService:Spawn(Player: Player, Tier: number?)
 	local Character = Player.Character
-	local Existing = Horses[Player]
-	if Existing and Existing.Rider then
+	if MountedHorses[Player] then
 		self:Dismount(Player)
 		return
 	end
@@ -395,7 +459,8 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 		Position + Vector3.yAxis * HorseConfig.GroundProbeHeight,
 		-Vector3.yAxis * (HorseConfig.GroundProbeHeight + HorseConfig.GroundProbeDepth), Params
 	)
-	if not Ground or Ground.Material == Enum.Material.Water or not HorseGrounding.IsWalkable(Ground.Normal) then
+	if not Ground or Ground.Material == Enum.Material.Water or not HorseGrounding.IsWalkable(Ground.Normal)
+		or Water.GetWaveSurfaceY(Ground.Position, WATER_CONTACT_DEPTH, Ground) then
 		return
 	end
 
@@ -435,31 +500,62 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 
 	Model.Parent = HorseFolder
 	local Grounding = assert(HorseGrounding.Create(Model), "Horse grounding constraints are missing")
-	Horses[Player] = {
-		Model = Model, Root = Root, Prompt = Prompt, Velocity = Velocity,
+	local State: HorseState = {
+		Owner = Player, Model = Model, Root = Root, Prompt = Prompt, Velocity = Velocity,
 		Orientation = Orientation, Tier = HorseTier, LastPosition = Root.Position, LastCheck = Now, LastLook = -math.huge, Grounding = Grounding,
 	}
+	Horses[Player] = State
+	HorsesByModel[Model] = State
 	Root:SetNetworkOwner(nil)
 	HorseGrounding.Update(Grounding, 0)
 	CollectionService:AddTag(Model, HorseConfig.Tag)
+	Player:SetAttribute("HorseSpawned", true)
 end
 
-local function ValidateRider(Player: Player, State: HorseState, Now: number)
+local function IsInWater(State: HorseState): boolean
+	local Frame = State.Root.CFrame
+	local Feet = Frame:PointToWorldSpace(Vector3.new(0, -State.Grounding.Clearance, 0))
+	local Params = State.Grounding.Params
+	if Water.GetSurfaceY(Feet, Params, WATER_CONTACT_DEPTH) then
+		return true
+	end
+
+	local Ground = workspace:Raycast(Feet + Vector3.yAxis, -Vector3.yAxis * 2.5, Params)
+	return Water.GetWaveSurfaceY(Feet, WATER_CONTACT_DEPTH, Ground) ~= nil
+end
+
+local function IsOccupantPresent(Occupant: RiderState): boolean
+	return Occupant.Player.Character == Occupant.Character and Occupant.Character.Parent ~= nil and Occupant.Humanoid.Health > 0
+end
+
+local function IsOccupantBlocked(Occupant: RiderState): boolean
+	for _, Attribute in HorseConfig.BlockedAttributes do
+		if Occupant.Character:GetAttribute(Attribute) then
+			return true
+		end
+	end
+	return false
+end
+
+local function ValidateOccupants(Player: Player, State: HorseState, Now: number)
+	local Passenger = State.Passenger
+	if Passenger and (not IsOccupantPresent(Passenger) or IsOccupantBlocked(Passenger)) then
+		HorseService:Dismount(Passenger.Player)
+	end
+
 	local Rider = State.Rider
 	if not Rider then
 		return
 	end
 
-	if Player.Character ~= Rider.Character or not Rider.Character.Parent or Rider.Humanoid.Health <= 0 then
+	if not IsOccupantPresent(Rider) then
 		HorseService:Despawn(Player)
 		return
 	end
 
-	for _, Attribute in HorseConfig.BlockedAttributes do
-		if Rider.Character:GetAttribute(Attribute) then
-			HorseService:Dismount(Player)
-			return
-		end
+	if IsOccupantBlocked(Rider) then
+		HorseService:Dismount(Player)
+		return
 	end
 
 	local Position = State.Root.Position
@@ -506,6 +602,7 @@ end
 function HorseService.KnitInit()
 	DataService = Knit.GetService("DataService")
 	KnockbackService = Knit.GetService("KnockbackService")
+	WeaponService = Knit.GetService("WeaponService")
 
 	local Events = ReplicatedStorage.Assets:FindFirstChild("Events")
 	if not Events then
@@ -538,7 +635,13 @@ function HorseService.KnitStart()
 	HorseFolder.Parent = workspace
 
 	HorseService.Client.Request:Connect(function(Player: Player, Action: string)
-		if Action == "Spawn" then
+		if Action == "Toggle" then
+			if Horses[Player] then
+				HorseService:Despawn(Player)
+			else
+				HorseService:Spawn(Player)
+			end
+		elseif Action == "Spawn" then
 			HorseService:Spawn(Player)
 		elseif Action == "Dismount" then
 			HorseService:Dismount(Player)
@@ -556,6 +659,7 @@ function HorseService.KnitStart()
 		end
 
 		Player.CharacterRemoving:Connect(function()
+			HorseService:Dismount(Player)
 			HorseService:Despawn(Player)
 		end)
 	end
@@ -566,11 +670,12 @@ function HorseService.KnitStart()
 	end
 
 	Players.PlayerRemoving:Connect(function(Player: Player)
+		HorseService:Dismount(Player)
 		HorseService:Despawn(Player)
 		LastSpawn[Player] = nil
 	end)
 
-	local Elapsed = 0
+	local Elapsed, WaterElapsed = 0, 0
 	RunService.PreSimulation:Connect(function(DeltaTime: number)
 		for _, State in Horses do
 			if not State.Rider and State.Root:IsDescendantOf(workspace) then
@@ -602,17 +707,31 @@ function HorseService.KnitStart()
 
 	RunService.Heartbeat:Connect(function(DeltaTime: number)
 		Elapsed += DeltaTime
-		if Elapsed < HorseConfig.ValidationInterval then
+		WaterElapsed += DeltaTime
+		local ShouldValidate = Elapsed >= HorseConfig.ValidationInterval
+		local ShouldCheckWater = WaterElapsed >= WATER_CHECK_INTERVAL
+		if not ShouldValidate and not ShouldCheckWater then
 			return
 		end
-		Elapsed = 0
+		if ShouldValidate then
+			Elapsed = 0
+		end
+		if ShouldCheckWater then
+			WaterElapsed %= WATER_CHECK_INTERVAL
+		end
 
 		local Now = os.clock()
 		for Player, State in Horses do
 			if not State.Model.Parent or State.Root.Position.Y < workspace.FallenPartsDestroyHeight + 20 then
 				HorseService:Despawn(Player)
-			else
-				ValidateRider(Player, State, Now)
+				continue
+			end
+			if ShouldCheckWater and IsInWater(State) then
+				HorseService:Despawn(Player)
+				continue
+			end
+			if ShouldValidate then
+				ValidateOccupants(Player, State, Now)
 			end
 		end
 	end)

@@ -2,6 +2,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
 
 local SettingsController = Knit.CreateController({
 	Name = "SettingsController",
@@ -21,6 +22,13 @@ local Toggles = {
 }
 
 function SettingsController:LoadSettings()
+	if not ClothCutConfig.Enabled then
+		local ClothCut = SettingsUI:FindFirstChild("ClothCut", true)
+		if ClothCut and ClothCut:IsA("GuiObject") then
+			ClothCut.Visible = false
+		end
+	end
+
 	for SettingName, SettingValue in SettingsService:GetSettings() do
 		local Setting = SettingsUI:FindFirstChild(SettingName, true) :: ImageButton?
 		if not Setting then

@@ -3,10 +3,11 @@ local HorseRiderController = {}
 export type State = {
 	Joint: Weld?,
 	Rest: CFrame?,
+	IsPassenger: boolean?,
 }
 
-function HorseRiderController.Create(): State
-	return {}
+function HorseRiderController.Create(IsPassenger: boolean?): State
+	return { IsPassenger = IsPassenger }
 end
 
 function HorseRiderController.Reset(State: State)
@@ -19,8 +20,9 @@ end
 
 function HorseRiderController.Update(State: State, Model: Model, SaddleMotion: CFrame)
 	local Root = Model.PrimaryPart
-	local Joint = Root and Root:FindFirstChild("RiderWeld")
-	if typeof(Model:GetAttribute("RiderUserId")) ~= "number" or not Root or not Joint or not Joint:IsA("Weld")
+	local Joint = Root and Root:FindFirstChild(if State.IsPassenger then "PassengerWeld" else "RiderWeld")
+	local Occupant = Model:GetAttribute(if State.IsPassenger then "PassengerUserId" else "RiderUserId")
+	if typeof(Occupant) ~= "number" or not Root or not Joint or not Joint:IsA("Weld")
 		or Joint.Part0 ~= Root or not Joint.Part1 or not Joint.Part1:IsDescendantOf(workspace)
 	then
 		HorseRiderController.Reset(State)

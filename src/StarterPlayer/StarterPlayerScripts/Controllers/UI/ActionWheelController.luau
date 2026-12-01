@@ -14,6 +14,8 @@ local PRIORITY = Enum.ContextActionPriority.High.Value + 20
 local FAN_TWEEN = TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local CLOSED_ROTATION = -135
 local CLOSED_BUTTON_SCALE = 0.05
+local SELECTED_COLOR = Color3.fromRGB(223, 190, 119)
+local ACTIVE_COLOR = Color3.fromRGB(122, 91, 43)
 
 type Action = {
 	Name: string,
@@ -68,15 +70,23 @@ local function Animate(Object: Instance, Properties: { [string]: any }, Info: Tw
 	Tween:Play()
 end
 
-local function SetSelected(Action: Action?)
-	if Selected == Action then
-		return
-	end
+local function RefreshActionColors()
+	local HorseSpawned = Player:GetAttribute("HorseSpawned") == true
+	local Character = Player.Character
+	local EgoActive = Character ~= nil and Character:GetAttribute("EgoActive") == true
 
-	Selected = Action
 	for _, Entry in Actions do
-		local Highlighted = Entry == Action
-		Entry.Slice.ImageColor3 = if Highlighted then Color3.fromRGB(223, 190, 119) else Entry.Color
+		local Active = (Entry.Name == "Horse" and HorseSpawned) or (Entry.Name == "DeathStare" and EgoActive)
+		local Highlighted = Entry == Selected
+		Entry.Slice.ImageColor3 = if Highlighted then SELECTED_COLOR elseif Active then ACTIVE_COLOR else Entry.Color
+		Entry.Icon.ImageColor3 = if Active and not Highlighted then SELECTED_COLOR else Entry.IconColor
+	end
+end
+
+local function SetSelected(Action: Action?)
+	if Selected ~= Action then
+		Selected = Action
+		RefreshActionColors()
 	end
 end
 
@@ -124,7 +134,7 @@ local function CanOpen(): boolean
 		return false
 	end
 
-	for _, Attribute in { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene" } do
+	for _, Attribute in { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene", "InWater" } do
 		if Character:GetAttribute(Attribute) then
 			return false
 		end
@@ -170,7 +180,7 @@ function ActionWheelController:Close(Confirm: boolean?)
 		if MenuName then
 			MenuController:OpenMenu(MenuName)
 		elseif Action.Name == "Horse" then
-			HorseService.Request:Fire("Spawn")
+			HorseService.Request:Fire("Toggle")
 		elseif Action.Name == "DeathStare" then
 			Knit.GetController("EgoController"):Toggle()
 		elseif Action.Name == "Meditate" then
@@ -217,6 +227,7 @@ function ActionWheelController:Open(InputGamepad: Enum.UserInputType?)
 	GuiService.SelectedObject = nil
 	Background.Visible = true
 	Selected = nil
+	RefreshActionColors()
 
 	Animate(CloseScale, { Scale = 1 })
 	for _, Entry in Actions do
@@ -314,6 +325,9 @@ function ActionWheelController.KnitStart()
 			BindSlice(Slice)
 		end
 	end
+	Player:GetAttributeChangedSignal("HorseSpawned"):Connect(RefreshActionColors)
+	RefreshActionColors()
+
 	local Close = Background:WaitForChild("Close") :: ImageButton
 	CloseScale = Close:FindFirstChildWhichIsA("UIScale") or Instance.new("UIScale")
 	CloseScale.Scale = CLOSED_BUTTON_SCALE
@@ -372,7 +386,9 @@ function ActionWheelController.KnitStart()
 		end)
 	end
 	local function BindCharacter(Character: Model)
-		for _, Attribute in { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene" } do
+		Character:GetAttributeChangedSignal("EgoActive"):Connect(RefreshActionColors)
+
+		for _, Attribute in { "Died", "Downed", "Ragdoll", "RealmEditing", "RealmTeleporting", "CameraCutscene", "InWater" } do
 			Character:GetAttributeChangedSignal(Attribute):Connect(function()
 				if Character:GetAttribute(Attribute) then
 					ActionWheelController:Close()

@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
 local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
+local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 local StanceService = Knit.CreateService({
 	Name = "StanceService",
@@ -131,7 +132,7 @@ local function ApplyStance(
 		if Character:GetAttribute("Stance") ~= StanceName or DidChangeEquipment then
 			Character:SetAttribute("Stance", StanceName)
 			if Character:GetAttribute("WeaponEquipped") then
-				Character:SetAttribute("AnimationPreset", StanceName)
+				Appearance.SetAnimationPreset(Character, StanceName)
 			end
 
 			if PreviousWeapon ~= PlayerData.Equipped.Weapon or Character:GetAttribute("Weapon") ~= PlayerData.Equipped.Weapon then

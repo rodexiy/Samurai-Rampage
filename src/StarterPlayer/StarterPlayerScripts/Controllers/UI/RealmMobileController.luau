@@ -27,6 +27,7 @@ local MODES = {
 	Place = { "Apply", "Rotate", "Close" },
 	Transform = { "Move", "Rotate", "Apply", "Close" },
 }
+local SPAWN_TOOLS = { "Color", "Move", "Transform", "Close" }
 
 local function Clear()
 	Mode, Target = nil, nil
@@ -129,7 +130,8 @@ end
 
 local function Render(NextMode: string)
 	Mode = NextMode
-	local Names = MODES[NextMode]
+	local Names = if NextMode == "Select" and Target and Target:GetAttribute("PlacementId") == Building.SpawnPlacementId
+		then SPAWN_TOOLS else MODES[NextMode]
 	for Name, Button in Buttons do
 		local Index = table.find(Names, Name)
 		Button.Visible = Index ~= nil
@@ -327,10 +329,9 @@ end
 
 function RealmMobileController:Select(Object: PVInstance): boolean
 	local Realm = Editor:GetRealm()
-	local Objects = Realm and Realm:FindFirstChild("PlacedObjects")
 	if not Pointer:IsTouch() or not Editor:IsOpen() or Placement:IsActive() or Deletion:IsPending() or Transform:IsActive()
-		or not Objects or Object.Parent ~= Objects or Object:GetAttribute("RealmId") ~= Player.UserId
-		or typeof(Object:GetAttribute("PlacementId")) ~= "string" then
+		or not Realm or not Building.IsEditableObject(Realm, Object, Player.UserId)
+		or (Deletion:IsActive() and Object:GetAttribute("PlacementId") == Building.SpawnPlacementId) then
 		return false
 	end
 	Clear()
@@ -359,7 +360,7 @@ function RealmMobileController:Select(Object: PVInstance): boolean
 	end
 	Render(if Deletion:IsActive() then "Delete" else "Select")
 	TargetConnection = Object.AncestryChanged:Connect(function()
-		if Object.Parent ~= Objects then
+		if not Building.IsEditableObject(Realm, Object, Player.UserId) then
 			Clear()
 			ShowToolSelection()
 		end

@@ -21,17 +21,21 @@ local Steering: HorseSteeringController.State? = nil
 local Gait: HorseGaitController.State? = nil
 local Avoidance: HorseAvoidanceController.State? = nil
 local ShiftKeys: { [Enum.KeyCode]: boolean } = {}
+local MountedHorse: Model? = nil
 local ControlledHorse: Model? = nil
 local Grounding: HorseGrounding.State? = nil
-local HorseConnections: { [Instance]: { RBXScriptConnection } } = {}
+local HorseConnections: { [Model]: { RBXScriptConnection } } = {}
 local MountedAnimation = HorseMountedAnimationController.Create()
 
 local function UpdatePrompt(Model: Model)
 	local Root = Model.PrimaryPart
 	local Prompt = Root and Root:FindFirstChild("MountPrompt") :: ProximityPrompt?
 	if Prompt then
-		Prompt.Enabled = Model:GetAttribute("OwnerUserId") == LocalPlayer.UserId
-			and Model:GetAttribute("RiderUserId") == nil
+		local Owner = Model:GetAttribute("OwnerUserId")
+		local OwnHorse = Owner == LocalPlayer.UserId
+		local Slot = if OwnHorse then "RiderUserId" else "PassengerUserId"
+		Prompt.ActionText = if OwnHorse then "Mount" else "Garupa"
+		Prompt.Enabled = MountedHorse == nil and Owner ~= nil and Model:GetAttribute(Slot) == nil
 	end
 end
 
@@ -64,20 +68,22 @@ local function GaitAction(_Name: string, State: Enum.UserInputState, Input: Inpu
 	return Enum.ContextActionResult.Sink
 end
 
-local function SetControlledHorse(Model: Model?)
-	if ControlledHorse == Model then
+local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
+	local DriverHorse = if IsDriver then Model else nil
+	if MountedHorse == Model and ControlledHorse == DriverHorse then
 		return
 	end
 
 	HorseMountedAnimationController.Reset(MountedAnimation)
-	ControlledHorse = Model
-	Grounding = if Model then HorseGrounding.Create(Model) else nil
-	local Stats = if Model then HorseConfig.GetTier(Model:GetAttribute("HorseTier")) else nil
+	MountedHorse = Model
+	ControlledHorse = DriverHorse
+	Grounding = if DriverHorse then HorseGrounding.Create(DriverHorse) else nil
+	local Stats = if DriverHorse then HorseConfig.GetTier(DriverHorse:GetAttribute("HorseTier")) else nil
 	Gait = if Stats then HorseGaitController.Create(Stats.Speed) else nil
-	Avoidance = if Model then HorseAvoidanceController.Create() else nil
+	Avoidance = if DriverHorse then HorseAvoidanceController.Create() else nil
 	table.clear(ShiftKeys)
-	Steering = if Model and Model.PrimaryPart
-		then HorseSteeringController.Create(Model.PrimaryPart.CFrame, Model.PrimaryPart.AssemblyLinearVelocity) else nil
+	local Root = DriverHorse and DriverHorse.PrimaryPart
+	Steering = if Root then HorseSteeringController.Create(Root.CFrame, Root.AssemblyLinearVelocity) else nil
 	ContextActionService:UnbindAction("DismountHorse")
 	ContextActionService:UnbindAction("HorseGait")
 	DeviceController:UnbindAction("DismountHorse")
@@ -88,15 +94,20 @@ local function SetControlledHorse(Model: Model?)
 			"DismountHorse", DismountAction, false, Enum.ContextActionPriority.High.Value + 1,
 			HorseConfig.DismountKey, Enum.KeyCode.ButtonB
 		)
-		ContextActionService:BindActionAtPriority("HorseGait", GaitAction, false,
-			Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonA)
-
 		DeviceController:BindAction("DismountHorse", function(State: Enum.UserInputState)
 			DismountAction("DismountHorse", State)
 		end, "Dismount", UDim2.fromScale(0.925, 0.9), true)
+	end
+	if DriverHorse then
+		ContextActionService:BindActionAtPriority("HorseGait", GaitAction, false,
+			Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonA)
 		DeviceController:BindAction("HorseGait", function(State: Enum.UserInputState)
 			GaitAction("HorseGait", State)
 		end, "Galopar", UDim2.fromScale(0.625, 0.9), true)
+	end
+
+	for Horse in HorseConnections do
+		UpdatePrompt(Horse)
 	end
 end
 
@@ -107,17 +118,19 @@ local function TrackHorse(Instance: Instance)
 
 	local Model = Instance
 	local function Update()
-		UpdatePrompt(Model)
-		if Model:GetAttribute("RiderUserId") == LocalPlayer.UserId then
-			SetControlledHorse(Model)
-		elseif ControlledHorse == Model then
-			SetControlledHorse(nil)
+		local IsDriver = Model:GetAttribute("RiderUserId") == LocalPlayer.UserId
+		if IsDriver or Model:GetAttribute("PassengerUserId") == LocalPlayer.UserId then
+			SetMountedHorse(Model, IsDriver)
+		elseif MountedHorse == Model then
+			SetMountedHorse(nil)
 		end
+		UpdatePrompt(Model)
 	end
 
 	local Connections = {
 		Model:GetAttributeChangedSignal("OwnerUserId"):Connect(Update),
 		Model:GetAttributeChangedSignal("RiderUserId"):Connect(Update),
+		Model:GetAttributeChangedSignal("PassengerUserId"):Connect(Update),
 		Model:GetPropertyChangedSignal("PrimaryPart"):Connect(Update),
 	}
 	HorseConnections[Model] = Connections
@@ -133,7 +146,7 @@ end
 local function Simulate(DeltaTime: number)
 	local Model = ControlledHorse
 	local Character = LocalPlayer.Character
-	HorseMountedAnimationController.Update(MountedAnimation, Character, Model)
+	HorseMountedAnimationController.Update(MountedAnimation, Character, MountedHorse)
 
 	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Model and Model.PrimaryPart
@@ -197,6 +210,10 @@ function HorseController.KnitStart()
 
 	CollectionService:GetInstanceAddedSignal(HorseConfig.Tag):Connect(TrackHorse)
 	CollectionService:GetInstanceRemovedSignal(HorseConfig.Tag):Connect(function(Instance: Instance)
+		if not Instance:IsA("Model") then
+			return
+		end
+
 		-- Streaming can remove a tag without destroying the instance.
 		local Connections = HorseConnections[Instance]
 		if Connections then
@@ -206,8 +223,8 @@ function HorseController.KnitStart()
 			HorseConnections[Instance] = nil
 		end
 
-		if ControlledHorse == Instance then
-			SetControlledHorse(nil)
+		if MountedHorse == Instance then
+			SetMountedHorse(nil)
 		end
 	end)
 	for _, Model in CollectionService:GetTagged(HorseConfig.Tag) do
@@ -215,7 +232,7 @@ function HorseController.KnitStart()
 	end
 
 	LocalPlayer.CharacterRemoving:Connect(function()
-		SetControlledHorse(nil)
+		SetMountedHorse(nil)
 	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(ShiftKeys)
