@@ -104,8 +104,9 @@ return {
 	},
 
 	Realm = {
-		Removable = {},
+		RemovedRocks = {},
 		PlacedObjects = {},
+		TemplateStructures = {},
 		Spawn = {},
 		Storage = {},
 		PendingResourceRefunds = {},

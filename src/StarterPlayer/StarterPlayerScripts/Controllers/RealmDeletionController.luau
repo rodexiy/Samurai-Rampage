@@ -48,10 +48,7 @@ end
 
 function RealmDeletionController:Delete(Object: PVInstance): boolean
 	local Realm = Editor:GetRealm()
-	local Objects = Realm and Realm:FindFirstChild("PlacedObjects")
-	if Pending or not Editor:IsOpen() or not Objects or Object.Parent ~= Objects
-		or Object:GetAttribute("RealmId") ~= Players.LocalPlayer.UserId
-		or typeof(Object:GetAttribute("PlacementId")) ~= "string" then
+	if Pending or not Editor:IsOpen() or not Realm or not Building.IsEditableObject(Realm, Object, Players.LocalPlayer.UserId) then
 		return false
 	end
 
@@ -99,8 +96,7 @@ local function Step()
 		SetTarget(nil)
 		return
 	end
-	local Object = Pointer:GetTarget(Realm)
-	SetTarget(if Object and Object:GetAttribute("PlacementId") ~= Building.SpawnPlacementId then Object else nil)
+	SetTarget(Pointer:GetTarget(Realm))
 end
 
 function RealmDeletionController:Start(): boolean

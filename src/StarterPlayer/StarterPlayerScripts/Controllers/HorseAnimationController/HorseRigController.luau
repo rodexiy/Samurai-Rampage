@@ -11,6 +11,7 @@ local HorseExpressionController = require(Players.LocalPlayer.PlayerScripts.Clie
 local HorseSpringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseSpringController)
 local HorseHoofSoundController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseHoofSoundController)
 local HorseMovementEffectsController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseMovementEffectsController)
+local HorseClipController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseClipController)
 local Settings = HorseConfig.Animation
 local Running = Settings.Running
 local MinimumSupportNormal = math.cos(HorseConfig.Grounding.MaximumSupportSlope)
@@ -40,6 +41,7 @@ export type Joint = {
 	Point: Vector2,
 }
 export type Foot = {
+	Prefix: string,
 	Target: Attachment,
 	Hoof: Bone,
 	Joints: { Joint },
@@ -105,6 +107,8 @@ export type Rig = {
 	BodyPitchVelocity: number,
 	TailMotion: HorseTailController.State,
 	Expression: HorseExpressionController.State,
+	Clips: HorseClipController.State,
+	UsingClip: boolean,
 	Motion: HorseMotionController.State,
 	MotionTime: number,
 	Poses: { Pose },
@@ -209,22 +213,40 @@ local function ClearContacts(Rig: Rig)
 	Rig.PredictionElapsed = Settings.Prediction.Interval
 end
 
+local function RestoreClipPose(Rig: Rig)
+	-- Animation tracks can key bones the procedural rig leaves alone, including the tail.
+	for Bone, Transform in Rig.Original do
+		if Bone.Parent then
+			Bone.Transform = Transform
+		end
+	end
+end
+
 function HorseRigController.SetQuality(Rig: Rig, Quality: number)
 	if Rig.Quality == Quality then
 		return
 	end
 
 	Rig.Quality = Quality
-	if Quality == 0 and Rig.SpeedEffect then
-		HorseMovementEffectsController.SetSpeedEnabled(Rig.SpeedEffect, false)
+	if Quality == 0 then
+		HorseClipController.Stop(Rig.Clips)
+		if Rig.UsingClip then
+			RestoreClipPose(Rig)
+			Rig.UsingClip = false
+		end
+		if Rig.SpeedEffect then
+			HorseMovementEffectsController.SetSpeedEnabled(Rig.SpeedEffect, false)
+		end
 	end
 	HorseRiderController.Reset(Rig.Rider)
 	HorseRiderController.Reset(Rig.Passenger)
 	for _, Foot in Rig.Feet do
 		Foot.SolverEnabled = Quality == 2
 	end
-	for _, Pose in Rig.Poses do
-		Pose.Bone.Transform = Pose.Transform
+	if not Rig.UsingClip then
+		for _, Pose in Rig.Poses do
+			Pose.Bone.Transform = Pose.Transform
+		end
 	end
 
 	ClearContacts(Rig)
@@ -267,7 +289,7 @@ local function CreateFoot(Rig: Rig, Bones: { [string]: Bone }, Definition: any):
 	end
 
 	return {
-		Target = Target, Hoof = Hoof, Joints = Joints, Rest = Rest, SolveRoot = SolveRoot, ShoulderAngle = 0,
+		Prefix = Definition.Prefix, Target = Target, Hoof = Hoof, Joints = Joints, Rest = Rest, SolveRoot = SolveRoot, ShoulderAngle = 0,
 		Sound = HorseHoofSoundController.Create(Rig.Root, Definition.Prefix),
 		ShoeEffect = HorseMovementEffectsController.CreateShoe(Rig.Targets, Definition.Prefix),
 		MaximumReach = Length * Settings.MaximumLegExtension,
@@ -353,6 +375,7 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		BodyPitch = 0, BodyPitchVelocity = 0,
 		TailMotion = HorseTailController.Create(Root, Bones, Original),
 		Expression = HorseExpressionController.Create(Root, Bones, Original),
+		Clips = HorseClipController.Create(Model), UsingClip = false,
 		Motion = HorseMotionController.Create(), MotionTime = 0,
 		Poses = Poses, Original = Original, Feet = {}, Targets = Targets, Params = Params, Scale = Scale,
 		SpeedEffect = HorseMovementEffectsController.CreateSpeed(Targets, Scale),
@@ -1067,17 +1090,37 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 	local Tier = Rig.Model:GetAttribute("HorseTier")
 	HorseMotionController.Update(Rig.Motion, Rig.Speed, Rig.Scale, if typeof(Tier) == "number" then Tier else nil, DeltaTime)
 	Rig.Gallop, Rig.Sprint = Rig.Motion.Gallop, Rig.Motion.Sprint
+	local Galloping = Rig.Gallop >= GALLOP_EFFECT_WEIGHT
+	local Locomotion: HorseClipController.Locomotion? = nil
+	if Quality == 1 and not Rig.Resting then
+		Locomotion = if Galloping then "Run" else "Walk"
+	end
+	local PreviousClip = Rig.Clips.Active
+	local UsingClip = HorseClipController.Update(Rig.Clips, Rig.Root, Rig.Params, Now, Locomotion, Rig.Resting, Rig.Speed, Rig.Scale)
+	local ClipChanged = PreviousClip ~= Rig.Clips.Active
+	if UsingClip ~= Rig.UsingClip then
+		Rig.UsingClip = UsingClip
+		Rig.GaitBounce = 0
+		RestoreClipPose(Rig)
+		ClearContacts(Rig)
+		if not UsingClip and not Rig.Resting then
+			StartWalking(Rig)
+		end
+	end
+
 	local Frequency = Rig.Motion.Frequency
 	Rig.Frequency = Frequency
 	if Rig.Speed > Settings.MoveThreshold then
 		Rig.Phase = (Rig.Phase + Frequency * DeltaTime) % 1
-		for _, Foot in Rig.Feet do
-			local Offset = HorseMotionController.Phase(Rig.Motion, Foot.Phase, Foot.GallopPhase, Foot.RunPhase)
-			local Predicted = (Foot.Cycle + Frequency * DeltaTime) % 1
-			local Error = (Rig.Phase + Offset - Predicted + 0.5) % 1 - 0.5
-			-- Retiming never rewinds a leg or resets its planted contact.
-			local Limit = Frequency * 0.45 * DeltaTime
-			Foot.Cycle = (Predicted + math.clamp(Error, -Limit, Limit)) % 1
+		if not UsingClip then
+			for _, Foot in Rig.Feet do
+				local Offset = HorseMotionController.Phase(Rig.Motion, Foot.Phase, Foot.GallopPhase, Foot.RunPhase)
+				local Predicted = (Foot.Cycle + Frequency * DeltaTime) % 1
+				local Error = (Rig.Phase + Offset - Predicted + 0.5) % 1 - 0.5
+				-- Retiming never rewinds a leg or resets its planted contact.
+				local Limit = Frequency * 0.45 * DeltaTime
+				Foot.Cycle = (Predicted + math.clamp(Error, -Limit, Limit)) % 1
+			end
 		end
 	end
 
@@ -1085,7 +1128,7 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 	Rig.PredictionElapsed += DeltaTime
 	local Probe = Rig.ProbeElapsed >= Settings.FullInterval
 	local Predict = Settings.Prediction.Enabled and Rig.PredictionElapsed >= Settings.Prediction.Interval
-	if Quality == 2 and (Rig.Smooth or Probe) then
+	if not UsingClip and Quality == 2 and (Rig.Smooth or Probe) then
 		local Stance = GetContactStance(Rig, Frequency)
 		local Normal = Vector3.zero
 		local Contacts = 0
@@ -1110,30 +1153,38 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 		HorseTerrainPredictionController.UpdateBody(Rig.Prediction, Rig.PredictionContacts, Rig.Scale, DeltaTime, false)
 	end
 
-	PoseBody(Rig, DeltaTime, Now, LookDirection)
+	if not UsingClip then
+		PoseBody(Rig, DeltaTime, Now, LookDirection)
+	end
 	local Cache: { [Instance]: CFrame } = {}
 	local SaddleFrame = GetBoneFrame(Rig.SaddleBone, Cache)
 	Rig.SaddleMotion = Rig.Root.CFrame:ToObjectSpace(SaddleFrame) * Rig.SaddleRest:Inverse()
 	HorseRiderController.Update(Rig.Rider, Rig.Model, Rig.SaddleMotion)
 	HorseRiderController.Update(Rig.Passenger, Rig.Model, Rig.SaddleMotion)
-	local Galloping = Rig.Gallop >= GALLOP_EFFECT_WEIGHT
 	if Rig.SpeedEffect then
 		local ShowSpeed = Galloping and typeof(Rig.Model:GetAttribute("RiderUserId")) == "number"
 		HorseMovementEffectsController.UpdateSpeed(Rig.SpeedEffect, CFrame.new(SaddleFrame.Position) * Frame.Rotation, ShowSpeed)
 	end
 
 	for _, Foot in Rig.Feet do
-		-- Support transforms can change between the 30 Hz ground probes.
-		if Foot.Grounded and not Foot.InSwing then
-			local Plant = GetPlant(Foot)
-			if Plant then
-				Foot.LastTarget = Plant
-				Foot.Target.WorldPosition = Plant
+		if UsingClip then
+			if ClipChanged then
+				HorseHoofSoundController.Reset(Foot.Sound)
 			end
-		end
+			Foot.Cycle = HorseClipController.GetFootCycle(Rig.Clips, Foot.Prefix) or Foot.Cycle
+		else
+			-- Support transforms can change between the 30 Hz ground probes.
+			if Foot.Grounded and not Foot.InSwing then
+				local Plant = GetPlant(Foot)
+				if Plant then
+					Foot.LastTarget = Plant
+					Foot.Target.WorldPosition = Plant
+				end
+			end
 
-		SolveLeg(Rig, Foot, Cache, DeltaTime)
-		PoseShoulder(Rig, Foot, DeltaTime)
+			SolveLeg(Rig, Foot, Cache, DeltaTime)
+			PoseShoulder(Rig, Foot, DeltaTime)
+		end
 		local Hit = HorseHoofSoundController.Update(Foot.Sound, Foot, Rig.Root, Rig.Params, Rig.Speed, Rig.Sprint, DeltaTime)
 		if Galloping and Hit and Foot.ShoeEffect and HorseConfig.HoofSounds.SoftMaterials[Hit.Material] then
 			local Position = if Foot.SolverEnabled then Foot.LastTarget else Hit.Position
@@ -1144,17 +1195,22 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 end
 
 function HorseRigController.Destroy(Rig: Rig)
+	HorseClipController.Destroy(Rig.Clips)
 	HorseRiderController.Reset(Rig.Rider)
 	HorseRiderController.Reset(Rig.Passenger)
 	for _, Foot in Rig.Feet do
 		HorseHoofSoundController.Destroy(Foot.Sound)
 	end
-	for _, Pose in Rig.Poses do
-		if Pose.Bone.Parent then
-			Pose.Bone.Transform = Pose.Transform
+	if Rig.UsingClip then
+		RestoreClipPose(Rig)
+	else
+		for _, Pose in Rig.Poses do
+			if Pose.Bone.Parent then
+				Pose.Bone.Transform = Pose.Transform
+			end
 		end
 	end
-	Rig.Targets:Destroy()
+	HorseMovementEffectsController.Destroy(Rig.Targets, Rig.SpeedEffect)
 end
 
 return HorseRigController

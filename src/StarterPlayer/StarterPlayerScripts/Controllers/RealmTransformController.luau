@@ -117,9 +117,6 @@ local function Refresh()
 		table.insert(Exclude, Player.Character)
 	end
 	Valid = Building.IsClear(Realm, Bounds, Frame, Exclude, true)
-	if Valid and Object and Object:GetAttribute("PlacementId") == Building.SpawnPlacementId then
-		Valid = Building.IsTerrainClear(Realm, Box, Bounds.Size)
-	end
 	if Highlight then
 		Highlight.Enabled = not Valid
 	end

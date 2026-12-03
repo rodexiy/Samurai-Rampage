@@ -48,80 +48,91 @@ local WAVES = table.freeze({
 	createWave(140, 0.12, Vector2.new(-1, -0.5)),
 })
 
-local areas = {}
-local activeWaveZones: Instance? = nil
+local function trackWaveZones(container: Instance): { BasePart }
+	local areas: { BasePart } = {}
+	local activeFolder: Instance?
+	local addedConnection: RBXScriptConnection?
+	local removedConnection: RBXScriptConnection?
 
-local function bindWaveZones(waveZones: Instance)
-	if waveZones == activeWaveZones then
-		return
+	local function addArea(child: Instance)
+		if child:IsA("BasePart") then
+			table.insert(areas, child)
+		end
 	end
 
-	activeWaveZones = waveZones
-	table.clear(areas)
-
-	for _, child in waveZones:GetChildren() do
-		table.insert(areas, child)
+	local function removeArea(child: Instance)
+		if child:IsA("BasePart") then
+			local index = table.find(areas, child)
+			if index then
+				table.remove(areas, index)
+			end
+		end
 	end
 
-	waveZones.ChildAdded:Connect(function(child)
-		if waveZones ~= activeWaveZones then
+	local function bind(waveZones: Instance?)
+		if addedConnection and removedConnection then
+			addedConnection:Disconnect()
+			removedConnection:Disconnect()
+		end
+
+		activeFolder = waveZones
+		table.clear(areas)
+		if not waveZones then
 			return
 		end
 
-		table.insert(areas, child)
-	end)
-
-	waveZones.ChildRemoved:Connect(function(child)
-		if waveZones ~= activeWaveZones then
-			return
+		for _, child in waveZones:GetChildren() do
+			addArea(child)
 		end
-
-		local index = table.find(areas, child)
-		if index then
-			table.remove(areas, index)
-		end
-	end)
-end
-
-local function tryBindWaveZones(container: Instance)
-	local waveZones = container:FindFirstChild("WaveZones")
-	if waveZones then
-		bindWaveZones(waveZones)
+		addedConnection = waveZones.ChildAdded:Connect(addArea)
+		removedConnection = waveZones.ChildRemoved:Connect(removeArea)
 	end
 
-	container.ChildAdded:Connect(function(child)
+	container.ChildAdded:Connect(function(child: Instance)
 		if child.Name == "WaveZones" then
-			bindWaveZones(child)
+			bind(child)
 		end
 	end)
+	container.ChildRemoved:Connect(function(child: Instance)
+		if child == activeFolder then
+			bind(container:FindFirstChild("WaveZones"))
+		end
+	end)
+	bind(container:FindFirstChild("WaveZones"))
+
+	return areas
 end
 
--- Support both locations because OceanService currently refers to Workspace,
--- while older versions of this module looked in ReplicatedStorage.
-tryBindWaveZones(ReplicatedStorage)
-tryBindWaveZones(workspace)
+local workspaceAreas = trackWaveZones(workspace)
+local replicatedAreas = trackWaveZones(ReplicatedStorage)
 
-local function getIntensity(position: Vector3): number
+local function getAreaIntensity(position: Vector3, areas: { BasePart }): number?
 	for _, area in areas do
-		if not area:IsA("BasePart") then
-			continue
-		end
-
 		local radius = area:GetAttribute("Radius")
-		local intensity = area:GetAttribute("Intensity")
-		if typeof(radius) ~= "number" or radius <= 0 or typeof(intensity) ~= "number" then
+		if typeof(radius) ~= "number" or radius <= 0 then
 			continue
 		end
 
 		local offset = position - area.Position
 		local distanceSquared = offset:Dot(offset)
 		if distanceSquared <= radius * radius then
-			local alpha = 1 - math.sqrt(distanceSquared) / radius
+			local intensity = area:GetAttribute("Intensity")
+			if typeof(intensity) ~= "number" then
+				continue
+			end
+
+			local innerRadius = area:GetAttribute("InnerRadius")
+			local inner = if typeof(innerRadius) == "number" and innerRadius > 0 and innerRadius < radius then innerRadius else 0
+			local alpha = (radius - math.max(math.sqrt(distanceSquared), inner)) / (radius - inner)
 			return 1 + (intensity - 1) * alpha
 		end
 	end
 
-	return 1
+	return nil
+end
+
+local function getIntensity(position: Vector3): number
+	return getAreaIntensity(position, workspaceAreas) or getAreaIntensity(position, replicatedAreas) or 1
 end
 
 function WaveFunction:GetDisplacement(position: Vector3, serverTime: number): Vector3

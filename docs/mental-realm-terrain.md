@@ -10,7 +10,7 @@ character, and restores the previous terrain before releasing the plot.
 The island is `ServerStorage.ServerAssets.RealmTemplate.MentalRealm`.
 Its source is `assets/terrain/MentalRealm.rbxm`, mapped into that folder by
 Rojo without replacing the template's structures or resources. It contains
-2,090,286 voxels (612 x 264 x 828 studs), prepared as 24 native terrain chunks.
+799,800 voxels (620 x 96 x 860 studs), prepared as 12 native terrain chunks.
 No asset download or DataStore request is needed during play.
 
 The template can be a Folder or Model. Its embedded `MentalRealm` TerrainRegion

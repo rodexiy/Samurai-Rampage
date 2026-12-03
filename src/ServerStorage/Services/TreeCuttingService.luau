@@ -16,7 +16,7 @@ type State = { Profile: Profile, Hits: number, MaxHits: number, Sides: { number 
 
 local States: { [Model]: State } = {}
 local Cooldowns: { [Player]: number } = {}
-local ResourceService, RealmService, SoundEffectService, TreePhysicsService
+local ResourceService, RealmService, SoundEffectService, TreePhysicsService, RenderService
 
 local function IsTrunk(Part: BasePart): boolean
 	return string.find(Part.Name, "Trunk", 1, true) ~= nil
@@ -184,7 +184,7 @@ function TreeCuttingService:Fell(Player: Player, Tree: Model, State: State, Dire
 	end)
 end
 
-function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Position: Vector3): boolean
+function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Position: Vector3, Normal: Vector3?): boolean
 	if not Tree:IsDescendantOf(workspace) or not Trunk:IsDescendantOf(Tree) or not IsTrunk(Trunk) then
 		return false
 	end
@@ -256,6 +256,13 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 		Height = Opening,
 		Felling = State.Hits >= State.MaxHits,
 	})
+
+	local SurfaceNormal = Normal or Direction.Unit
+	local Up = if math.abs(SurfaceNormal.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis
+	RenderService:RenderForAllPlayers("Resource", "Axe", {
+		Character = Character,
+		ImpactCFrame = CFrame.lookAlong(Position, -SurfaceNormal, Up),
+	})
 	SoundEffectService:PlayRandomFromFolder("ChopTree", true, Tree)
 
 	if State.Hits >= State.MaxHits then
@@ -302,7 +309,7 @@ function TreeCuttingService:Swing(Player: Player, Character: Model)
 			continue
 		end
 		local Hit = workspace:Raycast(Root.Position, Offset.Unit * Config.AxeReach, RayParams)
-		if Hit and self:Hit(Player, Tree, Hit.Instance, Hit.Position) then
+		if Hit and self:Hit(Player, Tree, Hit.Instance, Hit.Position, Hit.Normal) then
 			Seen[Tree] = true
 		end
 	end
@@ -313,6 +320,7 @@ function TreeCuttingService.KnitInit()
 	RealmService = Knit.GetService("RealmService")
 	SoundEffectService = Knit.GetService("SoundEffectService")
 	TreePhysicsService = Knit.GetService("TreePhysicsService")
+	RenderService = Knit.GetService("RenderService")
 end
 
 function TreeCuttingService.KnitStart()

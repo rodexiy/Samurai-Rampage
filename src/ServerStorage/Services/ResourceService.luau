@@ -13,8 +13,8 @@ local PickableService
 local ItemService
 local InventoryService
 local QuestService
-local RealmService
 local MissionBoardService
+local RealmService
 
 local ResourceTypes = {
 	NormalTree = {
@@ -23,6 +23,15 @@ local ResourceTypes = {
 			{ Name = "WoodLog", Amount = { 4, 8 }, Weight = 100 },
 		},
 		RespawnTime = { 60, 60 },
+	},
+
+	Rock = {
+		Name = "Rock",
+		Rewards = {
+			{ Name = "Stone", Amount = { 4, 6 }, Weight = 100 },
+		},
+		RespawnTime = { 5, 10 },
+		DestroyOnBreak = true,
 	},
 
 	Iron = {
@@ -66,49 +75,55 @@ local FadeOutInfo = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection
 
 function ResourceService:BreakAnimation(Resource: Model)
 	task.spawn(function()
-		local Clone = Resource:Clone()
-
-		for _, Part in Resource:GetDescendants() do
-			if Part:IsA("BasePart") then
-				Part:RemoveTag("WindShake")
-				Part.Anchored = false
-				Part.CanCollide = true
-				Part.CollisionGroup = "Debris"
-				Part.Transparency = 0.5
-			end
+		for _, Part in Resource:QueryDescendants("BasePart") :: { BasePart } do
+			Part:RemoveTag("WindShake")
+			Part.Anchored = false
+			Part.CanCollide = true
+			Part.CollisionGroup = "Debris"
+			Part.Transparency = 0.5
 		end
 
-		local OldParent = Resource.Parent
 		Resource.Parent = workspace.VFX
 
 		task.wait(5)
 
-		for _, Part in Resource:GetDescendants() do
-			if Part:IsA("BasePart") then
-				TweenService:Create(Part, FadeOutInfo, { Transparency = 1 }):Play()
-				Debris:AddItem(Part, 3)
-			end
+		for _, Part in Resource:QueryDescendants("BasePart") :: { BasePart } do
+			TweenService:Create(Part, FadeOutInfo, { Transparency = 1 }):Play()
+			Debris:AddItem(Part, 3)
 		end
 
 		task.delay(3, function()
 			Resource:Destroy()
 		end)
-
-		if OldParent:IsAncestorOf(workspace.Realms) then
-			Clone:Destroy()
-			return
-		end
 	end)
 end
 
-function ResourceService:Respawn(Resource: Model, Parent: Instance, ResourceType: table)
-	local RespawnTime = math.random(ResourceType.RespawnTime[1], ResourceType.RespawnTime[2])
-	task.wait(RespawnTime)
+local function IsInWorkspace(Instance: Instance): boolean
+	return Instance == workspace or Instance:IsDescendantOf(workspace)
+end
 
-	Resource:SetAttribute("Health", Resource:GetAttribute("MaxHealth"))
-	Resource:SetAttribute("Broken", nil)
+function ResourceService:Respawn(Resource: Model, Parent: Instance, RespawnTime: { number })
+	if not IsInWorkspace(Parent) then
+		Resource:Destroy()
+		return
+	end
 
-	Resource.Parent = Parent
+	local Destroying: RBXScriptConnection
+	local Timer = task.delay(math.random(RespawnTime[1], RespawnTime[2]), function()
+		Destroying:Disconnect()
+		if not IsInWorkspace(Parent) then
+			Resource:Destroy()
+			return
+		end
+
+		Resource:SetAttribute("Health", Resource:GetAttribute("MaxHealth"))
+		Resource:SetAttribute("Broken", nil)
+		Resource.Parent = Parent
+	end)
+	Destroying = Parent.Destroying:Once(function()
+		task.cancel(Timer)
+		Resource:Destroy()
+	end)
 end
 
 local CustomFunctions = {
@@ -135,16 +150,34 @@ function ResourceService:BreakResource(
 	Resource: Model,
 	Options: { Animate: boolean?, RespawnTemplate: Model? }?
 )
-	local ResourceType = ResourceTypes[Resource.Name] or ResourceTypes["NormalTree"]
-	if not ResourceType then
+	local Parent = Resource.Parent
+	local Template = Options and Options.RespawnTemplate
+	if not Parent or not IsInWorkspace(Parent) then
+		if Template then
+			Template:Destroy()
+		end
 		return
 	end
 
-	local CustomFunction = CustomFunctions[Resource.Name] or CustomFunctions["NormalTree"]
-	CustomFunction(Player, Resource)
+	local ResourceType = ResourceTypes[Resource.Name] or ResourceTypes.NormalTree
+	local IsRealmRock = ResourceType == ResourceTypes.Rock and typeof(Resource:GetAttribute("RealmRockId")) == "string"
+	if IsRealmRock and not RealmService:RecordRockBreak(Player, Resource) then
+		Resource:SetAttribute("Health", 1)
+		Resource:SetAttribute("Broken", nil)
+		return
+	end
 
-	local Clone = if Options and Options.RespawnTemplate then Options.RespawnTemplate else Resource:Clone()
-	local OldParent = Resource.Parent
+	local Clone = if IsRealmRock then nil else Template or Resource:Clone()
+	local CustomFunction = CustomFunctions[Resource.Name]
+		or (ResourceType == ResourceTypes.NormalTree and CustomFunctions.NormalTree)
+	if CustomFunction then
+		CustomFunction(Player, Resource)
+	end
+
+	if ResourceType.DestroyOnBreak then
+		Resource:Destroy()
+	end
+
 	for _ in ResourceType.Rewards do
 		local ItemName, Amount = RewardService:GetRandomRewardFromWeight(ResourceType.Rewards)
 		local Item = ItemService:CreateItem(ItemName, Amount)
@@ -163,21 +196,11 @@ function ResourceService:BreakResource(
 	end
 
 	QuestService:CallQuestFunction(Player, "BreakResource", ResourceType.Name)
-	RealmService:BreakResource(Player, Resource)
-	if not Options or Options.Animate ~= false then
+	if (not Options or Options.Animate ~= false) and Resource.Parent == Parent then
 		ResourceService:BreakAnimation(Resource)
 	end
-
-	if not OldParent:IsDescendantOf(workspace.Realms) then
-		if Options and Options.Animate == false then
-			task.spawn(function()
-				ResourceService:Respawn(Clone, OldParent, ResourceType)
-			end)
-		else
-			ResourceService:Respawn(Clone, OldParent, ResourceType)
-		end
-	else
-		Clone:Destroy()
+	if Clone then
+		ResourceService:Respawn(Clone, Parent, ResourceType.RespawnTime)
 	end
 end
 

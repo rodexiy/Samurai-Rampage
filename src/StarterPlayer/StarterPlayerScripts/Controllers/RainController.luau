@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local RainExposure = require(ReplicatedStorage.Shared.Utils.RainExposure)
 
@@ -16,6 +17,19 @@ local SPAWN_HEIGHT = 30
 local FALL_DISTANCE = 120
 local DROP_SPEED = 180
 local DROP_CLEARANCE = 0.75
+local AUDIO_SAMPLE_INTERVAL = 0.25
+local INDOOR_VOLUME = 0.4
+local INDOOR_HIGH_GAIN = -16
+local INDOOR_MID_GAIN = -6
+local MIX_TRANSITION = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local ROOF_RAY = Vector3.yAxis * 64
+local COVER_SAMPLE_OFFSETS = {
+	Vector3.zero,
+	Vector3.xAxis * 6,
+	-Vector3.xAxis * 6,
+	Vector3.zAxis * 6,
+	-Vector3.zAxis * 6,
+}
 
 type Sample = {
 	Drop: ParticleEmitter,
@@ -23,6 +37,99 @@ type Sample = {
 	Splash: ParticleEmitter?,
 	SplashPoint: Attachment?,
 }
+
+local function configureFilter(Params: RaycastParams, Anchor: BasePart, Character: Model?)
+	local Excluded: { Instance } = { Anchor }
+	if Character then
+		table.insert(Excluded, Character)
+	end
+	RainExposure.ConfigureFilter(Params, Excluded)
+end
+
+local function getListenerPosition(Character: Model?, Camera: Camera?): Vector3?
+	if Character then
+		local Head = Character:FindFirstChild("Head")
+		if Head and Head:IsA("BasePart") then
+			return Head.Position
+		end
+		if Character.PrimaryPart then
+			return Character.PrimaryPart.Position
+		end
+	end
+
+	return if Camera then Camera.CFrame.Position else nil
+end
+
+local function getCoverage(Position: Vector3, Params: RaycastParams): number
+	local Covered = 0
+	for _, Offset in COVER_SAMPLE_OFFSETS do
+		if workspace:Raycast(Position + Offset, ROOF_RAY, Params) then
+			Covered += 1
+		end
+	end
+	return Covered / #COVER_SAMPLE_OFFSETS
+end
+
+local function startAudio(
+	Template: Sound,
+	Position: Vector3?,
+	Params: RaycastParams
+): ((Vector3) -> (), () -> ())
+	local Sound = Template:Clone()
+	local Equalizer = Instance.new("EqualizerSoundEffect")
+	Equalizer.Name = "RainMuffle"
+	Equalizer.LowGain = 0
+	Equalizer.Parent = Sound
+
+	local OutdoorVolume = Sound.Volume
+	local Coverage = if Position then getCoverage(Position, Params) else 0
+	local VolumeTween: Tween?
+	local EqualizerTween: Tween?
+
+	local function volumeFor(Cover: number): number
+		return OutdoorVolume * (1 + (INDOOR_VOLUME - 1) * Cover)
+	end
+
+	Sound.Volume = volumeFor(Coverage)
+	Equalizer.HighGain = INDOOR_HIGH_GAIN * Coverage
+	Equalizer.MidGain = INDOOR_MID_GAIN * Coverage
+	Sound.Parent = SoundService
+	Sound:Play()
+
+	local function update(Listener: Vector3)
+		local Target = getCoverage(Listener, Params)
+		if Target == Coverage then
+			return
+		end
+		Coverage = Target
+
+		if VolumeTween then
+			VolumeTween:Cancel()
+		end
+		if EqualizerTween then
+			EqualizerTween:Cancel()
+		end
+		VolumeTween = TweenService:Create(Sound, MIX_TRANSITION, { Volume = volumeFor(Target) })
+		EqualizerTween = TweenService:Create(Equalizer, MIX_TRANSITION, {
+			HighGain = INDOOR_HIGH_GAIN * Target,
+			MidGain = INDOOR_MID_GAIN * Target,
+		})
+		VolumeTween:Play()
+		EqualizerTween:Play()
+	end
+
+	local function stop()
+		if VolumeTween then
+			VolumeTween:Cancel()
+		end
+		if EqualizerTween then
+			EqualizerTween:Cancel()
+		end
+		Sound:Destroy()
+	end
+
+	return update, stop
+end
 
 local function createEmitter(Template: ParticleEmitter, Anchor: BasePart): (ParticleEmitter, Attachment)
 	local Point = Instance.new("Attachment")
@@ -110,42 +217,55 @@ function RainController.Start(Template: Model): (() -> ())?
 		Anchor.Position = Camera.CFrame.Position
 	end
 	Anchor.Parent = workspace
-	local Sound = if SoundTemplate then SoundTemplate:Clone() else nil
-	if Sound then
-		Sound.Parent = SoundService
-		Sound:Play()
-	end
 
 	local RandomSource = Random.new()
 	local Params = RaycastParams.new()
+	local Player = Players.LocalPlayer
+	local UpdateSound: ((Vector3) -> ())?
+	local StopSound: (() -> ())?
+	if SoundTemplate then
+		configureFilter(Params, Anchor, Player.Character)
+		UpdateSound, StopSound = startAudio(SoundTemplate, getListenerPosition(Player.Character, Camera), Params)
+	end
+
 	local Elapsed = SAMPLE_INTERVAL
+	local AudioElapsed = 0
 	local Connection = RunService.Heartbeat:Connect(function(DeltaTime: number)
 		Elapsed += DeltaTime
+		AudioElapsed += DeltaTime
 		local CurrentCamera = workspace.CurrentCamera
-		if Elapsed < SAMPLE_INTERVAL or not CurrentCamera then
+		local UpdateVisuals = CurrentCamera ~= nil and Elapsed >= SAMPLE_INTERVAL
+		local SampleAudio = UpdateSound ~= nil and AudioElapsed >= AUDIO_SAMPLE_INTERVAL
+		if not UpdateVisuals and not SampleAudio then
 			return
 		end
-		Elapsed %= SAMPLE_INTERVAL
 
-		local Position = CurrentCamera.CFrame.Position
-		Anchor.Position = Position
-		local Excluded: { Instance } = { Anchor }
-		local Character = Players.LocalPlayer.Character
-		if Character then
-			table.insert(Excluded, Character)
+		local Character = Player.Character
+		configureFilter(Params, Anchor, Character)
+		if SampleAudio and UpdateSound then
+			AudioElapsed %= AUDIO_SAMPLE_INTERVAL
+			local Listener = getListenerPosition(Character, CurrentCamera)
+			if Listener then
+				UpdateSound(Listener)
+			end
 		end
-		RainExposure.ConfigureFilter(Params, Excluded)
-		for Index, Entry in Samples do
-			local Offset = sampleOffset(RandomSource, Index > NEAR_SAMPLES)
-			emitSample(Entry, Position + Offset, Params)
+
+		if UpdateVisuals and CurrentCamera then
+			Elapsed %= SAMPLE_INTERVAL
+			local Position = CurrentCamera.CFrame.Position
+			Anchor.Position = Position
+			for Index, Entry in Samples do
+				local Offset = sampleOffset(RandomSource, Index > NEAR_SAMPLES)
+				emitSample(Entry, Position + Offset, Params)
+			end
 		end
 	end)
 
 	return function()
 		Connection:Disconnect()
 		Anchor:Destroy()
-		if Sound then
-			Sound:Destroy()
+		if StopSound then
+			StopSound()
 		end
 	end
 end

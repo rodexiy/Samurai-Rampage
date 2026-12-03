@@ -43,7 +43,6 @@ function RealmPointerController:GetTarget(Realm: Model, Position: Vector2?): PVI
 		return nil
 	end
 	local Objects = Realm:FindFirstChild("PlacedObjects")
-	local Spawn = Building.GetSpawn(Realm)
 	local Ray = self:GetRay(Position)
 	if not Ray then
 		return nil
@@ -61,7 +60,7 @@ function RealmPointerController:GetTarget(Realm: Model, Position: Vector2?): PVI
 	for _ = 1, 16 do
 		local Hit = workspace:Raycast(Ray.Origin, Ray.Direction * 2048, Params)
 		local Object: Instance? = Hit and Hit.Instance
-		while Object and Object ~= Realm and Object ~= Spawn and (not Objects or Object.Parent ~= Objects) do
+		while Object and Object ~= Realm and (not Objects or Object.Parent ~= Objects) do
 			Object = Object.Parent
 		end
 		if not Hit or not Object or not (Object:IsA("Model") or Object:IsA("BasePart"))

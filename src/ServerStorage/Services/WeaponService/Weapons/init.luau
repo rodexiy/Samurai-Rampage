@@ -338,6 +338,10 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 			end)
 		end
 
+		local function AnimalDamage(): number
+			return DamageService:CalculateDamage(Attacker, nil, 0, { "Weapon" }, WeaponSide)
+		end
+
 		if M1Config and M1Config.HitboxType == "Box" then
 			local TotalDuration = HitboxDuration
 			local Frames = M1Config.HitboxFrames or math.max(1, math.ceil(TotalDuration * 60))
@@ -345,6 +349,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 			local StopHitbox = HitboxService:CreatePartHitbox(Attacker, {
 				Size = M1Config.HitboxSize,
 				Frames = Frames,
+				AnimalDamage = AnimalDamage,
 				Data = {
 					Action = "Attack",
 				},
@@ -368,6 +373,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 		end, Cancel, {
 			HandHitbox = GetHitboxHand(M1Config),
 			Action = "Attack",
+			AnimalDamage = AnimalDamage,
 		})
 		TalentService:SetFeintCleanup(TalentAttack, StopHitbox or Cancel)
 	end)
@@ -469,6 +475,9 @@ Weapon.StrongAttack = function(Attacker: Model, _Data: { any })
 		end, Cancel, {
 			HandHitbox = GetHitboxHand(M2Config),
 			Action = "StrongAttack",
+			AnimalDamage = function(): number
+				return DamageService:CalculateDamage(Attacker, nil, 0, { "Weapon" }, WeaponSide) * DamageMultiplier
+			end,
 		})
 	end)
 end

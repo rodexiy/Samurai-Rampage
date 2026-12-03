@@ -86,20 +86,19 @@ function Meditate.callback(inputState: Enum.UserInputState)
 		return
 	end
 
-	local ray: RaycastResult = workspace:Raycast(Character.PrimaryPart.Position, Vector3.new(0, -3, 0), Params)
 	local IsInWisdomWorld = Character:GetAttribute("InWisdomWorld") or Player:GetAttribute("InWisdomWorld")
-
 	if IsInWisdomWorld then
 		return
 	end
-	if (not ray or not ray.Instance:FindFirstAncestor("Rugs"))
-		and not IsNearRug()
-		and not Player:GetAttribute("MeditateAnywhere")
-	then
-		return
+
+	if not Character:GetAttribute("InRealm") and not Player:GetAttribute("MeditateAnywhere") then
+		local Hit = workspace:Raycast(Character.PrimaryPart.Position, Vector3.new(0, -3, 0), Params)
+		if (not Hit or not Hit.Instance:FindFirstAncestor("Rugs")) and not IsNearRug() then
+			return
+		end
 	end
 
-	if not IsInWisdomWorld and Character.Humanoid.FloorMaterial == Enum.Material.Air then
+	if Character.Humanoid.FloorMaterial == Enum.Material.Air then
 		return
 	end
 

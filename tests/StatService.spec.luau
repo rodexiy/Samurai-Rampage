@@ -447,6 +447,23 @@ return function(Sources: { [string]: string }): string
 	Stats:SetMeditating(Trainee, false)
 	Check(WeaponStows == 1 and BowStows == 1 and not Defender:GetAttribute("WeaponEquipped")
 		and not Defender:GetAttribute("BowEquipped"), "Ending meditation must leave weapons stowed")
+
+	local BeforeRealmMeditation = Training.Spirit.XP
+	Defender.PrimaryPart.Position = VectorNew(2000, 0, 0)
+	Defender:SetAttribute("InRealm", true)
+	Defender:SetAttribute("RealmEditing", true)
+	Stats:SetMeditating(Trainee, true)
+	Check(not Defender:GetAttribute("Meditating"), "The realm exemption does not allow meditation while editing")
+	Defender:SetAttribute("RealmEditing", false)
+	Stats:SetMeditating(Trainee, true)
+	Check(Defender:GetAttribute("Meditating"), "Mental Realm players can meditate away from rugs without the pass")
+	Stats:SampleTraining(1)
+	Check(Training.Spirit.XP == BeforeRealmMeditation + Config.Training.Meditation, "Meditating in the Mental Realm grants spirit XP")
+	Defender:SetAttribute("InRealm", false)
+	Stats:SampleTraining(1)
+	Check(not Defender:GetAttribute("Meditating") and Training.Spirit.XP == BeforeRealmMeditation + Config.Training.Meditation,
+		"The realm exemption ends when the player leaves")
+
 	Skills:SetSkillData(Attacker, "TestArtifact", "Charge")
 	Skills:SetSkillData(Attacker, "TestArtifact", "Active")
 	Check(Profiles[AttackingPlayer].Stats.Spirit.XP == Config.Training.ArtifactSkill, "An artifact activation grants XP once across its states")

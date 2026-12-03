@@ -29,23 +29,24 @@ local DecorationAliases = {
 	["Utility/Storage/Wood Crate"] = true,
 }
 
+function RealmBuilding.GetStructures(Realm: Instance): Instance?
+	return Realm:FindFirstChild("Structures") or Realm:FindFirstChild("Structure")
+end
+
 function RealmBuilding.GetSpawn(Realm: Model): PVInstance?
-	local Structures = Realm:FindFirstChild("Structures") or Realm:FindFirstChild("Structure")
+	local Structures = RealmBuilding.GetStructures(Realm)
 	local Spawn = Structures and Structures:FindFirstChild("Spawn")
 	return if Spawn and (Spawn:IsA("Model") or Spawn:IsA("BasePart")) then Spawn else nil
 end
 
 function RealmBuilding.GetSpawnArrival(Frame: CFrame): CFrame
-	return Frame * CFrame.new(0, -2, -5)
+	return Frame * CFrame.new(0, -2, 0)
 end
 
 function RealmBuilding.IsEditableObject(Realm: Model, Object: PVInstance, OwnerId: number): boolean
 	local Id = Object:GetAttribute("PlacementId")
-	if typeof(Id) ~= "string" or Object:GetAttribute("RealmId") ~= OwnerId then
+	if typeof(Id) ~= "string" or Id == RealmBuilding.SpawnPlacementId or Object:GetAttribute("RealmId") ~= OwnerId then
 		return false
-	end
-	if Id == RealmBuilding.SpawnPlacementId then
-		return Object == RealmBuilding.GetSpawn(Realm)
 	end
 
 	local Objects = Realm:FindFirstChild("PlacedObjects")

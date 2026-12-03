@@ -1,7 +1,7 @@
 return {
 	Name = "Kitsune",
 	Weight = 3,
-	Skills = { "Shapeshift" },
+	Skills = { "Shapeshift", "KitsuneWisps" },
 	BaseStats = {
 		MaxHealth = 100,
 	},

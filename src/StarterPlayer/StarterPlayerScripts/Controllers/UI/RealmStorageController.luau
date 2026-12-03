@@ -32,7 +32,6 @@ local CellTemplate: Frame
 local Title: TextLabel
 local DimensionsLabel: TextLabel
 local Hint: TextLabel
-local TakeButton: TextButton
 local Cells: Frame
 local CellLayout: UIGridLayout
 local Items: Frame
@@ -71,7 +70,6 @@ local function SetSelection(Value: Selection?)
 	else
 		Hint.Text = "Select or drag an item"
 	end
-	TakeButton.Visible = Value ~= nil and Value.FromChest
 end
 
 function RealmStorageController:IsOpen(): boolean
@@ -287,8 +285,10 @@ function RealmStorageController:Configure(Main: ScreenGui, Inventory: Frame, Bac
 	Title = Storage.Title :: TextLabel
 	DimensionsLabel = Storage.Dimensions :: TextLabel
 	Hint = Storage.RotateHint :: TextLabel
-	TakeButton = Storage.RotateButton :: TextButton
-	TakeButton.Text = "TAKE"
+	local LegacyButton = Storage:FindFirstChild("RotateButton")
+	if LegacyButton then
+		LegacyButton:Destroy()
+	end
 	Scroll = Storage.ScrollWrapper.Scroll :: ScrollingFrame
 	Canvas = Scroll.GridCanvas :: Frame
 	CellTemplate = BackpackCell
@@ -308,7 +308,7 @@ function RealmStorageController:Configure(Main: ScreenGui, Inventory: Frame, Bac
 	end
 	Canvas.AnchorPoint = Vector2.zero
 	Canvas.Position = UDim2.fromScale(0, 0)
-	Hint.Size = UDim2.new(0.62, 0, Hint.Size.Y.Scale, Hint.Size.Y.Offset)
+	Hint.Size = UDim2.new(0.89, 0, Hint.Size.Y.Scale, Hint.Size.Y.Offset)
 	Hint.TextTruncate = Enum.TextTruncate.AtEnd
 	Hint.Visible = true
 	Scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
@@ -316,11 +316,6 @@ function RealmStorageController:Configure(Main: ScreenGui, Inventory: Frame, Bac
 	Scroll.ClipsDescendants = true
 	Storage.Visible = false
 	SetSelection(nil)
-	TakeButton.Activated:Connect(function()
-		if Selected and Selected.FromChest then
-			self:Submit("Withdraw", Selected.Item)
-		end
-	end)
 	Scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
 		if Token then
 			ResizeCanvas()

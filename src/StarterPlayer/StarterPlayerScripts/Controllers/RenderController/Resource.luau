@@ -1,22 +1,43 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
-
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local ResourceVFX = {}
 
 local RenderController = Knit.GetController("RenderController")
+local SoundEffectController = Knit.GetController("SoundEffectController")
 local ActiveShakes = setmetatable({}, { __mode = "k" })
 
-local Assets = game.ReplicatedStorage.Assets.VFX.Misc
-function ResourceVFX.Pick(RenderData)
-	local ResourceCFrame = RenderData.ResourceCFrame
+local Assets = ReplicatedStorage.Assets.VFX.Misc
 
-	local VFX = Assets.Pick:Clone()
-	VFX:PivotTo(ResourceCFrame)
+type ImpactData = { ImpactCFrame: CFrame }
+
+local function EmitImpact(Template: BasePart, Frame: CFrame): BasePart
+	local VFX = Template:Clone()
+	VFX.Anchored = true
+	VFX.CanCollide = false
+	VFX.CanTouch = false
+	VFX.CanQuery = false
+	VFX:PivotTo(Frame)
 	VFX.Parent = workspace.VFX
 
 	Debris:AddItem(VFX, 3)
 	RenderController:EmitParticles(VFX)
+
+	return VFX
+end
+
+function ResourceVFX.Pick(RenderData: ImpactData)
+	local VFX = EmitImpact(Assets.Pick, RenderData.ImpactCFrame)
+	SoundEffectController:PlayRandomFromFolder("PickaxeHit", true, VFX)
+end
+
+function ResourceVFX.Axe(RenderData: ImpactData)
+	local Template = Assets:FindFirstChild("Axe")
+	if Template and Template:IsA("BasePart") then
+		EmitImpact(Template, RenderData.ImpactCFrame)
+	end
 end
 
 function ResourceVFX.Shake(RenderData)

@@ -124,9 +124,6 @@ local function Step()
 			table.insert(Exclude, Player.Character)
 		end
 		Valid = CanAfford() and Building.CanUseSurface(Realm, Hit, Preview) and Building.IsClear(Realm, Bounds, Frame, Exclude)
-		if Valid and Moving and Moving:GetAttribute("PlacementId") == Building.SpawnPlacementId then
-			Valid = Building.IsTerrainClear(Realm, Box, Bounds.Size)
-		end
 	else
 		Preview:PivotTo(CFrame.new(Ray.Origin + Ray.Direction * 32))
 		Anchor.Position = Preview:GetPivot().Position - Vector3.yAxis * (Bounds.Size.Y / 2 + 1)

@@ -48,11 +48,11 @@ end
 
 function DamageService:CalculateDamage(
 	Attacker: Model,
-	Enemy: Model,
+	Enemy: Model?,
 	BaseDamage: number,
 	Multipliers: { string },
 	WeaponSide: string?
-)
+): number
 	local TotalStrength = 0
 	local TotalResistance = 0
 	for _, Multiplier in Multipliers do
@@ -71,9 +71,9 @@ function DamageService:CalculateDamage(
 
 		BaseDamage += NodeIncrease
 
-		local Resistance = DamageService:GetMultiplierTotalFromEquipments(Enemy, Multiplier .. "Resistance")
+		local Resistance = if Enemy then DamageService:GetMultiplierTotalFromEquipments(Enemy, Multiplier .. "Resistance") else 0
 		local Strength = DamageService:GetMultiplierTotalFromEquipments(Attacker, Multiplier .. "Strength")
-		if Multiplier == "Weapon" then
+		if Multiplier == "Weapon" and Enemy then
 			Resistance += StatService:GetLevel(Enemy, "Resistance") * Progression.Bonuses.Resistance.WeaponResistance
 		elseif Multiplier == "Artifact" then
 			Strength += StatService:GetLevel(Attacker, "Spirit") * Progression.Bonuses.Spirit.ArtifactStrength

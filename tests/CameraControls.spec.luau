@@ -9,6 +9,9 @@ return function(ProductionSource: string): string
 	Root.Anchored = false
 	Root.Parent = Character
 	Character.PrimaryPart = Root
+	local Torso = Instance.new("Part")
+	Torso.Anchored = true
+	Torso.Parent = Character
 	local HeadSubject = Instance.new("Part")
 	HeadSubject.Anchored = true
 	HeadSubject.Parent = Character
@@ -58,7 +61,7 @@ return function(ProductionSource: string): string
 		CameraUtils = Utils,
 		FirstPerson = { IsFirstPerson = function(): boolean return FirstPerson end },
 		Clock = function(): number return Now end,
-		Character = Character, Root = Root, Humanoid = Humanoid, HeadSubject = HeadSubject,
+		Character = Character, Root = Root, Torso = Torso, Humanoid = Humanoid, HeadSubject = HeadSubject,
 		Hotbar = { IsSelectingSlot = function(): boolean return Menu end },
 		HorseAnimation = { GetRiderGaitBounce = function(_Self: any, RiderRoot: BasePart): number
 			assert(RiderRoot == Root, "The camera requests gait motion for its own rider")
@@ -77,7 +80,7 @@ return function(ProductionSource: string): string
 	end
 	Source = string.gsub(Source, "return CameraController%s*$", [[
 Character, RootPart, Humanoid, HotbarController = Dependencies.Character, Dependencies.Root, Dependencies.Humanoid, Dependencies.Hotbar
-Torso, HeadSubject = Dependencies.Root, Dependencies.HeadSubject
+Torso, HeadSubject = Dependencies.Torso, Dependencies.HeadSubject
 HorseAnimationController = Dependencies.HorseAnimation
 return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=UpdateMenuMouse,
  ReleaseForced=ReleaseForcedMouse, ApplyForced=ApplyForcedShiftLock, ReleaseRotation=ReleaseFirstPersonRotation,
@@ -313,6 +316,43 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Camera.CameraType = Enum.CameraType.Scriptable
 		Test.Present(1 / 60)
 		Check(Camera.FieldOfView == 62 and Camera.CFrame == Native, "Scripted cameras take over without either mounted effect")
+
+		Character:SetAttribute("InHorse", false)
+		Camera.CameraType = Enum.CameraType.Custom
+		Camera.CameraSubject = HeadSubject
+		Root.CFrame = CFrame.new(9, 3, 5)
+		Torso.CFrame = Root.CFrame * CFrame.new(1.2, 0.5, -1.4) * CFrame.Angles(0.4, 0.8, -0.3)
+		local LocalOffset = CFrame.new(0.35, 0.7, -0.45)
+		Test.Controller:SetCustomCameraSubjectCFrameOffset(LocalOffset)
+		Test.Prepare(1)
+		Attributes.AnimationsInfluence = true
+		local TorsoTarget = Torso.CFrame * LocalOffset
+		local SubjectTarget = Vector3.new(TorsoTarget.X, Root.Position.Y + 0.7 + 0.5 * 0.18, TorsoTarget.Z)
+		local Before = HeadSubject.Position
+		Test.Prepare(1 / 60)
+		Check((HeadSubject.Position - Before:Lerp(SubjectTarget, 0.35)).Magnitude < 0.0001,
+			"The camera subject smooths both horizontal axes and keeps the vertical animation weighting")
+
+		for _, ShiftLocked in { false, true } do
+			Attributes.MouseLocked = ShiftLocked
+			Test.Prepare(1)
+			Check((HeadSubject.Position - SubjectTarget).Magnitude < 0.0001,
+				"The camera subject uses the torso-local horizontal offset with or without shift lock")
+
+			local NativeFocus = HeadSubject.Position + Vector3.xAxis * (if ShiftLocked then 1.75 else 0)
+			Camera.Focus = CFrame.new(NativeFocus)
+			Camera.CFrame = CFrame.new(NativeFocus + Vector3.zAxis * 10)
+			Test.Present(1)
+			local Focus = Camera.Focus.Position
+			Check(math.abs(Focus.X - (SubjectTarget.X + (if ShiftLocked then 2.15 else 0))) < 0.001
+				and math.abs(Focus.Z - SubjectTarget.Z) < 0.001,
+				"Shoulder offset composes with the subject's horizontal movement")
+		end
+
+		local Override = CFrame.new(2, 4, 8)
+		Test.Controller:LerpHeadSubject(Override, 1)
+		Test.Prepare(1)
+		Check((HeadSubject.Position - Override.Position).Magnitude < 0.0001, "Explicit subject overrides still take precedence")
 	end)
 	Fixture:Destroy()
 	Module:Destroy()

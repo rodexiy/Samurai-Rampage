@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowRaycast = require(ReplicatedStorage.Shared.Utils.BowRaycast)
@@ -40,6 +41,7 @@ local WeaponService
 local HitService
 local AlertService
 local ExecutionService
+local AnimalService
 local AimEvent: UnreliableRemoteEvent
 local Caster = FastCast.new()
 local States: { [Player]: BowState } = {}
@@ -426,6 +428,9 @@ function BowService:Release(Player: Player, Aim: any?, Focused: boolean?)
 	for ItemName, Amount in Config.Ammunition do
 		InventoryService:RemoveItemFromPlayer(Player, ItemName, Amount, false)
 	end
+	if Config.IsFirearm then
+		AnimalService:ReportFirearmNoise(Origin)
+	end
 
 	local Params = RaycastParams.new()
 	Params.FilterType = Enum.RaycastFilterType.Exclude
@@ -549,6 +554,20 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 	if not Data then
 		return
 	end
+	local HitPart = Result.Instance
+	if not Data.Config.IsFirearm then
+		AnimalService:ReportArrowImpact(Result.Position, HitPart)
+	end
+
+	if HitPart:HasTag(AnimalConfig.RootTag) then
+		if not Data.Harmless and Data.Character.Parent then
+			local Distance = (Data.Distance or 0) + (Result.Position - Data.Origin).Magnitude
+			AnimalService:ApplyDamage(HitPart, Data.Config.GetDamage(Data.Charge, Distance), Data.Character, Result.Position)
+		end
+		self.Client.Projectile:FireAll("Hit", Data.Id, Result.Position, Velocity, HitPart, "Player")
+		return
+	end
+
 	local Target = BowRaycast.GetCharacter(Result.Instance)
 	if Target and not Data.Harmless and typeof(Target:GetAttribute("Health")) == "number"
 		and Target ~= Data.Character and Data.Character.Parent and not Target:GetAttribute("Died")
@@ -632,6 +651,7 @@ function BowService.KnitInit()
 	HitService = Knit.GetService("HitService")
 	AlertService = Knit.GetService("AlertService")
 	ExecutionService = Knit.GetService("ExecutionService")
+	AnimalService = Knit.GetService("AnimalService")
 
 	local Events = ReplicatedStorage.Assets:FindFirstChild("Events")
 	if not Events then

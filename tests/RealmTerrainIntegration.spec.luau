@@ -62,7 +62,7 @@ return function(Service: any, Context: any): string
 		Check(Realm:GetAttribute("Loaded") and Realm:GetAttribute("TerrainLoaded"), "Realm readiness includes native terrain")
 		Check(Service:LoadRealm(First) == Realm, "Reuse an already loaded realm")
 		Check(Realm.PrimaryPart.Position == Realm:GetAttribute("TerrainCenter"), "Keep model and odd-sized terrain aligned")
-		Check(Realm.Removable.Trees:FindFirstChild("Removed") == nil, "Apply saved resource removals after loading terrain")
+		Check(Realm.Removable.Trees:FindFirstChild("Removed") ~= nil, "Load renewable resources despite legacy removal records")
 		Check(Realm.Removable.Trees.Remaining:GetAttribute("RealmId") == First.UserId, "Preserve resource ownership")
 
 		First.Character:SetAttribute("Meditating", true)
@@ -128,6 +128,13 @@ return function(Service: any, Context: any): string
 			Check(Realm:FindFirstChildWhichIsA("TerrainRegion") == nil, "Keep native preset data in ServerStorage")
 			local RelativeSpawn = Realm.Structures.Spawn:GetPivot().Position - Realm:GetAttribute("TerrainCenter")
 			Check((RelativeSpawn - (Spawn.Position - SourceCenter)).Magnitude < 0.01, "Preserve source-space structure placement on the actual island")
+			local Rug = Realm.Structures.Spawn:FindFirstChild("Rug")
+			assert(Rug and Rug:IsA("BasePart"), "The embedded spawn must contain its arrival rug")
+			Service:TeleportPlayer(First)
+			local Arrival = First.Character:GetPivot().Position - Rug.Position
+			Check(First.Character.Parent == Realm.Players and (Arrival * Vector3.new(1, 0, 1)).Magnitude < 0.1
+				and Arrival.Y > 2 and Arrival.Y < 3, "Arrive at the center of the rug without being pushed away by tree bounds")
+			Service:TeleportPlayer(First)
 			Service:DestroyRealmByPlayer(First)
 			Check(Service:GetRealm(First) == nil, "Unload the actual chunked MentalRealm island")
 		end

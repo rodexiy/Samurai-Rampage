@@ -104,6 +104,24 @@ function Combat.ScreenParticle(RenderData)
 	end)
 end
 
+local function PlayHit(Template: BasePart, Frame: CFrame, SoundParent: Instance?)
+	local VFX = Template:Clone()
+	VFX.Anchored = true
+	VFX.CanCollide = false
+	VFX.CanQuery = false
+	VFX.CanTouch = false
+	VFX:PivotTo(Frame)
+	VFX.Parent = workspace.VFX
+
+	RenderController:EmitParticles(VFX)
+	Debris:AddItem(VFX, 2)
+	SoundEffectController:PlayRandomFromFolder("Hit", true, SoundParent or VFX)
+end
+
+function Combat.AnimalHit(Data: { RootCFrame: CFrame })
+	PlayHit(CombatVFX.Hit :: BasePart, Data.RootCFrame)
+end
+
 function Combat.Blood(Data)
 	local CharacterToRender = Data.Character
 	local Attacker = Data.Attacker
@@ -123,24 +141,14 @@ function Combat.Blood(Data)
 		CameraController:ShakeOnce(1.5, 12, 0.03, 0.15)
 	end)
 
-	local VFX
+	local Template = CombatVFX.Hit
 	if Attacker:GetAttribute("SwordOnFire") then
-		VFX = CombatVFX.HitFlame:Clone()
+		Template = CombatVFX.HitFlame
 	elseif Attacker:GetAttribute("ConfettiOnSword") then
-		VFX = CombatVFX.HitConfetti:Clone()
-	else
-		VFX = CombatVFX.Hit:Clone()
+		Template = CombatVFX.HitConfetti
 	end
 
-	VFX.Anchored = true
-	--RenderController:WeldConstraint(CharacterToRender, VFX)
-	VFX:PivotTo(CharacterToRender:GetPivot())
-	RenderController:EmitParticles(VFX)
-	VFX.Parent = workspace.VFX
-
-	Debris:AddItem(VFX, 2)
-
-	SoundEffectController:PlayRandomFromFolder("Hit", true, RootPart)
+	PlayHit(Template :: BasePart, CharacterToRender:GetPivot(), RootPart)
 
 	local TargetPlayer = Players:GetPlayerFromCharacter(CharacterToRender)
 	local Now = os.clock()

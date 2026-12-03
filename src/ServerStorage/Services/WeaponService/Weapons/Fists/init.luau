@@ -137,6 +137,9 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 			Cancel,
 			{
 				HandHitbox = M1Animation:GetAttribute("HandHitbox"),
+				AnimalDamage = function(): number
+					return DamageService:CalculateDamage(Attacker, nil, 0, { "Weapon" })
+				end,
 			}
 		)
 		TalentService:SetFeintCleanup(TalentAttack, StopHitbox or Cancel)
@@ -214,6 +217,9 @@ Fists.StrongAttack = function(Attacker: Model, _Data: { any })
 			Cancel,
 			{
 				HandHitbox = AnimationInstance:GetAttribute("HandHitbox"),
+				AnimalDamage = function(): number
+					return Damage
+				end,
 			}
 		)
 	end)

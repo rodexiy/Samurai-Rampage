@@ -15,7 +15,7 @@ local Progression = {
 		Roll = 1,
 		DamageTaken = 0.4, -- Reference: 150 actual combat damage per minute, including recovery.
 		RunDistance = 0.037, -- Reference: base sprint speed 24, including agility's speed bonuses.
-		Meditation = 1, -- XP per second, near a rug or with MeditateAnywhere.
+		Meditation = 1, -- XP per second near a rug, in the Mental Realm, or with MeditateAnywhere.
 		ArtifactSkill = 5,
 		SampleInterval = 1,
 		MaxRunDistancePerSecond = 100, -- Ignore teleports when measuring running.
@@ -46,7 +46,7 @@ local Progression = {
 		Vitality = "Gain XP by taking damage in combat and completing healing tasks.",
 		Agility = "Gain XP by sprinting, rolling, dodging attacks, and making deliveries.",
 		Dexterity = "Gain XP by parrying attacks and completing combat challenges.",
-		Spirit = "Gain XP by meditating near rugs and using artifact abilities.",
+		Spirit = "Gain XP by meditating near rugs or in the Mental Realm, or by using artifact abilities.",
 	},
 }
 

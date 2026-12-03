@@ -27,20 +27,32 @@ local RealmBuildingService = Knit.CreateService({
 })
 
 local RealmService, DataService, HistoryService, ResourceService, StorageService
+local MAX_PLACEMENT_ID_LENGTH = 256
 local Sessions: { [Player]: Model } = {}
 local LastRequest: { [Player]: number } = {}
+local TemplateAssets: { [Model]: { [string]: PVInstance } } = setmetatable({}, { __mode = "k" })
 
-local function FindRecord(Data: any, Id: string): any
-	if Id == Building.SpawnPlacementId then
-		return Data.Realm.Spawn
+local function FindRecord(Data: any, Id: string): (any, number?)
+	local Structures = Data.Realm.TemplateStructures
+	local BuiltIn = Structures and Structures[Id]
+	if BuiltIn and not BuiltIn.Removed then
+		return BuiltIn, nil
 	end
-	for _, Record in Data.Realm.PlacedObjects do
+	for Index, Record in Data.Realm.PlacedObjects do
 		if Record.Id == Id then
-			return Record
+			return Record, Index
 		end
 	end
 
-	return nil
+	return nil, nil
+end
+
+local function RemoveRecord(Data: any, Id: string, Index: number?)
+	if Index then
+		table.remove(Data.Realm.PlacedObjects, Index)
+	else
+		Data.Realm.TemplateStructures[Id] = { Removed = true }
+	end
 end
 
 local function PublishWindMove(Object: PVInstance)
@@ -101,14 +113,109 @@ local function LoadSpawn(Realm: Model, OwnerId: number, Data: any)
 			Spawn:SetAttribute("PlacementAngle", Record.Angle)
 		end
 	end
-	Spawn:SetAttribute("PlacementId", Building.SpawnPlacementId)
+	Spawn:SetAttribute("PlacementId", nil)
 	Spawn:SetAttribute("RealmId", OwnerId)
+end
+
+local function IndexTemplateStructures(Template: Instance): { [string]: PVInstance }
+	local Indexed: { [string]: PVInstance } = {}
+	local Structures = Building.GetStructures(Template)
+	if not Structures then
+		return Indexed
+	end
+
+	local Models: { PVInstance } = {}
+	for _, Object in Structures:GetChildren() do
+		if Object.Name ~= "Spawn" and Object.Archivable and (Object:IsA("Model") or Object:IsA("BasePart")) then
+			table.insert(Models, Object)
+		end
+	end
+	-- Use the original coordinates to pair copies with same-named template assets.
+	table.sort(Models, function(A: PVInstance, B: PVInstance): boolean
+		local First, Second = A:GetPivot().Position, B:GetPivot().Position
+		if First.X ~= Second.X then
+			return First.X < Second.X
+		end
+		if First.Z ~= Second.Z then
+			return First.Z < Second.Z
+		end
+		return First.Y < Second.Y
+	end)
+
+	local Counts: { [string]: number } = {}
+	for _, Object in Models do
+		local CustomKey = Object:GetAttribute("TemplateStructureId")
+		local Key = if typeof(CustomKey) == "string" and #CustomKey > 0 then CustomKey else Object.Name
+		local Count = (Counts[Key] or 0) + 1
+		Counts[Key] = Count
+		Indexed["Template:" .. Key .. ":" .. Count] = Object
+	end
+
+	return Indexed
+end
+
+function RealmBuildingService:BindTemplateStructures(Realm: Model, Template: Instance)
+	local Sources = IndexTemplateStructures(Template)
+	TemplateAssets[Realm] = Sources
+	for Id, Object in IndexTemplateStructures(Realm) do
+		if Sources[Id] then
+			Object:SetAttribute("PlacementId", Id)
+		end
+	end
+end
+
+local function PrepareTemplateStructure(Object: PVInstance)
+	Building.Prepare(Object, false)
+	-- Keep the surfaces that already supported placement before entering the editor.
+	for _, Attribute in { "SupportsPlacement", "SupportsWallPlacement" } do
+		if Object:GetAttribute(Attribute) == nil then
+			Object:SetAttribute(Attribute, true)
+		end
+	end
+end
+
+local function LoadTemplateStructures(Realm: Model, Objects: Instance, OwnerId: number, Data: any)
+	local Sources = TemplateAssets[Realm]
+	local Structures = Building.GetStructures(Realm)
+	if not Sources or not Structures then
+		return
+	end
+
+	Data.Realm.TemplateStructures = Data.Realm.TemplateStructures or {}
+	local Saved = Data.Realm.TemplateStructures
+	for _, Object in Structures:GetChildren() do
+		local Id = Object:GetAttribute("PlacementId")
+		if typeof(Id) ~= "string" or not Sources[Id] or not (Object:IsA("Model") or Object:IsA("BasePart")) then
+			continue
+		end
+
+		local Record = Saved[Id]
+		if Record and Record.Removed then
+			Object:Destroy()
+			continue
+		end
+		if not Record then
+			Record = { Id = Id }
+			Saved[Id] = Record
+		end
+		local Frame = DecodeTransform(Realm, Record.Transform)
+		if Frame then
+			local Bounds = Building.GetBounds(Object)
+			if Building.IsInside(Realm, Frame * Bounds.Offset, Bounds.Size) then
+				Object:PivotTo(Frame)
+			end
+		end
+
+		PrepareTemplateStructure(Object)
+		Object:SetAttribute("RealmId", OwnerId)
+		Object:SetAttribute("PlacementAngle", Record.Angle)
+		Object.Parent = Objects
+	end
 end
 
 local function GetOwnedObject(Realm: Model, Player: Player, Id: string): PVInstance?
 	if Id == Building.SpawnPlacementId then
-		local Spawn = Building.GetSpawn(Realm)
-		return if Spawn and Building.IsEditableObject(Realm, Spawn, Player.UserId) then Spawn else nil
+		return nil
 	end
 	local Objects = Realm:FindFirstChild("PlacedObjects")
 	if Objects then
@@ -145,6 +252,8 @@ function RealmBuildingService:Load(Player: Player, Realm: Model)
 		Objects.Name = "PlacedObjects"
 		Objects.Parent = Realm
 	end
+	LoadTemplateStructures(Realm, Objects, Player.UserId, Data)
+
 	for Index, Record in Data.Realm.PlacedObjects do
 		if typeof(Index) ~= "number" or Index > Building.MaxObjects or typeof(Record) ~= "table"
 			or Record.Id == Building.SpawnPlacementId then
@@ -251,7 +360,7 @@ function RealmBuildingService:Place(Player: Player, Request: any): (boolean, str
 		Objects.Name = "PlacedObjects"
 		Objects.Parent = Realm
 	end
-	if #Objects:GetChildren() >= Building.MaxObjects or #Data.Realm.PlacedObjects >= Building.MaxObjects then
+	if #Data.Realm.PlacedObjects >= Building.MaxObjects then
 		return false, "Your realm has reached its object limit."
 	end
 
@@ -323,8 +432,11 @@ function RealmBuildingService:UpdateObject(Player: Player, Request: any, Transfo
 	if not self:CanEdit(Player) or Sessions[Player] ~= RealmService:GetRealm(Player) then
 		return false, "Realm editor is no longer available."
 	end
-	if typeof(Request) ~= "table" or typeof(Request.PlacementId) ~= "string" or #Request.PlacementId > 64 then
+	if typeof(Request) ~= "table" or typeof(Request.PlacementId) ~= "string" or #Request.PlacementId > MAX_PLACEMENT_ID_LENGTH then
 		return false, "Invalid object."
+	end
+	if Request.PlacementId == Building.SpawnPlacementId then
+		return false, "The spawn cannot be edited."
 	end
 	local Realm = Sessions[Player]
 	local Data = DataService:GetData(Player)
@@ -341,12 +453,6 @@ function RealmBuildingService:UpdateObject(Player: Player, Request: any, Transfo
 	end
 	if not Frame then
 		return false, Reason
-	end
-	if Request.PlacementId == Building.SpawnPlacementId then
-		local Bounds = Building.GetBounds(Object)
-		if not Building.IsTerrainClear(Realm, Frame * Bounds.Offset, Bounds.Size) then
-			return false, "The spawn must stay above ground."
-		end
 	end
 	local Previous = Object:GetPivot()
 	if (Frame.Position - Previous.Position).Magnitude < 0.001 and Frame.LookVector:Dot(Previous.LookVector) > 0.999999
@@ -397,7 +503,7 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 	if not self:CanEdit(Player) or Sessions[Player] ~= RealmService:GetRealm(Player) then
 		return false, "Realm editor is no longer available."
 	end
-	if typeof(PlacementId) ~= "string" or #PlacementId > 64 then
+	if typeof(PlacementId) ~= "string" or #PlacementId > MAX_PLACEMENT_ID_LENGTH then
 		return false, "Invalid object."
 	end
 	if PlacementId == Building.SpawnPlacementId then
@@ -418,61 +524,70 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 		return false, "Empty the chest before removing it."
 	end
 
-	for Index, Record in Data.Realm.PlacedObjects do
-		if Record.Id ~= PlacementId then
-			continue
-		end
-
-		local Refund = self:GetDeletionRefund(Record.ResourcesSpent)
-		HistoryService:Record(Player, Realm, { Kind = "Delete", Record = Record, Index = Index, Refund = Refund })
-		table.remove(Data.Realm.PlacedObjects, Index)
-		Object:Destroy()
-		ResourceService:Credit(Player, Refund)
-		self:PublishHistory(Player)
-
-		return true, nil, Refund
+	local Record, Index = FindRecord(Data, PlacementId)
+	if not Record then
+		return false, "Object has no saved placement."
 	end
 
-	return false, "Object has no saved placement."
+	if not Index then
+		Record.Transform = { Realm:GetPivot():ToObjectSpace(Object:GetPivot()):GetComponents() }
+	end
+	local Refund = self:GetDeletionRefund(Record.ResourcesSpent)
+	HistoryService:Record(Player, Realm, { Kind = "Delete", Record = Record, Index = Index, Refund = Refund })
+	RemoveRecord(Data, PlacementId, Index)
+	Object:Destroy()
+	ResourceService:Credit(Player, Refund)
+	self:PublishHistory(Player)
+
+	return true, nil, Refund
 end
 
-function RealmBuildingService:RestoreRecord(Player: Player, Realm: Model, Record: any, Index: number): (boolean, string?)
+function RealmBuildingService:RestoreRecord(Player: Player, Realm: Model, Record: any, Index: number?): (boolean, string?)
 	if Record.Id == Building.SpawnPlacementId then
 		return false, "The spawn already belongs to the realm."
 	end
 	local Data = DataService:GetData(Player)
 	local Objects = Realm:FindFirstChild("PlacedObjects")
-	local Asset = Building.Resolve(Record.Asset)
+	local Sources = TemplateAssets[Realm]
+	local TemplateAsset = Sources and Sources[Record.Id]
+	local Asset = TemplateAsset or Building.Resolve(Record.Asset)
 	if not Data or not Objects or not Asset then
 		return false, "The original object is unavailable."
 	end
-	if #Data.Realm.PlacedObjects >= Building.MaxObjects or #Objects:GetChildren() >= Building.MaxObjects then
+	if not TemplateAsset and #Data.Realm.PlacedObjects >= Building.MaxObjects then
 		return false, "Your realm has reached its object limit."
 	end
-	if GetOwnedObject(Realm, Player, Record.Id) then
+	if GetOwnedObject(Realm, Player, Record.Id) or FindRecord(Data, Record.Id) then
 		return false, "The object already exists."
 	end
-	for _, Existing in Data.Realm.PlacedObjects do
-		if Existing.Id == Record.Id then
-			return false, "The object already exists."
-		end
-	end
 
-	local Frame = Realm:GetPivot() * CFrame.new(table.unpack(Record.Transform))
+	local Frame = DecodeTransform(Realm, Record.Transform)
+	if not Frame then
+		return false, "The original position is unavailable."
+	end
 	local Exclude: { Instance } = if Player.Character then { Player.Character } else {}
 	if not Building.IsClear(Realm, Building.GetBounds(Asset), Frame, Exclude, true) then
 		return false, "The original position is blocked or outside your realm."
 	end
 	local Object, RestoreTags = Building.Clone(Asset)
-	Building.Prepare(Object, false)
+	if TemplateAsset then
+		PrepareTemplateStructure(Object)
+	else
+		Building.Prepare(Object, false)
+	end
 	Object:SetAttribute("PlacementId", Record.Id)
 	Object:SetAttribute("RealmId", Player.UserId)
 	Object:SetAttribute("PlacementAngle", Record.Angle)
 	Object:PivotTo(Frame)
 	Object.Parent = Objects
 	RestoreTags()
-	table.insert(Data.Realm.PlacedObjects, math.clamp(Index, 1, #Data.Realm.PlacedObjects + 1), DeepCopy(Record))
-	StorageService:Register(Player, Object, Record.Id, Record.Asset)
+	if TemplateAsset then
+		Data.Realm.TemplateStructures[Record.Id] = DeepCopy(Record)
+	else
+		local NextIndex = #Data.Realm.PlacedObjects + 1
+		table.insert(Data.Realm.PlacedObjects, math.clamp(Index or NextIndex, 1, NextIndex), DeepCopy(Record))
+		StorageService:Register(Player, Object, Record.Id, Record.Asset)
+	end
 
 	return true
 end
@@ -481,6 +596,9 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 	local Data = DataService:GetData(Player)
 	if not Data then
 		return false, "Your realm data is unavailable."
+	end
+	if Action.Record.Id == Building.SpawnPlacementId then
+		return false, "The spawn cannot be edited."
 	end
 	if Action.Kind == "Move" then
 		local Object = GetOwnedObject(Realm, Player, Action.Record.Id)
@@ -498,16 +616,10 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		if not Building.IsClear(Realm, Bounds, Frame, Exclude, true) then
 			return false, "The original position is blocked or outside your realm."
 		end
-		if Action.Record.Id == Building.SpawnPlacementId and not Building.IsTerrainClear(Realm, Frame * Bounds.Offset, Bounds.Size) then
-			return false, "The spawn must stay above ground."
-		end
 		local Angle = if Undo then Action.BeforeAngle else Action.AfterAngle
 		CommitMove(Realm, Object, Record, Frame, Angle)
 
 		return true
-	end
-	if Action.Record.Id == Building.SpawnPlacementId then
-		return false, "The spawn cannot be removed."
 	end
 	local Restore = (Action.Kind == "Delete" and Undo) or (Action.Kind == "Place" and not Undo)
 	local Cost = if Action.Kind == "Place" then (Action.Record.ResourcesSpent or {}) else Action.Refund
@@ -531,17 +643,11 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		if not StorageService:CanRemove(Data, Action.Record.Id) then
 			return false, "Empty the chest before removing it."
 		end
-		local Found: number? = nil
-		for Index, Record in Data.Realm.PlacedObjects do
-			if Record.Id == Action.Record.Id then
-				Found = Index
-				break
-			end
-		end
-		if not Found then
+		local Record, Index = FindRecord(Data, Action.Record.Id)
+		if not Record then
 			return false, "Object has no saved placement."
 		end
-		table.remove(Data.Realm.PlacedObjects, Found)
+		RemoveRecord(Data, Action.Record.Id, Index)
 		Object:Destroy()
 		ResourceService:Credit(Player, Cost)
 	end

@@ -25,7 +25,7 @@ local COMBAT_MAX_ZOOM = 12
 local RANGED_MIN_ZOOM = 0.5
 local SHOULDER_OFFSET = Vector2.new(2.15, 0.25)
 local SHOULDER_RESPONSE = 10
-local ANIMATION_INFLUENCE = 0.18
+local VERTICAL_ANIMATION_INFLUENCE = 0.18
 local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
 local POST_ATTACK_FACING_DURATION = 2
@@ -605,13 +605,10 @@ local function UpdateFollowSubject(DeltaTime: number)
 	end
 
 	local Offset = (CustomOffsetCFrame or CameraController:GetDefaultCameraSubjectCFrameOffset()).Position
-	if Player:GetAttribute("AnimationsInfluence") and not IsShiftLocked() then
-		local AnimationOffset = Torso.Position - RootPart.Position
-		Offset += Vector3.new(
-			math.clamp(AnimationOffset.X, -1, 1),
-			math.clamp(AnimationOffset.Y, -1, 1),
-			math.clamp(AnimationOffset.Z, -1, 1)
-		) * ANIMATION_INFLUENCE
+	if Player:GetAttribute("AnimationsInfluence") then
+		local TorsoOffset = Torso.CFrame:PointToWorldSpace(Offset) - RootPart.Position
+		local VerticalMotion = math.clamp(Torso.Position.Y - RootPart.Position.Y, -1, 1)
+		Offset = Vector3.new(TorsoOffset.X, Offset.Y + VerticalMotion * VERTICAL_ANIMATION_INFLUENCE, TorsoOffset.Z)
 	end
 	if HeadSubjectCFrame then
 		Offset = HeadSubjectCFrame.Position - RootPart.Position

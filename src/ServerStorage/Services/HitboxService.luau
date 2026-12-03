@@ -1,6 +1,9 @@
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 
 local HitboxService = Knit.CreateService({
 	Name = "HitboxService",
@@ -9,6 +12,7 @@ local HitboxService = Knit.CreateService({
 
 local WeaponService
 local DebounceService
+local AnimalService
 
 function HitboxService:GetHumanoidsInTable(tabela)
 	local Characters = {}
@@ -117,7 +121,18 @@ type HitboxData = {
 	Frames: number,
 	DontWeld: boolean,
 	IgnoreCheck: boolean,
+	AnimalDamage: (() -> number)?,
 }
+
+local function GetAttackFilter(IncludeAnimals: boolean): { Instance }
+	local Included = CollectionService:GetTagged("HitboxDetectable")
+	local Animals = if IncludeAnimals then workspace:FindFirstChild(AnimalConfig.RootFolder) else nil
+	if Animals then
+		table.insert(Included, Animals)
+	end
+
+	return Included
+end
 
 function HitboxService:CreateHitbox(Character: Model, HitboxSize: Vector3, CheckFrames: number, callback)
 	local Hitted = {}
@@ -152,9 +167,6 @@ function HitboxService:CreateHitbox(Character: Model, HitboxSize: Vector3, Check
 		end
 	end)
 end
-
-local Params = OverlapParams.new()
-Params.FilterType = Enum.RaycastFilterType.Include
 
 local function Check(Character: Model)
 	if
@@ -194,8 +206,10 @@ function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?,
 		end
 	end
 
-	Params.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
-
+	local AnimalDamage = HitboxData.AnimalDamage
+	local AttackParams = OverlapParams.new()
+	AttackParams.FilterType = Enum.RaycastFilterType.Include
+	AttackParams.FilterDescendantsInstances = GetAttackFilter(AnimalDamage ~= nil)
 	DebounceService:AddDebounce(Character, "HitboxStart", 0.05)
 
 	task.spawn(function()
@@ -211,9 +225,17 @@ function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?,
 					Hitbox.CFrame = RootPart.CFrame * CFrame.new(0, 0, -Hitbox.Size.Z / 2)
 				end
 			end
-			local CharactersInside = HitboxService:GetCharactersInPart(Hitbox, Params)
+			local Parts = workspace:GetPartsInPart(Hitbox, AttackParams)
+			local Targets: { Model | BasePart } = HitboxService:GetHumanoidsInTable(Parts)
+			if AnimalDamage then
+				for _, Part in Parts do
+					if Part:HasTag(AnimalConfig.RootTag) then
+						table.insert(Targets, Part)
+					end
+				end
+			end
 
-			for _, char in CharactersInside do
+			for _, char in Targets do
 				if Stopped then
 					return
 				end
@@ -230,11 +252,18 @@ function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?,
 					end
 				end
 
+				table.insert(Hitted, char)
+				if char:IsA("BasePart") then
+					if AnimalDamage then
+						AnimalService:ApplyDamage(char, AnimalDamage(), Character)
+					end
+					continue
+				end
+
 				if char:GetAttribute("IsAI") then
 					char.HitboxDetected:Fire(Character, HitboxData.Data or {})
 				end
 
-				table.insert(Hitted, char)
 				local response = callback(char)
 				if response == false then
 					break
@@ -313,7 +342,7 @@ function HitboxService:CreateCircleHitbox(Character: Model, HitboxData: HitboxDa
 	end)
 end
 
-local RaycastHitboxV4 = require(game.ReplicatedStorage.Assets.Libraries.RaycastHitboxV4)
+local RaycastHitboxV4 = require(ReplicatedStorage.Assets.Libraries.RaycastHitboxV4)
 
 function HitboxService:RaycastHitbox(Attacker: Model, Duration: number, callback, Data)
 	local Model = Attacker.Assets.Weapon:FindFirstChild("Weapon")
@@ -337,10 +366,7 @@ function HitboxService:RaycastHitbox(Attacker: Model, Duration: number, callback
 	end)
 end
 
-local Rayparams = RaycastParams.new()
-local Collector = require(game.ReplicatedStorage.Shared.Collector)
-Rayparams.FilterType = Enum.RaycastFilterType.Include
-Rayparams.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
+local Collector = require(ReplicatedStorage.Shared.Collector)
 function HitboxService:CharacterRaycastHitbox(
 	Character: Model,
 	Duration: number,
@@ -368,11 +394,16 @@ function HitboxService:CharacterRaycastHitbox(
 	end
 
 	local Hitbox = RaycastHitboxV4.new(PartHitbox)
-	Rayparams.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
-	Hitbox.RaycastParams = Rayparams
+	local AnimalDamage = Data.AnimalDamage
+	local RayParams = RaycastParams.new()
+	RayParams.FilterType = Enum.RaycastFilterType.Include
+	RayParams.FilterDescendantsInstances = GetAttackFilter(AnimalDamage ~= nil)
+	Hitbox.DetectionMode = if AnimalDamage then RaycastHitboxV4.DetectionMode.PartMode else RaycastHitboxV4.DetectionMode.Default
+	Hitbox.RaycastParams = RayParams
 	Hitbox:HitStart()
 
 	local Connections = Collector.new()
+	local HitCharacters: { [Model]: boolean } = {}
 
 	local disconnected = false
 	local HitConnection: RBXScriptConnection?
@@ -402,13 +433,25 @@ function HitboxService:CharacterRaycastHitbox(
 		end))
 	end
 
-	HitConnection = Hitbox.OnHit:Connect(function(hit: BasePart, humanoid: Humanoid, result: RaycastResult)
+	HitConnection = Hitbox.OnHit:Connect(function(hit: BasePart, humanoid: Humanoid?, result: RaycastResult)
 		if disconnected then
 			return
 		end
 
-		local CharacterHitted = humanoid.Parent
+		if AnimalDamage and hit:HasTag(AnimalConfig.RootTag) then
+			if WeaponService:DidCancel(Character) then
+				DisconnectAll(true)
+				return
+			end
+			AnimalService:ApplyDamage(hit, AnimalDamage(), Character, result.Position)
+			return
+		end
+
+		local CharacterHitted = if humanoid then humanoid.Parent else hit:FindFirstAncestorOfClass("Model")
 		if not CharacterHitted or not CharacterHitted:IsA("Model") or Character == CharacterHitted then
+			return
+		end
+		if AnimalDamage and (HitCharacters[CharacterHitted] or not CharacterHitted:FindFirstChildWhichIsA("Humanoid")) then
 			return
 		end
 
@@ -425,6 +468,7 @@ function HitboxService:CharacterRaycastHitbox(
 			CharacterHitted.HitboxDetected:Fire(Character, Data or {})
 		end
 
+		HitCharacters[CharacterHitted] = true
 		callback(CharacterHitted, hit, result)
 	end)
 
@@ -444,6 +488,7 @@ function HitboxService.KnitInit()
 
 	WeaponService = Knit.GetService("WeaponService")
 	DebounceService = Knit.GetService("DebounceService")
+	AnimalService = Knit.GetService("AnimalService")
 end
 
 function HitboxService.KnitStart() end

@@ -38,7 +38,7 @@ Recompensas antigas de missões, mobs e duelos passam por `Rewards.Multiplier = 
 | Vitality | Receber dano real em combate, tarefas de cura |
 | Agility | Correr com deslocamento, rolar, esquivar, explorar e entregar |
 | Dexterity | Defletir ataques, recompensas de combate |
-| Spirit | Meditar perto de rugs (ou com MeditateAnywhere), usar habilidades de artefato |
+| Spirit | Meditar no Mental Realm, perto de rugs ou com MeditateAnywhere, e usar habilidades de artefato |
 
 Sparring com outros jogadores também concede XP. Correr parado não concede XP de corrida. Meditação e seus requisitos são validados no servidor.
 

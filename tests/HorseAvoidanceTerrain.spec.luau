@@ -71,7 +71,15 @@ return function(Grounding: any, Avoidance: any): string
 		for _ = 1, 30 do
 			Avoidance.Update(Avoid, State, -Vector3.zAxis, 80, 1 / 60)
 		end
-		Check(Avoid.Weight > 0.8, "Running must start turning before reaching the old preview distance")
+		Check(Avoid.Weight > 0 and Avoid.Weight < 0.5, "A distant wall should add a gentle steering correction")
+
+		local ManualDirection = Vector3.xAxis * 0.5
+		local Movement, Multiplier = Avoidance.Update(Avoid, State, ManualDirection, 80, 0)
+		Check((Movement - ManualDirection).Magnitude < 0.001 and Multiplier == 1,
+			"A manual turn should take priority over the previous scan immediately")
+		Movement, Multiplier = Avoidance.Update(Avoid, State, ManualDirection, 80, 0.1)
+		Check((Movement - ManualDirection).Magnitude < 0.001 and Multiplier == 1,
+			"A wall ahead of the body should not affect a clear route chosen by the rider")
 		Wall:Destroy()
 
 		for Index = 1, 20 do

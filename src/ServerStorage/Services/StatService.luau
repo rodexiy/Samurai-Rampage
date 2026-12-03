@@ -247,7 +247,7 @@ local function CanMeditate(Player: Player, Character: Model): boolean
 		return false
 	end
 
-	if Player:GetAttribute("MeditateAnywhere") then
+	if Character:GetAttribute("InRealm") or Player:GetAttribute("MeditateAnywhere") then
 		return true
 	end
 

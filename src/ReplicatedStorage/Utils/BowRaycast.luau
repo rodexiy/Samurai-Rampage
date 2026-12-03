@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 
 local BowRaycast = {}
 
@@ -43,7 +44,7 @@ function BowRaycast.GetExclusions(Character: Model?): { Instance }
 end
 
 function BowRaycast.ShouldIgnore(Part: Instance): boolean
-	if not Part:IsA("BasePart") or Part:IsA("Terrain") or Part.CanCollide then
+	if not Part:IsA("BasePart") or Part:IsA("Terrain") or Part.CanCollide or Part:HasTag(AnimalConfig.RootTag) then
 		return false
 	end
 
@@ -60,6 +61,10 @@ end
 
 function BowRaycast.CanPierce(Cast: any, Result: RaycastResult, _Velocity: Vector3): boolean
 	local Data = Cast.UserData
+	if Data and Data.Harmless and Result.Instance:HasTag(AnimalConfig.RootTag) then
+		return true
+	end
+
 	if Data and (Data.Harmless or Data.ProtectedCharacters) then
 		local Character = BowRaycast.GetCharacter(Result.Instance)
 		if Character then

@@ -9,6 +9,13 @@
         "UIS": {
           "$className": "Folder",
           "$ignoreUnknownInstances": true
+        },
+        "AnimalSpawnZones": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true
+        },
+        "Animals": {
+          "$path": "assets/animals"
         }
       },
       "Shared": {
