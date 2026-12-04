@@ -17,22 +17,35 @@ local AnimationController
 local SoundEffectController
 local DeviceController
 local BowController
-local SwitchingFromRanged = false
+local IgnoreEquipRelease = false
+
+local function CancelDraw()
+	AnimationController:StopAnimationFind(Character, "EquipHold")
+	Character:SetAttribute("Equipping", false)
+end
 
 local EquipWeapon = {
 	callback = function(inputState: Enum.UserInputState)
+		if IgnoreEquipRelease and (inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel) then
+			IgnoreEquipRelease = false
+			return
+		end
+
 		if Player:GetAttribute("InIntroCutscene") or HorseConfig.IsMounted(Character) or Water.BlocksActions(Character) then
 			return
 		end
 
-		if SwitchingFromRanged and (inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel) then
-			SwitchingFromRanged = false
+		if inputState == Enum.UserInputState.Cancel then
+			CancelDraw()
 			return
 		end
 
-		if inputState == Enum.UserInputState.Cancel then
-			AnimationController:StopAnimationFind(Character, "EquipHold")
-			Character:SetAttribute("Equipping", false)
+		if Character:FindFirstChild(Appearance.Name) then
+			if inputState == Enum.UserInputState.Begin then
+				IgnoreEquipRelease = true
+				CancelDraw()
+				Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
+			end
 			return
 		end
 
@@ -42,9 +55,10 @@ local EquipWeapon = {
 		end
 
 		if inputState == Enum.UserInputState.Begin then
+			IgnoreEquipRelease = false
 			if Character:GetAttribute("BowEquipped") then
-				SwitchingFromRanged = BowController:EquipSword()
-				if SwitchingFromRanged then
+				IgnoreEquipRelease = BowController:EquipSword()
+				if IgnoreEquipRelease then
 					AnimationController:PlayAnimation(Character, CombatAnimations.EquipDraw)
 				end
 				return
@@ -126,13 +140,17 @@ function EquipWeapon.Start()
 
 	local function StopDraw()
 		if Character:GetAttribute("InHorse") or Character:GetAttribute("InWater") then
-			SwitchingFromRanged = false
-			AnimationController:StopAnimationFind(Character, "EquipHold")
-			Character:SetAttribute("Equipping", false)
+			IgnoreEquipRelease = false
+			CancelDraw()
 		end
 	end
 	Character:GetAttributeChangedSignal("InHorse"):Connect(StopDraw)
 	Character:GetAttributeChangedSignal("InWater"):Connect(StopDraw)
+	Character.ChildAdded:Connect(function(Child: Instance)
+		if Child.Name == Appearance.Name then
+			CancelDraw()
+		end
+	end)
 
 	Character:GetAttributeChangedSignal("CallUnequipWeaponClient"):Connect(function()
 		if

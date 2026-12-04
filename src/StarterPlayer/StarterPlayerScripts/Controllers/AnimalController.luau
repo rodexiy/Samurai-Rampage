@@ -5,9 +5,13 @@ local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.AnimalConfig)
+local FootstepConfig = require(ReplicatedStorage.Shared.FootstepConfig)
 local GroundTilt = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AnimalGroundTiltController)
+local FootstepPlayback = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FootstepPlaybackController)
 
 local AnimalController = Knit.CreateController({ Name = "AnimalController" })
+
+type EmbeddedArrow = { Bone: Bone?, Offset: CFrame }
 
 type Visual = {
 	Model: Model,
@@ -19,9 +23,12 @@ type Visual = {
 	BlendAge: number,
 	BlendTime: number,
 	GroundTilt: GroundTilt.State?,
+	Arrows: { [BasePart]: EmbeddedArrow },
 	Tracks: { [string]: AnimationTrack },
 	Motion: string?,
 	Pace: number?,
+	Footstep: Sound?,
+	NextFootstep: number,
 	Reaction: AnimationTrack?,
 	ReactionAt: number,
 	Death: string?,
@@ -97,9 +104,11 @@ local function Create(Root: BasePart)
 		BlendAge = Config.MovementStep,
 		BlendTime = Config.MovementStep,
 		GroundTilt = GroundTilt.Create(Model, Species),
+		Arrows = {},
 		Tracks = {},
 		Motion = nil,
 		Pace = nil,
+		NextFootstep = 0,
 		Reaction = nil,
 		ReactionAt = 0,
 		Death = nil,
@@ -123,6 +132,49 @@ local function UpdateFrame(Root: BasePart, Visual: Visual, DeltaTime: number)
 		local Alpha = if Visual.BlendTime == 0 then 1 else math.min(Visual.BlendAge / Visual.BlendTime, 1)
 		Visual.Frame = if Alpha == 1 then Visual.BlendTarget else Visual.BlendFrom:Lerp(Visual.BlendTarget, Alpha)
 		Visual.Model:PivotTo(Visual.Frame)
+	end
+end
+
+function AnimalController:AttachArrow(Root: BasePart, Arrow: BasePart, Impact: CFrame, Depth: number): boolean
+	local Visual = Visuals[Root]
+	if not Visual or not Root:IsDescendantOf(workspace) then
+		return false
+	end
+
+	local Length = Arrow.Size.Z
+	local Contact = Visual.Frame * CFrame.new(Visual.Species.HitboxOffset) * Impact
+	local Tip = Contact.Position + Contact.LookVector * Depth
+	local Frame = Contact * CFrame.new(0, 0, Length * 0.5 - Depth)
+
+	-- The server hitbox follows the animal's root. Bind the contact to the nearest animated bone.
+	local Closest: Bone?
+	local BestDistance = math.huge
+	for _, Bone in Visual.Model:QueryDescendants("Bone") :: { Bone } do
+		if Bone.Name ~= Visual.Species.GroundBone then
+			local Distance = (Bone.WorldPosition - Tip).Magnitude
+			if Distance < BestDistance then
+				Closest = Bone
+				BestDistance = Distance
+			end
+		end
+	end
+
+	local Rest = if Closest then Closest.WorldCFrame else Visual.Frame
+	local Offset = Rest:ToObjectSpace(Frame)
+	Arrow.CFrame = (if Closest then Closest.TransformedWorldCFrame else Visual.Frame) * Offset
+	Arrow.Parent = Visual.Model
+	Visual.Arrows[Arrow] = { Bone = Closest, Offset = Offset }
+	return true
+end
+
+local function UpdateArrows(Visual: Visual)
+	for Arrow, Attachment in Visual.Arrows do
+		if Arrow.Parent ~= Visual.Model then
+			Visual.Arrows[Arrow] = nil
+		else
+			local Bone = Attachment.Bone
+			Arrow.CFrame = (if Bone then Bone.TransformedWorldCFrame else Visual.Frame) * Attachment.Offset
+		end
 	end
 end
 
@@ -240,6 +292,41 @@ local function UpdateTracks(Root: BasePart, Visual: Visual, Now: number)
 	end
 end
 
+local function UpdateFootstep(Visual: Visual, Listener: Vector3, Now: number)
+	local Running = Visual.Motion == "Run"
+	if Visual.Death or (not Running and Visual.Motion ~= "Walk") or Now < Visual.NextFootstep
+		or (Visual.Frame.Position - Listener).Magnitude > FootstepConfig.AudibleDistance then
+		return
+	end
+
+	Visual.NextFootstep = Now + (if Running then 0.27 else 0.48)
+	local Sound = Visual.Footstep
+	if Sound and Sound.IsPlaying then
+		return
+	end
+
+	local Material = if Visual.GroundTilt then Visual.GroundTilt.GroundMaterial else Enum.Material.Grass
+	local Samples = Material and FootstepConfig.GetSounds(Material)
+	local Id = Samples and FootstepPlayback.PickSound(Samples, if Sound then Sound.SoundId else nil)
+	if not Material or not Id then
+		return
+	end
+
+	if not Sound then
+		Sound = Instance.new("Sound")
+		Sound.Name = "AnimalFootstep"
+		Sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		Sound.RollOffMinDistance = FootstepConfig.RollOffMinDistance
+		Sound.RollOffMaxDistance = FootstepConfig.AudibleDistance
+		Sound.Parent = Visual.Model.PrimaryPart
+		Visual.Footstep = Sound
+	end
+
+	Sound.SoundId = Id
+	Sound.Volume = FootstepConfig.GetVolume(Material) * (if Running then 0.65 else 0.45)
+	Sound:Play()
+end
+
 local function UpdateVisibility()
 	local Character = Players.LocalPlayer.Character
 	local Origin = Character and Character.PrimaryPart
@@ -329,6 +416,8 @@ function AnimalController.KnitStart()
 		AnimationElapsed += DeltaTime
 		local UpdateAnimation = AnimationElapsed >= 0.05
 		local Now = if UpdateAnimation then workspace:GetServerTimeNow() else 0
+		local Camera = if UpdateAnimation then workspace.CurrentCamera else nil
+		local Listener = Camera and Camera.CFrame.Position
 		if UpdateAnimation then
 			AnimationElapsed = 0
 		end
@@ -337,7 +426,11 @@ function AnimalController.KnitStart()
 			UpdateFrame(Root, Visual, DeltaTime)
 			if UpdateAnimation then
 				UpdateTracks(Root, Visual, Now)
+				if Listener then
+					UpdateFootstep(Visual, Listener, Now)
+				end
 			end
+			UpdateArrows(Visual)
 		end
 	end)
 end

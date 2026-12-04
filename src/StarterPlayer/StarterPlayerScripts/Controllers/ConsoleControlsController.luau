@@ -199,7 +199,7 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 	if State ~= Enum.UserInputState.Begin or not Action then
 		return if Previous and Action ~= "Jump" then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
 	end
-	if Previous then
+	if Previous and Previous.Action ~= "Block" then
 		return if Action == "Jump" then Enum.ContextActionResult.Pass else Enum.ContextActionResult.Sink
 	end
 	if not CanPlay() then

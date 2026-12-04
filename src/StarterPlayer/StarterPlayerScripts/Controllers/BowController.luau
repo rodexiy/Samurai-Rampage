@@ -641,6 +641,11 @@ local function ToggleRangedInput(State: Enum.UserInputState)
 		return
 	end
 
+	if Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
+		return
+	end
+
 	MobileFocusRequested = false
 	BowController:CancelDraw()
 	BowService.Request:Fire("Toggle")

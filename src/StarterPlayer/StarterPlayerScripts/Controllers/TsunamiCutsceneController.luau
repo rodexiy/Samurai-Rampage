@@ -86,7 +86,7 @@ local function ApplyWaveShake(Sequence: Sequence, Frame: CFrame): CFrame
 	)
 end
 
-local function ClearVisuals(Sequence: Sequence)
+local function StopGrounding(Sequence: Sequence)
 	if Sequence.Grounding then
 		local Grounding = Sequence.Grounding
 		for _, Connection in Grounding.Connections do
@@ -95,6 +95,10 @@ local function ClearVisuals(Sequence: Sequence)
 		Grounding.Restore()
 		Sequence.Grounding = nil
 	end
+end
+
+local function ClearVisuals(Sequence: Sequence)
+	StopGrounding(Sequence)
 
 	for _, Track in Sequence.Animations do
 		Track:Stop(0.1)
@@ -395,6 +399,13 @@ local function ReleaseWakeUp(Sequence: Sequence)
 	IntroCutsceneService.WakeUpFinished:Fire(Sequence.Token)
 end
 
+local function GetPoseClearance(Frame: CFrame, Size: Vector3, Ground: RaycastResult): number
+	local Normal = Ground.Normal
+	local Extent = (math.abs(Frame.RightVector:Dot(Normal)) * Size.X
+		+ math.abs(Frame.UpVector:Dot(Normal)) * Size.Y + math.abs(Frame.LookVector:Dot(Normal)) * Size.Z) * 0.5
+	return (Frame.Position - Ground.Position):Dot(Normal) - Extent
+end
+
 local function GroundWakeUpPose(Sequence: Sequence, Track: AnimationTrack)
 	local Root = Sequence.Character.PrimaryPart
 	local Joint = Root and Root:FindFirstChild("RootJoint") :: Motor6D?
@@ -403,35 +414,58 @@ local function GroundWakeUpPose(Sequence: Sequence, Track: AnimationTrack)
 		return
 	end
 
+	local Excluded = { Sequence.Character } :: { Instance }
+	local Entities = workspace:FindFirstChild("Entity")
+	if Entities then
+		table.insert(Excluded, Entities)
+	end
 	local Params = RaycastParams.new()
 	Params.FilterType = Enum.RaycastFilterType.Exclude
-	Params.FilterDescendantsInstances = { Sequence.Character, workspace.Entity }
+	Params.FilterDescendantsInstances = Excluded
 	Params.IgnoreWater = true
 	Params.RespectCanCollide = true
-	local Ground = workspace:Raycast(Torso.Position + Vector3.yAxis * 12, -Vector3.yAxis * 128, Params)
-	if not Ground then
+	local Ground = workspace:Raycast(Root.Position + Vector3.yAxis * 12, -Vector3.yAxis * 128, Params)
+	if not Ground or Ground.Normal.Y <= 0.001 then
 		return
 	end
 
-	local Frame, Size = Torso.CFrame, Torso.Size
-	local HalfHeight = (math.abs(Frame.RightVector.Y) * Size.X
-		+ math.abs(Frame.UpVector.Y) * Size.Y + math.abs(Frame.LookVector.Y) * Size.Z) * 0.5
-	local Offset = Ground.Position.Y - (Frame.Position.Y - HalfHeight)
-	local OriginalTransform = Joint.Transform
-	local function RestoreGrounding()
-		if Joint.Parent then
-			Joint.Transform = OriginalTransform
+	local Limbs: { Motor6D } = {}
+	for _, Name in { "Neck", "Left Shoulder", "Right Shoulder", "Left Hip", "Right Hip" } do
+		local Limb = Torso:FindFirstChild(Name)
+		if Limb and Limb:IsA("Motor6D") and Limb.Part0 == Torso then
+			table.insert(Limbs, Limb)
 		end
 	end
 
+	local OriginalTransform: CFrame?
+	local function RestoreGrounding()
+		if OriginalTransform and Joint.Parent then
+			Joint.Transform = OriginalTransform
+		end
+		OriginalTransform = nil
+	end
+
 	local function ApplyGrounding()
-		-- Keep the lying pose on the sand, then blend back as the character stands.
-		local Progress = if Track.Length > 0 then Track.TimePosition / Track.Length else 0
-		local Weight = 1 - math.clamp((Progress - 0.6) / 0.4, 0, 1)
+		if not Track.IsPlaying or not Joint.Parent then
+			return
+		end
+
+		-- Motor transforms contain this frame's pose before the parts move.
+		local Transform = Joint.Transform
 		local Basis = Root.CFrame * Joint.C0
-		local LocalOffset = Basis:VectorToObjectSpace(Vector3.yAxis * (Offset * Weight))
-		OriginalTransform = Joint.Transform
-		Joint.Transform = CFrame.new(LocalOffset) * OriginalTransform
+		local TorsoFrame = Basis * Transform * Joint.C1:Inverse()
+		local Clearance = GetPoseClearance(TorsoFrame, Torso.Size, Ground)
+		for _, Limb in Limbs do
+			local Part = Limb.Part1
+			if Part and Limb.Enabled then
+				local Frame = TorsoFrame * Limb.C0 * Limb.Transform * Limb.C1:Inverse()
+				Clearance = math.min(Clearance, GetPoseClearance(Frame, Part.Size, Ground))
+			end
+		end
+
+		local LocalOffset = Basis:VectorToObjectSpace(Vector3.yAxis * (-Clearance / Ground.Normal.Y))
+		OriginalTransform = Transform
+		Joint.Transform = CFrame.new(LocalOffset) * Transform
 	end
 
 	Sequence.Grounding = {
@@ -441,7 +475,6 @@ local function GroundWakeUpPose(Sequence: Sequence, Track: AnimationTrack)
 			RunService.PreSimulation:Connect(ApplyGrounding),
 		},
 	}
-	ApplyGrounding()
 end
 
 local function WaitForWakeUp(Sequence: Sequence, Track: AnimationTrack): boolean
@@ -501,19 +534,16 @@ function TsunamiCutsceneController:WakeUp(Token: string, Character: Model, Spawn
 	end
 	Character:PivotTo(SpawnFrame)
 	Track:Play(0, 1, 0)
-	RunService.PostSimulation:Wait()
-	if not IsActive(Sequence) then
-		return
-	end
 	GroundWakeUpPose(Sequence, Track)
 	RunService.PostSimulation:Wait()
-	if not CutsceneUIController:FadeIn(WakeUpConfig.FadeTime) or not IsActive(Sequence) then
+	if not IsActive(Sequence) or not CutsceneUIController:FadeIn(WakeUpConfig.FadeTime) or not IsActive(Sequence) then
 		return
 	end
 	if not WaitForWakeUp(Sequence, Track) then
 		return
 	end
 
+	StopGrounding(Sequence)
 	local Frame, Focus = GetGameplayView(Character)
 	CameraController:SetZoomDistance((Frame.Position - Focus).Magnitude)
 	if CutsceneController:MoveTo(Frame, Focus, Constants.DEFAULT_FIELD_OF_VIEW, WakeUpConfig.TransitionTime) then

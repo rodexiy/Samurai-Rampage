@@ -21,6 +21,7 @@ export type State = {
 	TargetNormal: Vector3,
 	SampleElapsed: number,
 	HasSample: boolean,
+	GroundMaterial: Enum.Material?,
 	Frozen: boolean,
 	AnimationTransform: CFrame?,
 }
@@ -64,27 +65,27 @@ function AnimalGroundTiltController.Create(Model: Model, Species: Config.Species
 	}
 end
 
-local function ProbeNormal(Position: Vector3): Vector3?
+local function ProbeGround(Position: Vector3): RaycastResult?
 	local Hit = workspace:Raycast(Position + PROBE_HEIGHT, PROBE_DIRECTION, Params)
-	return if Hit and Hit.Normal.Y >= MIN_SUPPORT_NORMAL_Y then Hit.Normal else nil
+	return if Hit and Hit.Normal.Y >= MIN_SUPPORT_NORMAL_Y then Hit else nil
 end
 
-local function SampleNormal(Frame: CFrame, Spacing: number): Vector3
-	local Center = ProbeNormal(Frame.Position)
+local function SampleGround(Frame: CFrame, Spacing: number): (Vector3, Enum.Material?)
+	local Center = ProbeGround(Frame.Position)
 	if not Center then
-		return Vector3.yAxis
+		return Vector3.yAxis, nil
 	end
 
 	local Offset = Frame.LookVector * Spacing
-	local Front = ProbeNormal(Frame.Position + Offset)
-	local Back = ProbeNormal(Frame.Position - Offset)
-	local Normal = (Center * 2 + (Front or Center) + (Back or Center)).Unit
+	local Front = ProbeGround(Frame.Position + Offset) or Center
+	local Back = ProbeGround(Frame.Position - Offset) or Center
+	local Normal = (Center.Normal * 2 + Front.Normal + Back.Normal).Unit
 	if Normal.Y < MAX_TILT_Y then
 		local Horizontal = Vector3.new(Normal.X, 0, Normal.Z).Unit
-		return Horizontal * MAX_TILT_HORIZONTAL + Vector3.yAxis * MAX_TILT_Y
+		Normal = Horizontal * MAX_TILT_HORIZONTAL + Vector3.yAxis * MAX_TILT_Y
 	end
 
-	return Normal
+	return Normal, Center.Material
 end
 
 function AnimalGroundTiltController.Restore(State: State)
@@ -105,7 +106,7 @@ function AnimalGroundTiltController.Apply(
 	State.SampleElapsed += DeltaTime
 	local Interval = if Moving then SAMPLE_INTERVAL else IDLE_SAMPLE_INTERVAL
 	if not State.HasSample or (if Frozen then not State.Frozen else State.SampleElapsed >= Interval) then
-		State.TargetNormal = SampleNormal(Frame, State.ProbeSpacing)
+		State.TargetNormal, State.GroundMaterial = SampleGround(Frame, State.ProbeSpacing)
 		if not State.HasSample then
 			State.Normal = State.TargetNormal
 		end

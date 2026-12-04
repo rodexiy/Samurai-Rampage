@@ -167,6 +167,11 @@ local function GetWeaponSheathWeld(Weapon: Model, IsLeftWeapon: boolean): (Weld?
 	return GetWeld(Weapon, "SheathWeld"), false
 end
 
+function WeaponService:GetSheathedWeaponWeld(Weapon: Model): Weld?
+	local Weld = GetWeaponSheathWeld(Weapon, Weapon.Name == "LeftWeapon")
+	return Weld
+end
+
 local function GetSheathWeld(Sheath: Model, IsLeftWeapon: boolean): (Weld?, boolean)
 	if IsLeftWeapon then
 		local Sheath2Weld = GetWeld(Sheath, "Sheath2Weld")
@@ -352,6 +357,11 @@ end
 function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: number)
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if not State and Player and Player:GetAttribute("InIntroCutscene") then
+		return
+	end
+
+	if State and Character:FindFirstChild(Appearance.Name) then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
 		return
 	end
 

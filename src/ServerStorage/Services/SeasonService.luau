@@ -1,13 +1,15 @@
-local CollectionService = game:GetService("CollectionService")
-local Lighting = game:GetService("Lighting")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local SeasonService = Knit.CreateService({
 	Name = "SeasonService",
 	Client = {},
 })
 
-local CurrentSeason = "Spring"
+local SEASON_DURATION = 8 * 60 * 60
+local AUTUMN_SNOW_DURATION = 60 * 60
+local WINTER_SNOW_DURATION = 30 * 60
 
 local Seasons = {
 	"Spring",
@@ -15,42 +17,59 @@ local Seasons = {
 	"Autumn",
 	"Winter",
 }
-function SeasonService:GetRandomSeason()
+
+local WeatherService
+local CurrentSeason = "Spring"
+local SeasonTimer: thread?
+local SnowTimer: thread?
+
+function SeasonService:GetRandomSeason(): string
 	return Seasons[math.random(1, #Seasons)]
 end
 
 function SeasonService:NextSeason()
-	local index = table.find(Seasons, CurrentSeason)
-
-	if index then
-		index = index + 1
-		if index > #Seasons then
-			index = 1
-		end
-		CurrentSeason = Seasons[index]
+	local Index = table.find(Seasons, CurrentSeason)
+	if Index then
+		self:SetSeason(Seasons[Index % #Seasons + 1])
 	end
 end
-
-
-
 
 function SeasonService:SetSeason(SeasonName: string)
+	if SeasonTimer then
+		task.cancel(SeasonTimer)
+	end
+	if SnowTimer then
+		task.cancel(SnowTimer)
+		SnowTimer = nil
+	end
+
 	CurrentSeason = SeasonName
 	workspace:SetAttribute("Season", CurrentSeason)
+	WeatherService:SetSeasonalSnow(SeasonName == "Winter")
+	if SeasonName == "Autumn" then
+		SnowTimer = task.delay(SEASON_DURATION - AUTUMN_SNOW_DURATION, function()
+			SnowTimer = nil
+			WeatherService:SetSeasonalSnow(true)
+		end)
+	elseif SeasonName == "Winter" then
+		SnowTimer = task.delay(WINTER_SNOW_DURATION, function()
+			SnowTimer = nil
+			WeatherService:SetSeasonalSnow(false)
+		end)
+	end
+
+	SeasonTimer = task.delay(SEASON_DURATION, function()
+		SeasonTimer = nil
+		self:NextSeason()
+	end)
 end
 
-function SeasonService.KnitInit() end
+function SeasonService.KnitInit()
+	WeatherService = Knit.GetService("WeatherService")
+end
 
 function SeasonService.KnitStart()
-	CurrentSeason = SeasonService:GetRandomSeason()
-
-	while true do
-		SeasonService:NextSeason()
-
-		workspace:SetAttribute("Season", CurrentSeason)
-
-		task.wait(math.random(30 * 60, 60 * 60))
-	end
+	SeasonService:SetSeason(SeasonService:GetRandomSeason())
 end
 
 return SeasonService

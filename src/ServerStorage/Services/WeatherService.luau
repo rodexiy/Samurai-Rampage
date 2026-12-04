@@ -16,6 +16,7 @@ local RAIN_CHANCE = 0.2
 local WeatherRandom = Random.new()
 local CurrentHumidity = 0.5
 local WeatherOverride: string? = nil
+local SeasonalSnow = false
 local WeatherTimer: thread? = nil
 
 local Presets = {
@@ -23,6 +24,10 @@ local Presets = {
 	rain = "Rain",
 	snow = "Snow",
 }
+
+local function getWeatherOverride(): string?
+	return WeatherOverride or (if SeasonalSnow then "Snow" else nil)
+end
 
 local function changeWeather(HasPrecipitation: boolean)
 	if HasPrecipitation then
@@ -32,7 +37,7 @@ local function changeWeather(HasPrecipitation: boolean)
 	end
 
 	workspace:SetAttribute("Humidity", CurrentHumidity)
-	WeatherService.Client.HumidityChanged:FireAll(CurrentHumidity, WeatherOverride)
+	WeatherService.Client.HumidityChanged:FireAll(CurrentHumidity, getWeatherOverride())
 end
 
 local function checkWeather()
@@ -46,12 +51,13 @@ function WeatherService.Client:GetHumidity(_Player: Player): number
 end
 
 function WeatherService.Client:GetWeather(_Player: Player): { Humidity: number, Override: string? }
-	return { Humidity = CurrentHumidity, Override = WeatherOverride }
+	return { Humidity = CurrentHumidity, Override = getWeatherOverride() }
 end
 
 function WeatherService:IsRaining(): boolean
-	if WeatherOverride then
-		return WeatherOverride == "Rain"
+	local Override = getWeatherOverride()
+	if Override then
+		return Override == "Rain"
 	end
 
 	return CurrentHumidity > 0.8 and workspace:GetAttribute("Season") ~= "Winter"
@@ -64,11 +70,31 @@ local function stopWeatherTimer()
 	end
 end
 
+function WeatherService:SetSeasonalSnow(Enabled: boolean)
+	if SeasonalSnow == Enabled then
+		return
+	end
+
+	SeasonalSnow = Enabled
+	if WeatherOverride then
+		return
+	end
+
+	stopWeatherTimer()
+	if Enabled then
+		changeWeather(true)
+	else
+		checkWeather()
+	end
+end
+
 function WeatherService:BindWeather()
 	stopWeatherTimer()
 	WeatherOverride = nil
-	changeWeather(false)
-	WeatherTimer = task.delay(WEATHER_INTERVAL, checkWeather)
+	changeWeather(SeasonalSnow)
+	if not SeasonalSnow then
+		WeatherTimer = task.delay(WEATHER_INTERVAL, checkWeather)
+	end
 end
 
 function WeatherService:SetWeather(Mode: string): boolean

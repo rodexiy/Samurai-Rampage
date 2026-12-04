@@ -12,9 +12,10 @@ local FastCast = require(ReplicatedStorage.Assets.Libraries.FastCast)
 local BowProjectileController = Knit.CreateController({ Name = "BowProjectileController" })
 
 type ClothTrace = { Position: Vector3, HitCloths: { [MeshPart]: boolean } }
+type BodyImpact = { Frame: CFrame, IsAnimal: boolean }
 type Shot = {
 	Arrow: BasePart, Trail: Trail, Cast: any?,
-	IsFirearm: boolean, CleanupAt: number?,
+	IsFirearm: boolean, CleanupAt: number?, Hit: boolean?,
 	ClothTrace: ClothTrace?,
 	Harmless: boolean?,
 }
@@ -23,8 +24,16 @@ local Shots: { [number]: Shot } = {}
 local Container: Folder
 local Template: BasePart
 local TracerTemplate: BasePart
+local AnimalController
 local BirdController
 local ClothController
+
+local function RemoveHighlight(Arrow: BasePart)
+	local Highlight = Arrow:FindFirstChild("OwnArrowHighlight")
+	if Highlight then
+		Highlight:Destroy()
+	end
+end
 
 local function TraceCloth(Shot: Shot, Position: Vector3)
 	local Trace = Shot.ClothTrace
@@ -51,6 +60,28 @@ local function DestroyShot(Id: number, Shot: Shot)
 
 	Shots[Id] = nil
 	Shot.Arrow:Destroy()
+end
+
+local function WeldArrow(Arrow: BasePart, Part: BasePart)
+	local Weld = Instance.new("WeldConstraint")
+	Weld.Part0 = Part
+	Weld.Part1 = Arrow
+	Weld.Parent = Arrow
+	Arrow.Anchored = false
+end
+
+local function EmbedArrow(Arrow: BasePart, Part: BasePart, Impact: BodyImpact): boolean
+	local Size = Part.Size
+	local Thickness = if Impact.IsAnimal then Size.X else math.min(Size.X, Size.Y, Size.Z)
+	local Depth = math.min(Arrow.Size.Z * 0.45, Thickness * 0.65)
+	if Impact.IsAnimal then
+		return AnimalController:AttachArrow(Part, Arrow, Impact.Frame, Depth)
+	end
+
+	Arrow.CFrame = Part.CFrame * Impact.Frame * CFrame.new(0, 0, Arrow.Size.Z * 0.5 - Depth)
+	Arrow.Parent = Part
+	WeldArrow(Arrow, Part)
+	return true
 end
 
 local function FinishTracer(Id: number, Shot: Shot)
@@ -159,6 +190,7 @@ local function Launch(Id: number, Shooter: Player?, Origin: Vector3, Velocity: V
 end
 
 function BowProjectileController.KnitInit()
+	AnimalController = Knit.GetController("AnimalController")
 	BirdController = Knit.GetController("BirdController")
 	if ClothCutConfig.Enabled then
 		ClothController = Knit.GetController("ClothController")
@@ -193,13 +225,15 @@ function BowProjectileController.KnitStart()
 
 	Caster.LengthChanged:Connect(function(Cast: any, LastPoint: Vector3, Direction: Vector3, Length: number, Velocity: Vector3, Arrow: BasePart?)
 		local Shot = Shots[Cast.UserData.Id]
-		if Shot then
-			if not Shot.Harmless then
-				BirdController:HitByProjectile(LastPoint, Direction * Length, Velocity)
-			end
-			if Shot.ClothTrace then
-				TraceCloth(Shot, LastPoint + Direction * Length)
-			end
+		if not Shot or Shot.Hit then
+			return
+		end
+
+		if not Shot.Harmless and BirdController:HitByProjectile(LastPoint, Direction * Length, Velocity) then
+			RemoveHighlight(Shot.Arrow)
+		end
+		if Shot.ClothTrace then
+			TraceCloth(Shot, LastPoint + Direction * Length)
 		end
 
 		if Arrow then
@@ -234,9 +268,11 @@ function BowProjectileController.KnitStart()
 			end
 			Launch(NewId, Shooter, Position, Velocity, Acceleration, ServerTime, ItemName, Options)
 		elseif Action == "Hit" then
-			local Position, Velocity, HitPart = ...
+			local Position, Velocity, HitPart, _ImpactType, BodyImpact = ...
 			local Shot = Shots[Id]
-			if Shot then
+			if Shot and not Shot.Hit then
+				Shot.Hit = true
+				RemoveHighlight(Shot.Arrow)
 				if Shot.ClothTrace then
 					-- A close impact can arrive before the first local cast update.
 					FinishClothTrace(Shot, Position, Velocity)
@@ -252,12 +288,15 @@ function BowProjectileController.KnitStart()
 					FinishTracer(Id, Shot)
 					return
 				end
+				if BodyImpact then
+					if not HitPart or not HitPart:IsA("BasePart") or not HitPart:IsDescendantOf(workspace)
+						or not EmbedArrow(Shot.Arrow, HitPart, BodyImpact) then
+						DestroyShot(Id, Shot)
+					end
+					return
+				end
 				if HitPart and HitPart:IsA("BasePart") and not HitPart:IsA("Terrain") and HitPart:IsDescendantOf(workspace) then
-					local Weld = Instance.new("WeldConstraint")
-					Weld.Part0 = HitPart
-					Weld.Part1 = Shot.Arrow
-					Weld.Parent = Shot.Arrow
-					Shot.Arrow.Anchored = false
+					WeldArrow(Shot.Arrow, HitPart)
 				end
 			end
 		end

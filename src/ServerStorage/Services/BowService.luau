@@ -95,13 +95,32 @@ function BowService:CancelDraw(Player: Player)
 	self.Client.Feedback:Fire(Player, "Cancel")
 end
 
+local function GetMountPart(Character: Model, PartName: string): BasePart?
+	local Part = if PartName == "PrimaryPart" then Character.PrimaryPart else Character:FindFirstChild(PartName)
+	return if Part and Part:IsA("BasePart") then Part else nil
+end
+
+function BowService:GetBackMount(Character: Model, Config: any?): (BasePart?, CFrame)
+	local Ranged = Config or RangedWeaponConfig.GetForCharacter(Character)
+	return GetMountPart(Character, Ranged.BackPart), Ranged.GetBackOffset()
+end
+
 function BowService:SetInHand(Player: Player, InHand: boolean)
 	if InHand and Player:GetAttribute("InIntroCutscene") then
 		return
 	end
 
 	local State = GetState(Player)
-	if not State or not State.Grip then
+	if not State then
+		return
+	end
+
+	local Character = State.Character
+	if InHand and Character:FindFirstChild("ShapeshiftAppearance") then
+		Knit.GetService("ShapeshiftService"):Clear(Character)
+		return
+	end
+	if not State.Grip then
 		return
 	end
 
@@ -111,7 +130,6 @@ function BowService:SetInHand(Player: Player, InHand: boolean)
 
 	State.EquipVersion += 1
 	local EquipVersion = State.EquipVersion
-	local Character = State.Character
 	local Grip = State.Grip
 	if InHand and Character:GetAttribute("WeaponEquipped") then
 		if not CanUse(Player, State) or not Validate:CanEquipWeapon(Character) then
@@ -130,10 +148,14 @@ function BowService:SetInHand(Player: Player, InHand: boolean)
 	end
 
 	local Config = RangedWeaponConfig.GetForCharacter(Character)
-	local PartName = if InHand then Config.HandPart else Config.BackPart
-	local BodyPart = if PartName == "PrimaryPart"
-		then Character.PrimaryPart
-		else Character:FindFirstChild(PartName) :: BasePart?
+	local BodyPart: BasePart?
+	local Offset: CFrame
+	if InHand then
+		BodyPart = GetMountPart(Character, Config.HandPart)
+		Offset = if Config.GetHandOffset then Config.GetHandOffset() else Config.HandOffset
+	else
+		BodyPart, Offset = self:GetBackMount(Character, Config)
+	end
 	if not BodyPart then
 		return
 	end
@@ -141,10 +163,7 @@ function BowService:SetInHand(Player: Player, InHand: boolean)
 	self:CancelDraw(Player)
 	State.Grip.Enabled = true
 	State.Grip.Part0 = BodyPart
-	State.Grip.C0 = if not InHand
-		then Config.GetBackOffset()
-		elseif Config.GetHandOffset then Config.GetHandOffset()
-		else Config.HandOffset
+	State.Grip.C0 = Offset
 	State.Grip.C1 = CFrame.identity
 	State.Grip.Parent = BodyPart
 	Character:SetAttribute("BowEquipped", InHand)
@@ -256,9 +275,7 @@ function BowService:LoadBow(Player: Player)
 	end
 
 	local Root = Model.PrimaryPart
-	local BackPart = if Config.BackPart == "PrimaryPart"
-		then State.Character.PrimaryPart
-		else State.Character:FindFirstChild(Config.BackPart) :: BasePart?
+	local BackPart, BackOffset = self:GetBackMount(State.Character, Config)
 	if not Root or not BackPart then
 		Model:Destroy()
 		return
@@ -272,7 +289,7 @@ function BowService:LoadBow(Player: Player)
 	Grip:SetAttribute("NotRagdoll", true)
 	Grip.Part1 = Root
 	State.Grip = Grip
-	Model:PivotTo(BackPart.CFrame * Config.GetBackOffset())
+	Model:PivotTo(BackPart.CFrame * BackOffset)
 	Model.Parent = State.Character
 	State.Character:SetAttribute("Bow", ItemName)
 	self:SetInHand(Player, false)
@@ -559,16 +576,27 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 		AnimalService:ReportArrowImpact(Result.Position, HitPart)
 	end
 
-	if HitPart:HasTag(AnimalConfig.RootTag) then
+	local IsAnimal = HitPart:HasTag(AnimalConfig.RootTag)
+	local Target = if IsAnimal then nil else BowRaycast.GetCharacter(HitPart)
+	local BodyImpact: { Frame: CFrame, IsAnimal: boolean }?
+	if not Data.Config.IsFirearm and (IsAnimal or Target) then
+		-- Resolve the contact before damage can move the limb or remove the target.
+		local Direction = if Velocity.Magnitude > 0.001 then Velocity else -Result.Normal
+		BodyImpact = {
+			Frame = HitPart.CFrame:ToObjectSpace(BowConfig.GetArrowCFrame(Result.Position, Direction, 0)),
+			IsAnimal = IsAnimal,
+		}
+	end
+
+	if IsAnimal then
 		if not Data.Harmless and Data.Character.Parent then
 			local Distance = (Data.Distance or 0) + (Result.Position - Data.Origin).Magnitude
 			AnimalService:ApplyDamage(HitPart, Data.Config.GetDamage(Data.Charge, Distance), Data.Character, Result.Position)
 		end
-		self.Client.Projectile:FireAll("Hit", Data.Id, Result.Position, Velocity, HitPart, "Player")
+		self.Client.Projectile:FireAll("Hit", Data.Id, Result.Position, Velocity, HitPart, "Player", BodyImpact)
 		return
 	end
 
-	local Target = BowRaycast.GetCharacter(Result.Instance)
 	if Target and not Data.Harmless and typeof(Target:GetAttribute("Health")) == "number"
 		and Target ~= Data.Character and Data.Character.Parent and not Target:GetAttribute("Died")
 		and not (Data.ProtectedCharacters and table.find(Data.ProtectedCharacters, Target)) then
@@ -585,8 +613,8 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 			end
 		end
 	end
-	local ImpactType = BowConfig.GetImpactSoundType(Result.Instance, Result.Material)
-	self.Client.Projectile:FireAll("Hit", Data.Id, Result.Position, Velocity, Result.Instance, ImpactType)
+	local ImpactType = BowConfig.GetImpactSoundType(HitPart, Result.Material)
+	self.Client.Projectile:FireAll("Hit", Data.Id, Result.Position, Velocity, HitPart, ImpactType, BodyImpact)
 end
 
 local function BindCharacter(Player: Player, Character: Model)

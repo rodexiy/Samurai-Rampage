@@ -1,5 +1,6 @@
 local FloorDrop = {}
 
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -92,9 +93,10 @@ function FloorDrop.Drop(RenderData: { [string]: any })
 	Prompt.ObjectText = tostring(RenderData.Amount or 1) .. "x - " .. (ItemData.DisplayName or DropName)
 	Prompt.ActionText = "Loot"
 	Prompt.HoldDuration = 0
+	Prompt.Style = Enum.ProximityPromptStyle.Custom
 	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.RequiresLineOfSight = false
-	Prompt.MaxActivationDistance = 5
+	Prompt.MaxActivationDistance = 10
 
 	Prompt.Triggered:Connect(function(Player: Player)
 		local Character = Player.Character

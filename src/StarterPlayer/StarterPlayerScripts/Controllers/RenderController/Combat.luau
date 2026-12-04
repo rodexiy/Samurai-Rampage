@@ -23,6 +23,7 @@ local Player = Players.LocalPlayer
 local GROUND_BLOOD_INTERVAL = 0.25
 
 local LastGroundBlood: { [Model]: number } = setmetatable({}, { __mode = "k" })
+local AnimalHitSounds: { [number]: Sound } = {}
 
 local Engine = BloodEngine.new({
 	Limit = 500,
@@ -104,7 +105,7 @@ function Combat.ScreenParticle(RenderData)
 	end)
 end
 
-local function PlayHit(Template: BasePart, Frame: CFrame, SoundParent: Instance?)
+local function RenderHit(Template: BasePart, Frame: CFrame)
 	local VFX = Template:Clone()
 	VFX.Anchored = true
 	VFX.CanCollide = false
@@ -115,11 +116,35 @@ local function PlayHit(Template: BasePart, Frame: CFrame, SoundParent: Instance?
 
 	RenderController:EmitParticles(VFX)
 	Debris:AddItem(VFX, 2)
-	SoundEffectController:PlayRandomFromFolder("Hit", true, SoundParent or VFX)
 end
 
-function Combat.AnimalHit(Data: { RootCFrame: CFrame })
-	PlayHit(CombatVFX.Hit :: BasePart, Data.RootCFrame)
+function Combat.AnimalHit(Data: { AnimalId: number, RootCFrame: CFrame })
+	RenderHit(CombatVFX.Hit :: BasePart, Data.RootCFrame)
+
+	local Id = Data.AnimalId
+	local ActiveSound = AnimalHitSounds[Id]
+	if ActiveSound and ActiveSound.Parent then
+		return
+	end
+
+	local Emitter = Instance.new("Attachment")
+	Emitter.Name = "AnimalHitAudioEmitter"
+	Emitter.Parent = workspace.Terrain
+	Emitter.WorldPosition = Data.RootCFrame.Position
+
+	local Sound = SoundEffectController:PlayRandomFromFolder("Hit", true, Emitter)
+	if not Sound then
+		Emitter:Destroy()
+		return
+	end
+
+	AnimalHitSounds[Id] = Sound
+	Sound.Destroying:Once(function()
+		if AnimalHitSounds[Id] == Sound then
+			AnimalHitSounds[Id] = nil
+		end
+		Emitter:Destroy()
+	end)
 end
 
 function Combat.Blood(Data)
@@ -148,7 +173,8 @@ function Combat.Blood(Data)
 		Template = CombatVFX.HitConfetti
 	end
 
-	PlayHit(Template :: BasePart, CharacterToRender:GetPivot(), RootPart)
+	RenderHit(Template :: BasePart, CharacterToRender:GetPivot())
+	SoundEffectController:PlayRandomFromFolder("Hit", true, RootPart)
 
 	local TargetPlayer = Players:GetPlayerFromCharacter(CharacterToRender)
 	local Now = os.clock()

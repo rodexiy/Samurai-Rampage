@@ -28,6 +28,8 @@ local LastRequest: { [Player]: number } = {}
 local InventoryService
 local EquipmentService
 local RenderService
+local WeaponService
+local BowService
 
 local function IsAvatarItem(Item: Instance): boolean
 	return Item:IsA("Accessory") or Item:IsA("Clothing") or Item:IsA("ShirtGraphic")
@@ -138,27 +140,31 @@ local function GetMount(Part: BasePart, Target: Model): (BasePart?, CFrame?)
 	return nil, nil
 end
 
-local function GetWeaponMount(Weapon: Instance, Root: BasePart, Target: Model): (BasePart?, CFrame?)
-	-- Resolve the drawn sword from its configured grip even if the joint has not entered the assembly yet.
-	if Target:GetAttribute("WeaponEquipped") and (Weapon.Name == "Weapon" or Weapon.Name == "LeftWeapon") then
-		local GripName = if Weapon.Name == "LeftWeapon" then "LeftHandWeld" else "HandWeld"
-		local Grip = Weapon:FindFirstChild(GripName) or Weapon:FindFirstChild("HandWeld")
-		if Grip and Grip:IsA("JointInstance") then
-			local Mount, Offset = GetMountOffset(Grip, Root, Target)
-			if Mount then
-				return Mount, Offset
-			end
-		end
+local function GetStowedMount(Weapon: Model, Root: BasePart, Target: Model): (BasePart?, CFrame?)
+	if Weapon.Name == "BowModel" then
+		return BowService:GetBackMount(Target)
 	end
 
-	return GetMount(Root, Target)
+	local SheathWeld = WeaponService:GetSheathedWeaponWeld(Weapon)
+	if SheathWeld then
+		return GetMountOffset(SheathWeld, Root, Target)
+	end
+	return nil, nil
 end
 
 local function CopyWeapon(Character: Model, Target: Model, Weapon: Instance, AppearanceFolder: Folder)
 	local Root = if Weapon:IsA("Model") then Weapon.PrimaryPart else nil
 	local RootMount, RootOffset = nil, nil
-	if Root then
-		RootMount, RootOffset = GetWeaponMount(Weapon, Root, Target)
+	if Weapon:IsA("Model") and (Weapon.Name == "Weapon" or Weapon.Name == "LeftWeapon" or Weapon.Name == "BowModel") then
+		if not Root then
+			return
+		end
+		RootMount, RootOffset = GetStowedMount(Weapon, Root, Target)
+		if not RootMount or not RootOffset then
+			return
+		end
+	elseif Root then
+		RootMount, RootOffset = GetMount(Root, Target)
 	end
 
 	for _, Part: BasePart in Weapon:QueryDescendants("BasePart") do
@@ -346,17 +352,21 @@ end
 function ShapeshiftService:Apply(Character: Model, Humanoid: Humanoid, Target: Model, Name: string)
 	RestoreAppearance(Character)
 
+	if Character:GetAttribute("WeaponEquipped") then
+		WeaponService:SetEquippedState(Character, false)
+	end
+	local Player = Players:GetPlayerFromCharacter(Character)
+	if Player then
+		BowService:SetInHand(Player, false)
+	end
+
 	local Folder = Instance.new("Folder")
 	Folder.Name = Appearance.Name
 	Folder:SetAttribute("DisplayName", Appearance.GetAttribute(Target, "DisplayName") or Name)
-	for _, Attribute in { "Race", "RaceVariant", "EyesColor", "FlagColor", "FlagImage", "Stance", "WeaponEquipped" } do
+	for _, Attribute in { "Race", "RaceVariant", "EyesColor", "FlagColor", "FlagImage" } do
 		Folder:SetAttribute(Attribute, Appearance.GetAttribute(Target, Attribute))
 	end
-	local Preset = Appearance.GetAttribute(Target, "AnimationPreset")
-	if Folder:GetAttribute("WeaponEquipped") then
-		Preset = Folder:GetAttribute("Stance") or Preset
-	end
-	Folder:SetAttribute("AnimationPreset", Preset)
+	Folder:SetAttribute("AnimationPreset", "Default")
 	Folder:SetAttribute("OriginalAnimationPreset", Character:GetAttribute("AnimationPreset"))
 	for _, Slot in EquipmentService.EquipmentTypes do
 		Folder:SetAttribute(Slot, Appearance.GetAttribute(Target, Slot))
@@ -387,7 +397,7 @@ function ShapeshiftService:Apply(Character: Model, Humanoid: Humanoid, Target: M
 	HideWeapons(Character, State)
 	WatchDisguise(Character, Humanoid, State)
 	Folder.Parent = Character
-	Character:SetAttribute("AnimationPreset", Preset)
+	Character:SetAttribute("AnimationPreset", Folder:GetAttribute("AnimationPreset"))
 	RenderTransition(Character, true)
 end
 
@@ -420,6 +430,8 @@ function ShapeshiftService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	EquipmentService = Knit.GetService("EquipmentService")
 	RenderService = Knit.GetService("RenderService")
+	WeaponService = Knit.GetService("WeaponService")
+	BowService = Knit.GetService("BowService")
 end
 
 function ShapeshiftService.KnitStart()

@@ -813,11 +813,13 @@ return function(Sources: { [string]: string }): string
 	WakeUp.Intro.Client.WakeUpFinished:Fire(WakeUp.Player, "token")
 	WakeUp:Advance(8.23)
 	Check(not WakeUp.PlayerData.IntroCutsceneCompleted, "Completion waits for the fade, animation and camera transition")
+	WakeUp.Character:PivotTo(150)
 	WakeUp:Advance(0.02)
 	Check(WakeUp.PlayerData.IntroCutsceneCompleted and WakeUp.Effects.Checkpoints == 1,
 		"Finishing saves the intro checkpoint once")
 	Check(not WakeUp.Character.PrimaryPart.Anchored and not WakeUp.Player:GetAttribute("InIntroCutscene"),
 		"Gameplay controls return after the camera transition")
+	Check(WakeUp.Character.Pivot == 100, "Gameplay resumes at the grounded beach position")
 	Check(not WakeUp.Character:GetAttribute("IntroWakeUp") and not WakeUp.Character:GetAttribute("ForceField"),
 		"Wake-up protection is released when the cutscene completes")
 	Check(not WakeUp.Intro:ShouldPlay(WakeUp.Player), "Completed profiles skip the initial cutscene")

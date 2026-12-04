@@ -15,6 +15,7 @@ local Tracks: { [Model]: AnimationTrack } = {}
 local HitboxVisuals: { [Model]: { BoxHandleAdornment } } = {}
 local KickService
 local AnimationController
+local BlockController
 
 local function PlaySound(Character: Model, SoundId: string)
 	local Root = Character.PrimaryPart
@@ -151,6 +152,7 @@ function KickController:HandleInput(InputState: Enum.UserInputState)
 		return
 	end
 
+	BlockController:ReleaseIfInputEnded()
 	if Validate:CanKick(Character) then
 		KickService.Request:Fire(Character)
 	elseif Character:FindFirstChild("ShapeshiftAppearance") then
@@ -172,6 +174,7 @@ end
 function KickController.KnitStart()
 	KickService = Knit.GetService("KickService")
 	AnimationController = Knit.GetController("AnimationController")
+	BlockController = Knit.GetController("BlockController")
 	KickService.Started:Connect(PlayKick)
 	KickService.Stopped:Connect(StopKick)
 	KickService.Impact:Connect(function(Character: Model)

@@ -544,17 +544,20 @@ local function simulate(playerPosition: Vector3, now: number, deltaTime: number)
 	end
 end
 
-local function scareNearbyBirds(playerPosition: Vector3, now: number)
+local function scareNearbyBirds(position: Vector3, now: number, noiseRange: number?)
+	local perchedRange = noiseRange or SCARE_DISTANCE
+	local flyingRange = noiseRange or SCARE_DISTANCE * 0.65
+
 	for _, bird in birds do
 		if bird.state == "Shot" then
 			continue
 		end
 
-		local distance = (bird.position - playerPosition).Magnitude
-		local shouldFlee = (bird.state ~= "Flying" and distance <= SCARE_DISTANCE)
-			or (bird.state == "Flying" and now >= bird.fleeUntil and distance <= SCARE_DISTANCE * 0.65)
+		local distance = (bird.position - position).Magnitude
+		local shouldFlee = (bird.state ~= "Flying" and distance <= perchedRange)
+			or (bird.state == "Flying" and now >= bird.fleeUntil and distance <= flyingRange)
 		if shouldFlee then
-			beginFlight(bird, true, playerPosition)
+			beginFlight(bird, true, position)
 		end
 	end
 end
@@ -573,6 +576,10 @@ function BirdController.KnitStart()
 	clientBirdFolder.Name = "ClientBirds"
 	clientBirdFolder.Parent = workspace
 	birdHitParams.FilterDescendantsInstances = { clientBirdFolder }
+
+	Knit.GetService("AnimalService").WildlifeNoise:Connect(function(position: Vector3, range: number)
+		scareNearbyBirds(position, workspace.DistributedGameTime, range)
+	end)
 
 	RunService.Heartbeat:Connect(function(deltaTime: number)
 		if workspace:GetAttribute("InMainMenu") or not birdsCanSpawn() then

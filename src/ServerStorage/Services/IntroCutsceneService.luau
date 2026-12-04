@@ -34,6 +34,7 @@ type Session = {
 	Token: string?,
 	Phase: string?,
 	EarliestFinish: number?,
+	WakeUpFrame: CFrame?,
 	PreviousCantAttack: any,
 	PreviousWakeUpForceField: boolean?,
 	HealthConnections: { RBXScriptConnection }?,
@@ -213,6 +214,7 @@ function IntroCutsceneService:PrepareCharacter(Player: Player, Character: Model)
 	Session.Token = HttpService:GenerateGUID(false)
 	Session.Phase = "Preparing"
 	Session.EarliestFinish = nil
+	Session.WakeUpFrame = nil
 	Session.PreviousCantAttack = Player:GetAttribute("CantAttack")
 
 	if Character:GetAttribute("WeaponType") ~= "Katana" then
@@ -606,6 +608,7 @@ function IntroCutsceneService:StartWakeUp(Player: Player, Token: string)
 	end
 
 	Session.Phase = "WakingUp"
+	Session.WakeUpFrame = SpawnFrame
 	Session.EarliestFinish = os.clock() + Config.FadeTime + Config.AnimationDuration + Config.TransitionTime
 	self.Client.WakeUpStarted:Fire(Player, Token, Character, Character:GetPivot())
 end
@@ -615,12 +618,13 @@ function IntroCutsceneService:Complete(Player: Player): boolean
 	local Session = Sessions[Player]
 	local PlayerData = DataService:GetData(Player)
 	local Character = Player.Character
-	if not Session or Session.Phase ~= "WakingUp" or not Session.EarliestFinish
+	if not Session or Session.Phase ~= "WakingUp" or not Session.EarliestFinish or not Session.WakeUpFrame
 		or os.clock() < Session.EarliestFinish or not PlayerData or not Character
 		or Session.Character ~= Character or not Character.PrimaryPart or not Character:GetAttribute("Loaded") then
 		return false
 	end
 
+	Character:PivotTo(Session.WakeUpFrame)
 	PlayerData.IntroCutsceneCompleted = true
 	DataService:Checkpoint(Player)
 	self:Cleanup(Player)

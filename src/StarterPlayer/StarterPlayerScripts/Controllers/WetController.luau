@@ -7,35 +7,43 @@ local WetController = Knit.CreateController({ Name = "WetController" })
 
 local WET_FACE_TEXTURE = "rbxassetid://106705902823057"
 local REFRESH_INTERVAL = 0.25
+local RAIN_EFFECT = "WetEffect"
+local OUTSIDE_RAIN_EFFECT = "WetEffectOutsideRain"
 
-type Visuals = { Effects: { [Model]: Model }, Face: Decal? }
+type Visuals = { Effects: { [Model]: Model }, EffectName: string?, Face: Decal? }
 
-local Templates: { Model } = {}
+local Templates: { [string]: { Model } } = {}
 local Active: { [Model]: Visuals } = {}
 local CharacterConnections: { [Model]: RBXScriptConnection } = {}
 
-local function attachEffect(Template: Model, Target: BasePart): Model?
+local function attachEffect(Template: Model, Target: BasePart, EffectName: string): Model?
 	local Effect = Template:Clone()
-	local Root = Effect.PrimaryPart
-	if not Root then
+	local Root = Effect.PrimaryPart or Effect:FindFirstChild(Template.Name)
+	if not Root or not Root:IsA("BasePart") then
 		Effect:Destroy()
 		return nil
 	end
 
-	Effect.Name = "WetEffect"
+	Effect.Name = EffectName
 	Effect:PivotTo(Target.CFrame * Root.CFrame:ToObjectSpace(Effect:GetPivot()))
+	-- Some emitter parts in the templates have no weld to the root.
+	for _, Weld in Effect:QueryDescendants("Weld") do
+		Weld:Destroy()
+	end
+
 	for _, Part in Effect:QueryDescendants("BasePart") :: { BasePart } do
 		Part.Anchored = false
 		Part.Massless = true
 		Part.CanCollide = false
 		Part.CanTouch = false
 		Part.CanQuery = false
+
+		local Weld = Instance.new("WeldConstraint")
+		Weld.Part0 = Target
+		Weld.Part1 = Part
+		Weld.Parent = Part
 	end
 
-	local Weld = Instance.new("WeldConstraint")
-	Weld.Part0 = Target
-	Weld.Part1 = Root
-	Weld.Parent = Root
 	Effect.Parent = Target
 	return Effect
 end
@@ -58,11 +66,15 @@ local function getFacePart(Character: Model): BasePart?
 	return Head
 end
 
-local function clearVisuals(State: Visuals)
+local function clearEffects(State: Visuals)
 	for _, Effect in State.Effects do
 		Effect:Destroy()
 	end
 	table.clear(State.Effects)
+end
+
+local function clearVisuals(State: Visuals)
+	clearEffects(State)
 
 	if State.Face then
 		State.Face:Destroy()
@@ -76,7 +88,14 @@ local function refreshVisuals(Character: Model, State: Visuals)
 		return
 	end
 
-	for _, Template in Templates do
+	local EffectName = if Character:GetAttribute("InRain") and not Character:GetAttribute("InWater")
+		then RAIN_EFFECT else OUTSIDE_RAIN_EFFECT
+	if State.EffectName ~= EffectName then
+		clearEffects(State)
+		State.EffectName = EffectName
+	end
+
+	for _, Template in Templates[EffectName] do
 		local Target = Character:FindFirstChild(Template.Name)
 		local Effect = State.Effects[Template]
 		if Effect and (not Target or Effect.Parent ~= Target) then
@@ -85,7 +104,7 @@ local function refreshVisuals(Character: Model, State: Visuals)
 		end
 
 		if not State.Effects[Template] and Target and Target:IsA("BasePart") then
-			State.Effects[Template] = attachEffect(Template, Target)
+			State.Effects[Template] = attachEffect(Template, Target, EffectName)
 		end
 	end
 
@@ -139,7 +158,11 @@ local function bindCharacter(Character: Model)
 		refreshVisuals(Character, State)
 	end
 
-	CharacterConnections[Character] = Character:GetAttributeChangedSignal("Wet"):Connect(Update)
+	CharacterConnections[Character] = Character.AttributeChanged:Connect(function(Attribute: string)
+		if Attribute == "Wet" or Attribute == "InRain" or Attribute == "InWater" then
+			Update()
+		end
+	end)
 	Update()
 end
 
@@ -152,13 +175,18 @@ local function bindPlayer(Player: Player)
 end
 
 function WetController.KnitStart()
-	local Folder = ReplicatedStorage.Assets.VFX.Weather:FindFirstChild("WetEffect")
-	if Folder then
-		for _, Template in Folder:GetChildren() do
-			if Template:IsA("Model") then
-				table.insert(Templates, Template)
+	local Weather = ReplicatedStorage.Assets.VFX.Weather
+	for _, EffectName in { RAIN_EFFECT, OUTSIDE_RAIN_EFFECT } do
+		local Models: { Model } = {}
+		local Folder = Weather:FindFirstChild(EffectName)
+		if Folder then
+			for _, Template in Folder:GetChildren() do
+				if Template:IsA("Model") then
+					table.insert(Models, Template)
+				end
 			end
 		end
+		Templates[EffectName] = Models
 	end
 
 	Players.PlayerAdded:Connect(bindPlayer)

@@ -35,7 +35,8 @@ return function(Sources: { [string]: string }): string
 		local Signals = {}
 		local Result = {
 			ClassName = ClassName,
-			Humanoid = { WalkSpeed = 12, JumpPower = 30 },
+			Humanoid = { Health = 100, WalkSpeed = 12, JumpPower = 30 },
+			PrimaryPart = {},
 			Destroying = Signal(),
 			AttributeChanged = Signal(),
 			CharacterAdded = Signal(),
@@ -48,6 +49,10 @@ return function(Sources: { [string]: string }): string
 
 		function Result:FindFirstChildWhichIsA(Name: string): any
 			return if Name == "Humanoid" then self.Humanoid else nil
+		end
+
+		function Result:FindFirstChild(_Name: string): any
+			return nil
 		end
 
 		function Result:IsDescendantOf(_Ancestor: any): boolean
@@ -79,7 +84,7 @@ return function(Sources: { [string]: string }): string
 	end
 
 	local function Fixture(MovementBindings: boolean?): any
-		local F = { Requests = {}, Results = {}, Jobs = {}, Playing = false, Starts = 0 }
+		local F = { Requests = {}, Results = {}, Jobs = {}, Playing = false, Starts = 0, KickRequests = 0 }
 		local Now = 100
 		local ClientPlayer = Object("Player")
 		local ServerPlayer = Object("Player")
@@ -95,14 +100,18 @@ return function(Sources: { [string]: string }): string
 			Character:SetAttribute("DefaultWalkSpeed", 12)
 			Character:SetAttribute("DefaultJumpPower", 30)
 			Character:SetAttribute("Blocking", false)
+			Character:SetAttribute("Stamina", 100)
 		end
 		local CharacterMap = { [ClientCharacter] = ServerCharacter }
 		local Input = {
 			InputBegan = Signal(), InputEnded = Signal(), WindowFocusReleased = Signal(), TextBoxFocused = Signal(),
+			IsKeyDown = function() return F.KeyDown == true end,
+			GetConnectedGamepads = function() return { "Gamepad1" } end,
+			IsGamepadButtonDown = function() return F.ButtonDown == true end,
 		}
 		local EnumMock = {
 			UserInputState = { Begin = "Begin", End = "End", Cancel = "Cancel" },
-			KeyCode = { F = "F" }, EasingStyle = { Sine = "Sine" }, EasingDirection = { Out = "Out" },
+			KeyCode = { F = "F", ButtonL2 = "ButtonL2" }, EasingStyle = { Sine = "Sine" }, EasingDirection = { Out = "Out" },
 		}
 		local Noop = setmetatable({}, { __index = function(): any
 			return function() end
@@ -137,11 +146,14 @@ return function(Sources: { [string]: string }): string
 			end,
 		}
 		local function Load(Source: string, Knit: any, Players: any): any
-			local ReplicatedStorage = { Packages = { Knit = Knit }, Shared = {
+			local ReplicatedStorage = { Packages = { Knit = Knit },
+				Assets = { Animations = { Combat = { Kick = { GetChildren = function() return {} end } } } }, Shared = {
 				Validate = F.Validate, CharacterShared = F.Movement or Noop, Constants = { DEFAULT_FIELD_OF_VIEW = 70 },
 				BowConfig = { DrawWalkSpeed = 6 }, CrouchConfig = { WalkSpeed = 6 },
+				KickConfig = { StaminaCost = 10 },
 				SkillTreeConfig = { Effects = { GuardWalkSpeed = 10, BlockRecovery = 0.4, ParryRecovery = 0.15 } },
-				Utils = { GetModelMass = Noop, TeleportCharacter = Noop },
+				Utils = { GetModelMass = Noop, TeleportCharacter = Noop,
+					Water = { BlocksActions = function() return false end } },
 			} }
 			local Camera = { FieldOfView = 70 }
 			local Services = { Players = Players, ReplicatedStorage = ReplicatedStorage, UserInputService = Input,
@@ -196,10 +208,19 @@ return function(Sources: { [string]: string }): string
 				table.insert(F.Requests, { Character = Character, Held = Held, Sequence = Sequence })
 			end,
 		} }
+		local ClientKick = { Started = Signal(), Stopped = Signal(), Impact = Signal(), Request = {
+			Fire = function(_Self: any, Character: any)
+				assert(Character == ClientPlayer.Character, "Kick must request the local character")
+				F.KickRequests += 1
+			end,
+		} }
 		local Device = {
 			RegisterAction = function() end,
-			BindAction = function(_Self: any, _Name: string, Callback: any)
-				F.MobileInput = Callback
+			IsDown = function() return F.TouchDown == true end,
+			BindAction = function(_Self: any, Name: string, Callback: any)
+				if Name == "Block" then
+					F.MobileInput = Callback
+				end
 			end,
 			UnbindAction = function()
 				F.MobileInput = nil
@@ -216,23 +237,28 @@ return function(Sources: { [string]: string }): string
 		}
 		local KnitClient = {
 			CreateController = function(Controller: any): any return Controller end,
-			GetService = function(): any return ClientPosture end,
+			GetService = function(Name: string): any return if Name == "KickService" then ClientKick else ClientPosture end,
 			GetController = function(Name: string): any
-				return if Name == "AnimationController" then Animation elseif Name == "DeviceController" then Device else Noop
+				return if Name == "AnimationController" then Animation elseif Name == "DeviceController" then Device
+					elseif Name == "BlockController" then F.Client else Noop
 			end,
 		}
 		F.Client = Load(Sources.Client, KnitClient, { LocalPlayer = ClientPlayer })
 		F.Client.KnitStart()
+		F.Kick = Load(Sources.Kick, KnitClient, { LocalPlayer = ClientPlayer })
+		F.Kick.KnitStart()
 		F.ClientCharacter = ClientCharacter
 		F.ServerCharacter = ServerCharacter
 		F.Player = ClientPlayer
 		F.Input = Input
 
 		function F:Press(Processed: boolean?)
+			self.KeyDown = true
 			Input.InputBegan:Fire({ KeyCode = "F" }, Processed == true)
 		end
 
 		function F:Release()
+			self.KeyDown = false
 			Input.InputEnded:Fire({ KeyCode = "F" }, true)
 		end
 
@@ -347,6 +373,26 @@ return function(Sources: { [string]: string }): string
 	F:Request()
 	F:ResultsToClient()
 	Check(F.Playing, "Latest reply must confirm the current press")
+
+	F = Fixture()
+	F:Press()
+	F.KeyDown = false -- The input ended without a release callback.
+	F:Press()
+	Check(#F.Requests == 2 and F.Requests[2].Held, "A new press must replace a stale hold")
+
+	for _, InputHeld in { "KeyDown", "ButtonDown", "TouchDown" } do
+		F = Fixture()
+		F[InputHeld] = true
+		F.Client:HandleInput("Begin")
+		Check(not F.Validate:CanKick(F.ClientCharacter), "Predicted guard inhibits kick")
+		F.Kick:HandleInput("Begin")
+		Check(#F.Requests == 1 and F.Playing and F.KickRequests == 0, "A physically held guard must stay active")
+		F[InputHeld] = false
+		F.Kick:HandleInput("Begin")
+		Check(#F.Requests == 2 and not F.Requests[2].Held, "A missed release must still notify the server")
+		CheckReleased(F)
+		Check(F.KickRequests == 1, "A stale predicted guard must no longer inhibit kick")
+	end
 
 	for _, Attribute in { "BeenDeflected", "HeavyDeflect", "Attack", "BlockDebounce" } do
 		F = Fixture()

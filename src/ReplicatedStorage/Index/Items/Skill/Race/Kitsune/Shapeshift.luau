@@ -6,6 +6,6 @@ return {
 	EquipBeforeUse = true,
 	WeaponType = {},
 	DisplayName = "Shapeshift",
-	Description = "Copy a player's appearance until you attack or take damage.",
+	Description = "Copy a player's appearance until you draw a weapon, attack, or take damage.",
 	MaxStack = 1,
 }

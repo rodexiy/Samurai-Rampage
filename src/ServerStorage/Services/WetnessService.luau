@@ -20,6 +20,7 @@ local function clearWet(Player: Player)
 	if State then
 		WetPlayers[Player] = nil
 		State.Character:SetAttribute("Wet", nil)
+		State.Character:SetAttribute("InRain", nil)
 	end
 end
 
@@ -70,7 +71,11 @@ local function updateWetness()
 			continue
 		end
 
-		if Character:GetAttribute("InWater") or (Raining and isExposed(Character)) then
+		local InWater = Character:GetAttribute("InWater") == true
+		local InRain = Raining and not InWater and isExposed(Character)
+		Character:SetAttribute("InRain", if InRain then true else nil)
+
+		if InWater or InRain then
 			WetnessService:Soak(Player, Character)
 		elseif State then
 			local DryAt = State.DryAt or (Now + DRY_TIME)

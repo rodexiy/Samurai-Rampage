@@ -8,9 +8,13 @@ local Config = require(ReplicatedStorage.Shared.AnimalConfig)
 local Navigation = require(ServerStorage.Services.Services.AnimalService.AnimalNavigation)
 local Zones = require(ServerStorage.Services.Services.AnimalService.AnimalZones)
 
-local AnimalService = Knit.CreateService({ Name = "AnimalService", Client = {} })
+local AnimalService = Knit.CreateService({
+	Name = "AnimalService",
+	Client = { WildlifeNoise = Knit.CreateSignal() },
+})
 
 type Animal = {
+	Id: number,
 	Root: BasePart,
 	Zone: Zones.Zone,
 	Species: Config.Species,
@@ -50,9 +54,24 @@ type Corpse = {
 	Expires: number,
 }
 
+local HarvestRewards = {
+	Bunny = {
+		DisplayName = "Rabbit",
+		Items = { { Name = "Small Raw Meat", Min = 3, Max = 4 } },
+	},
+	Doe = {
+		DisplayName = "Deer",
+		Items = {
+			{ Name = "Big Raw Meat", Min = 1, Max = 1 },
+			{ Name = "Medium Raw Meat", Min = 3, Max = 5 },
+		},
+	},
+}
+
 local Roots: Folder
 local Templates: Folder
 local RenderService
+local FloorDropService
 local Randomizer = Random.new()
 local Population: { [BasePart]: Animal } = {}
 local Corpses: { Corpse } = {}
@@ -61,6 +80,7 @@ local ZoneCells: { [string]: { [Zones.Zone]: boolean } } = {}
 local ActiveZones: { [Zones.Zone]: boolean } = {}
 local ObserverCells: { [string]: { Observer } } = {}
 local ZoneId = 0
+local AnimalId = 0
 local ActiveCount = 0
 local SpawnCursor = 0
 local EscapeAngles = { 0, math.rad(92), math.rad(-92) }
@@ -265,7 +285,9 @@ local function Spawn(Zone: Zones.Zone, Group: Zones.Group, Now: number): boolean
 	Root:SetAttribute("AnimalSpeed", 0)
 	Root:AddTag(Config.RootTag)
 
+	AnimalId += 1
 	local Animal: Animal = {
+		Id = AnimalId,
 		Root = Root,
 		Zone = Zone,
 		Species = Species,
@@ -684,6 +706,8 @@ local function ReportNoise(Position: Vector3, Range: number, IgnoreRoot: BasePar
 			ReactToThreat(Animal, Position, Now, true)
 		end
 	end
+
+	AnimalService.Client.WildlifeNoise:FireAll(Position, Range)
 end
 
 function AnimalService:ReportArrowImpact(Position: Vector3, HitRoot: BasePart)
@@ -694,7 +718,7 @@ function AnimalService:ReportFirearmNoise(Position: Vector3)
 	ReportNoise(Position, Config.FirearmHearingRange)
 end
 
-local function RenderHit(Frame: CFrame)
+local function RenderHit(Id: number, Frame: CFrame)
 	local Recipients = {}
 	for _, Player in Players:GetPlayers() do
 		local Character = Player.Character
@@ -707,9 +731,49 @@ local function RenderHit(Frame: CFrame)
 	if #Recipients > 0 then
 		RenderService:RenderForPlayers(Recipients, "Combat", "AnimalHit", {
 			Character = ReplicatedStorage.Assets.RenderHolder,
+			AnimalId = Id,
 			RootCFrame = Frame,
 		})
 	end
+end
+
+local function AddHarvestPrompt(Root: BasePart, Position: Vector3)
+	local SpeciesName = Root:GetAttribute("AnimalSpecies")
+	local Reward = if typeof(SpeciesName) == "string" then HarvestRewards[SpeciesName] else nil
+	if not Reward then
+		return
+	end
+
+	local Prompt = Instance.new("ProximityPrompt")
+	Prompt.Name = "HarvestPrompt"
+	Prompt.ActionText = "Harvest"
+	Prompt.ObjectText = Reward.DisplayName
+	Prompt.KeyboardKeyCode = Enum.KeyCode.F
+	Prompt.MaxActivationDistance = 6
+	Prompt.RequiresLineOfSight = false
+	Prompt.Style = Enum.ProximityPromptStyle.Custom
+
+	Prompt.Triggered:Connect(function(Player: Player)
+		local Character = Player.Character
+		local PlayerRoot = Character and Character.PrimaryPart
+		local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
+		if not Prompt.Enabled or not Root:IsDescendantOf(workspace)
+			or not Character or not Character:IsDescendantOf(workspace) or Character:GetAttribute("Died")
+			or not Humanoid or Humanoid.Health <= 0 or not PlayerRoot
+			or (PlayerRoot.Position - Root.Position).Magnitude > Prompt.MaxActivationDistance then
+			return
+		end
+
+		Prompt.Enabled = false
+		local Items = {}
+		for _, Entry in Reward.Items do
+			table.insert(Items, { Name = Entry.Name, Amount = Randomizer:NextInteger(Entry.Min, Entry.Max) })
+		end
+
+		FloorDropService:DropItems(Items, Position, Player)
+		Prompt:Destroy()
+	end)
+	Prompt.Parent = Root
 end
 
 function AnimalService:ApplyDamage(Root: BasePart, Damage: number, Attacker: Model, ImpactPosition: Vector3?): boolean
@@ -724,7 +788,7 @@ function AnimalService:ApplyDamage(Root: BasePart, Damage: number, Attacker: Mod
 	if Animal.Health > 0 then
 		Root:SetAttribute("AnimalHitAt", Now)
 		ReactToThreat(Animal, Attacker:GetPivot().Position, Now, true)
-		RenderHit(HitFrame)
+		RenderHit(Animal.Id, HitFrame)
 		return true
 	end
 
@@ -736,18 +800,20 @@ function AnimalService:ApplyDamage(Root: BasePart, Damage: number, Attacker: Mod
 		Root:Destroy()
 	else
 		Root:SetAttribute("AnimalDiedAt", Now)
+		AddHarvestPrompt(Root, Animal.Position)
 		table.insert(Corpses, { Root = Root, Expires = Now + Config.CorpseDuration })
 		if #Corpses > Config.MaxCorpses then
 			table.remove(Corpses, 1).Root:Destroy()
 		end
 	end
 
-	RenderHit(HitFrame)
+	RenderHit(Animal.Id, HitFrame)
 	return true
 end
 
 function AnimalService.KnitInit()
 	RenderService = Knit.GetService("RenderService")
+	FloorDropService = Knit.GetService("FloorDropService")
 end
 
 function AnimalService.KnitStart()

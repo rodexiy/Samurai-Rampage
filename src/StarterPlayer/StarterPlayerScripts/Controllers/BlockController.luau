@@ -88,7 +88,7 @@ function BlockController:HandleInput(InputState: Enum.UserInputState)
 		if State.Held then
 			SendInput(State, false)
 		end
-	elseif InputState == Enum.UserInputState.Begin and not State.Held
+	elseif InputState == Enum.UserInputState.Begin
 		and State.Character:GetAttribute("WeaponEquipped") and not State.Character:GetAttribute("Died")
 		and not State.Character:GetAttribute("RealmEditing") then
 		SendInput(State, true)
@@ -97,6 +97,21 @@ end
 
 local function Release()
 	BlockController:HandleInput(Enum.UserInputState.End)
+end
+
+function BlockController:ReleaseIfInputEnded()
+	if not Current or not Current.Held or UserInputService:IsKeyDown(Enum.KeyCode.F)
+		or DeviceController:IsDown("Block") then
+		return
+	end
+
+	for _, Gamepad in UserInputService:GetConnectedGamepads() do
+		if UserInputService:IsGamepadButtonDown(Gamepad, Enum.KeyCode.ButtonL2) then
+			return
+		end
+	end
+
+	Release()
 end
 
 local function RemoveCharacter(Character: Model)
