@@ -310,6 +310,15 @@ function CraftingController:RefreshRecipeDetails(Station: any)
 								Station.ExpandedRequirementGroup = nil
 								self:RefreshRecipeDetails(Station)
 							end)
+						elseif Station == Stations.Crafting then
+							for _, Recipe in Station.Recipes do
+								if Recipe.Name == Requirement then
+									Slot.Activated:Connect(function()
+										self:SelectRecipe(Station, Recipe)
+									end)
+									break
+								end
+							end
 						end
 						Slot.Parent = Station.Requirements
 					end
