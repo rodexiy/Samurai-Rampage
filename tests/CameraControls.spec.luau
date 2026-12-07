@@ -259,6 +259,23 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Test.Controller:SetForcedShiftLock("Bow", false)
 		Test.Mouse()
 		Check(Input.MouseBehavior == Enum.MouseBehavior.Default, "Ending ranged aim releases the cursor after repeated native camera frames")
+
+		Attributes.MouseLocked = true
+		Utils.setMouseBehaviorOverride(Enum.MouseBehavior.LockCenter)
+		Test.Controller:SetForcedShiftLock("Bow", true)
+		Test.ApplyForced()
+		Check(Input.MouseBehavior == Enum.MouseBehavior.LockCenter and not Input.MouseIconEnabled,
+			"Equipping with native shift lock keeps the mouse centered and hides the icon for the ranged reticle")
+		Test.Prepare(1 / 60)
+		Check(Input.MouseBehavior == Enum.MouseBehavior.LockCenter,
+			"The ranged mouse lock never releases native shift lock before a camera update")
+		Test.ApplyForced()
+		Test.Controller:SetForcedShiftLock("Bow", false)
+		Check(Input.MouseBehavior == Enum.MouseBehavior.LockCenter and Input.MouseIconEnabled,
+			"Unequipping restores the icon without recentering the native shift-lock mouse")
+		Attributes.MouseLocked = false
+		Utils.restoreMouseBehavior()
+
 		Menu = true
 		Input.MouseBehavior = Enum.MouseBehavior.LockCenter
 		Test.Mouse()

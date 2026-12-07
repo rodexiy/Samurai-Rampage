@@ -115,6 +115,10 @@ function CameraController:IsMouseUnlocked(): boolean
 	return IsMenuMouseUnlocked()
 end
 
+local function IsNativeShiftLocked(): boolean
+	return Camera ~= nil and Camera.CameraType == Enum.CameraType.Custom and Player:GetAttribute("MouseLocked") == true
+end
+
 local function IsShiftLocked(): boolean
 	return not IsMenuMouseUnlocked() and (Player:GetAttribute("MouseLocked") == true or next(ForcedShiftLocks) ~= nil)
 end
@@ -153,8 +157,10 @@ local function ReleaseForcedMouse()
 		return
 	end
 
-	-- Share the native camera's override so it never saves our LockCenter as its baseline.
-	CameraUtils.restoreMouseBehavior()
+	-- Restoring the shared override would briefly unlock the native shift lock.
+	if not IsNativeShiftLocked() then
+		CameraUtils.restoreMouseBehavior()
+	end
 	if SavedMouseIcon ~= nil then
 		UserInputService.MouseIconEnabled = SavedMouseIcon
 	end
@@ -384,7 +390,9 @@ local function ApplyForcedShiftLock()
 			SavedMouseIcon = UserInputService.MouseIconEnabled
 			ForcedMouseApplied = true
 		end
-		CameraUtils.setMouseBehaviorOverride(Enum.MouseBehavior.LockCenter)
+		if not IsNativeShiftLocked() then
+			CameraUtils.setMouseBehaviorOverride(Enum.MouseBehavior.LockCenter)
+		end
 		UserInputService.MouseIconEnabled = false
 	else
 		ReleaseForcedMouse()
@@ -621,7 +629,9 @@ end
 
 local function PrepareNativeCamera(DeltaTime: number)
 	UpdateMenuMouse()
-	ReleaseForcedMouse()
+	if not IsNativeShiftLocked() then
+		ReleaseForcedMouse()
+	end
 	-- Capture transitions from the displayed view, then remove last frame's visual offsets.
 	UpdateCombatZoom()
 
