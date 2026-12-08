@@ -8,7 +8,7 @@ local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 
 local RealmMobileController = Knit.CreateController({ Name = "RealmMobileController" })
 local Player = Players.LocalPlayer
-local Editor, Placement, Deletion, Transform, Pointer, AlertController
+local Editor, Placement, Deletion, Transform, Pointer, AlertController, Settings
 local Billboard: BillboardGui? = nil
 local Reticle: ScreenGui? = nil
 local TransformGui: ScreenGui? = nil
@@ -224,7 +224,8 @@ local function CreateBillboard(Anchor: BasePart): boolean
 		if Mode == "Place" then
 			Placement:Rotate()
 		elseif Mode == "Transform" then
-			Transform:SetMode("Rotate")
+			-- The rotate button alternates between rotation and scale handles.
+			Transform:SetMode(if Transform:GetMode() == "Rotate" and Transform:CanScale() then "Scale" else "Rotate")
 		end
 	end)
 	-- Interactive BillboardGuis must live in PlayerGui; Adornee follows the world anchor.
@@ -266,6 +267,17 @@ local function ShowPlacement()
 	Stroke.Thickness = 1.5
 	Stroke.Parent = Dot
 	Reticle.Parent = Player.PlayerGui
+end
+
+local function GetTransformHint(): string
+	local TransformMode = Transform:GetMode()
+	if TransformMode == "Rotate" then
+		return string.format("Rotate · %d°", Settings:GetRotationStep())
+	elseif TransformMode == "Scale" then
+		return string.format("Scale · %.1fx", Transform:GetScale())
+	end
+
+	return "Move"
 end
 
 local function ShowTransform()
@@ -321,7 +333,7 @@ local function ShowTransform()
 			math.clamp(Point.Y + 12, 12, math.max(12, View.Y - 96)))
 		Hint.Visible = TransformControls.Visible
 		Hint.Position = TransformControls.Position + UDim2.fromOffset(0, 56)
-		Hint.Text = if Transform:GetMode() == "Move" then "Move" else "Rotate · 15°"
+		Hint.Text = GetTransformHint()
 	end)
 end
 
@@ -373,6 +385,7 @@ function RealmMobileController.KnitInit()
 	Transform = Knit.GetController("RealmTransformController")
 	Pointer = Knit.GetController("RealmPointerController")
 	AlertController = Knit.GetController("AlertController")
+	Settings = Knit.GetController("RealmBuildSettingsController")
 end
 
 function RealmMobileController.KnitStart()

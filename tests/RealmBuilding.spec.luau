@@ -10,7 +10,6 @@ return function(Building: any): string
 	local TreeAsset = Instance.new("Model")
 	local SmallAsset = Instance.new("Part")
 	SmallAsset.Size = Vector3.one * 0.5
-	local GridEnabled = Building.GridEnabled
 
 	local function Check(Condition: boolean, Message: string)
 		assert(Condition, Message)
@@ -49,7 +48,6 @@ return function(Building: any): string
 		assert(Hit, "Test ray must hit floor")
 
 		Check(Building.CanUseSurface(Realm, Hit, Asset), "Accept a realm floor")
-		Building.GridEnabled = false
 		local Frame = Building.GetPlacement(Asset, Bounds, Hit, 15, Origin)
 		local Box = Frame * Bounds.Offset
 		Check(math.abs(Box.Position.Y - Bounds.Size.Y / 2 - Hit.Position.Y - 0.025) < 0.002,
@@ -65,10 +63,16 @@ return function(Building: any): string
 		Check(Building.IsClear(Realm, Bounds, Frame, {}), "Ignore noncollidable visual geometry")
 		Obstacle:Destroy()
 
-		Building.GridEnabled = true
-		local Snapped = Building.GetPlacement(Asset, Bounds, Hit, 0, Origin) * Bounds.Offset
+		local Snapped = Building.GetPlacement(Asset, Bounds, Hit, 0, Origin, nil, 1) * Bounds.Offset
 		Check(math.abs(Snapped.Position.X - Origin.X) < 0.002, "Floor grid snaps relative to realm origin")
-		Building.GridEnabled = false
+		local Coarse = Building.GetPlacement(Asset, Bounds, Hit, 0, Origin + Vector3.new(1, 0, 1), nil, 4) * Bounds.Offset
+		Check(math.abs((Coarse.Position.X - Origin.X - 1) % 4) < 0.002 and math.abs((Coarse.Position.Z - Origin.Z - 1) % 4) < 0.002,
+			"Larger grid sizes snap to multiples of the chosen size")
+		local Free = Building.GetPlacement(Asset, Bounds, Hit, 0, Origin)
+		Check((Building.GetPlacement(Asset, Bounds, Hit, 0, Origin, nil, 0).Position - Free.Position).Magnitude < 0.001,
+			"Grid size zero keeps free placement")
+		Check(Building.IsGridSize(0) and Building.IsGridSize(2) and not Building.IsGridSize(3) and not Building.IsGridSize("2"),
+			"Only listed grid sizes are accepted")
 
 		local WallHit = workspace:Raycast(Origin + Vector3.new(0, 10.37, 0.42), Vector3.xAxis * 30, Params)
 		assert(WallHit, "Test ray must hit wall")
@@ -79,10 +83,8 @@ return function(Building: any): string
 		local WallFrame = Building.GetPlacement(Asset, Bounds, WallHit, 0, Origin)
 		Check(WallFrame.LookVector:Dot(WallHit.Normal) > 0.999, "Wall asset front faces away from the wall")
 		Check(Building.IsClear(Realm, Bounds, WallFrame, {}), "A flush wall placement is clear")
-		Building.GridEnabled = true
-		local WallBox = Building.GetPlacement(Asset, Bounds, WallHit, 0, Origin) * Bounds.Offset
+		local WallBox = Building.GetPlacement(Asset, Bounds, WallHit, 0, Origin, nil, 1) * Bounds.Offset
 		Check(math.abs(WallBox.Position.Y - (Origin.Y + 10)) < 0.002, "Wall grid snaps within the wall plane")
-		Building.GridEnabled = false
 		Asset:SetAttribute("PlacementType", "Floor")
 
 		local Objects = Instance.new("Folder")
@@ -147,9 +149,29 @@ return function(Building: any): string
 		Check(not Building.IsVector(Vector3.new(0 / 0, 0, 0)), "Reject NaN coordinates")
 		Check(not Building.IsVector(Vector3.new(math.huge, 0, 0)), "Reject infinite coordinates")
 		Check(Building.Resolve({ Tab = "Invalid", Category = "Chair", Name = "Fake" }) == nil, "Reject unknown catalog tabs")
+
+		Check(Building.IsScale(0.5) and Building.IsScale(1.3) and Building.IsScale(2), "Scale accepts steps inside the range")
+		Check(not Building.IsScale(0.4) and not Building.IsScale(2.1) and not Building.IsScale(1.25) and not Building.IsScale(0 / 0),
+			"Scale rejects values outside the range or step")
+		Check(Building.SnapScale(1.26) == 1.3 and Building.SnapScale(9) == 2 and Building.SnapScale(0.1) == 0.5,
+			"Scale snaps and clamps")
+		local Doubled = Building.ScaleBounds(Bounds, 2)
+		Check((Doubled.Size - Bounds.Size * 2).Magnitude < 0.001
+			and (Doubled.Offset.Position - Bounds.Offset.Position * 2).Magnitude < 0.001, "Bounds scale about the pivot")
+		local Scaled = Instance.new("Model")
+		local ScaledPart = Instance.new("Part")
+		ScaledPart.Size = Vector3.new(2, 2, 2)
+		ScaledPart.Anchored = true
+		ScaledPart.Parent = Scaled
+		Scaled.PrimaryPart = ScaledPart
+		Building.SetScale(Scaled, 1.5)
+		Check(Building.GetScale(Scaled) == 1.5 and (ScaledPart.Size - Vector3.one * 3).Magnitude < 0.001, "Models scale to the factor")
+		Building.SetScale(Scaled, 1)
+		Check(Scaled:GetAttribute("PlacementScale") == nil and (ScaledPart.Size - Vector3.one * 2).Magnitude < 0.001,
+			"Scale returns to the original size")
+		Scaled:Destroy()
 	end)
 
-	Building.GridEnabled = GridEnabled
 	Realm:Destroy()
 	Asset:Destroy()
 	TreeAsset:Destroy()

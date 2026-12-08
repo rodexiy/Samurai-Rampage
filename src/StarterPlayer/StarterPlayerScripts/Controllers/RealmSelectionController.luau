@@ -10,6 +10,10 @@ local Target: PVInstance? = nil
 local Effects: Folder? = nil
 local Selection: Highlight? = nil
 
+function RealmSelectionController:GetTarget(): PVInstance?
+	return if Target and Target.Parent then Target else nil
+end
+
 local function SetTarget(Object: PVInstance?)
 	if Target == Object then
 		return

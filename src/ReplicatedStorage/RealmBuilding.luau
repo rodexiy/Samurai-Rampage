@@ -3,9 +3,14 @@ local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 
 local RealmBuilding = {
-	GridEnabled = false,
-	GridSize = 1,
+	-- Snap sizes in studs; 0 disables the grid. Rotation steps stay multiples of RotationStep.
+	GridSizes = { 1, 2, 4 },
 	RotationStep = 15,
+	RotationSteps = { 15, 45, 90 },
+	-- Uniform scale factor relative to the catalog asset; it does not change resource costs.
+	ScaleMin = 0.5,
+	ScaleMax = 2,
+	ScaleStep = 0.1,
 	MaxObjects = 1000,
 	SpawnPlacementId = "RealmSpawn",
 	BlockedStates = {
@@ -133,6 +138,72 @@ function RealmBuilding.Resolve(Key: AssetKey): PVInstance?
 	end
 
 	return if Asset and (Asset:IsA("Model") or Asset:IsA("BasePart")) then Asset else nil
+end
+
+-- Placed objects keep their catalog key so the client can place another copy.
+function RealmBuilding.SetAssetKey(Object: Instance, Key: AssetKey)
+	Object:SetAttribute("AssetTab", Key.Tab)
+	Object:SetAttribute("AssetCategory", Key.Category)
+	Object:SetAttribute("AssetName", Key.Name)
+end
+
+function RealmBuilding.GetAssetKey(Object: Instance): AssetKey?
+	local Key = {
+		Tab = Object:GetAttribute("AssetTab"),
+		Category = Object:GetAttribute("AssetCategory"),
+		Name = Object:GetAttribute("AssetName"),
+	}
+
+	return if RealmBuilding.Resolve(Key :: any) then Key :: any else nil
+end
+
+function RealmBuilding.CanScale(Object: Instance): boolean
+	return Object:IsA("Model")
+end
+
+function RealmBuilding.SnapScale(Value: number): number
+	local Step = RealmBuilding.ScaleStep
+	local Snapped = math.round(Value / Step) * Step
+
+	return math.clamp(math.round(Snapped * 1000) / 1000, RealmBuilding.ScaleMin, RealmBuilding.ScaleMax)
+end
+
+function RealmBuilding.IsScale(Value: any): boolean
+	return typeof(Value) == "number" and RealmBuilding.IsFinite(Value)
+		and Value >= RealmBuilding.ScaleMin - 0.0001 and Value <= RealmBuilding.ScaleMax + 0.0001
+		and math.abs(RealmBuilding.SnapScale(Value) - Value) < 0.0001
+end
+
+-- Current factor relative to the catalog asset; objects without the attribute keep their original size.
+function RealmBuilding.GetScale(Object: Instance): number
+	local Value = Object:GetAttribute("PlacementScale")
+
+	return if RealmBuilding.IsScale(Value) then Value else 1
+end
+
+-- Model:ScaleTo scales about the pivot, so the pivot stays where it is.
+function RealmBuilding.SetScale(Object: PVInstance, Factor: number)
+	local Current = RealmBuilding.GetScale(Object)
+	if Object:IsA("Model") and math.abs(Factor - Current) > 0.0001 then
+		Object:ScaleTo(Object:GetScale() / Current * Factor)
+	end
+	Object:SetAttribute("PlacementScale", if math.abs(Factor - 1) > 0.0001 then Factor else nil)
+end
+
+function RealmBuilding.ScaleBounds(Bounds: Bounds, Ratio: number): Bounds
+	if math.abs(Ratio - 1) < 0.0001 then
+		return Bounds
+	end
+	local Shapes: { CollisionShape } = {}
+	for _, Shape in Bounds.Shapes do
+		table.insert(Shapes, {
+			Part = Shape.Part,
+			Offset = Shape.Offset.Rotation + Shape.Offset.Position * Ratio,
+			Size = Shape.Size * Ratio,
+		})
+	end
+
+	return { Offset = Bounds.Offset.Rotation + Bounds.Offset.Position * Ratio, Size = Bounds.Size * Ratio, Shapes = Shapes }
 end
 
 function RealmBuilding.GetParts(Object: PVInstance): { BasePart }
@@ -317,10 +388,39 @@ function RealmBuilding.CanUseSurface(Realm: Model, Hit: RaycastResult, Asset: PV
 	return true
 end
 
+function RealmBuilding.IsGridSize(Value: any): boolean
+	return Value == 0 or table.find(RealmBuilding.GridSizes, Value) ~= nil
+end
+
+function RealmBuilding.IsWall(Asset: Instance): boolean
+	return Asset:GetAttribute("PlacementType") == "Wall"
+end
+
+function RealmBuilding.GetSurfaceNormal(Asset: Instance, Hit: RaycastResult): Vector3
+	return if RealmBuilding.IsWall(Asset) then Hit.Normal else Vector3.yAxis
+end
+
+-- Plane through Point whose local X and Y axes are the grid axes, aligned to the realm origin.
+function RealmBuilding.GetGridPlane(Normal: Vector3, Point: Vector3, Origin: Vector3): CFrame
+	local PlaneOrigin = Origin + Normal * (Point - Origin):Dot(Normal)
+	if math.abs(Normal.Y) > 0.99 then
+		return CFrame.fromMatrix(PlaneOrigin, Vector3.xAxis, -Vector3.zAxis)
+	end
+
+	return CFrame.lookAt(PlaneOrigin, PlaneOrigin + Normal)
+end
+
+function RealmBuilding.SnapToGrid(Plane: CFrame, Point: Vector3, Grid: number): Vector3
+	local Local = Plane:PointToObjectSpace(Point)
+	local Snapped = Vector3.new(math.round(Local.X / Grid) * Grid, math.round(Local.Y / Grid) * Grid, Local.Z)
+
+	return Plane:PointToWorldSpace(Snapped)
+end
+
 function RealmBuilding.GetPlacement(Asset: PVInstance, Bounds: Bounds, Hit: RaycastResult, Angle: number,
-	Origin: Vector3, Orientation: CFrame?): CFrame
-	local Wall = Asset:GetAttribute("PlacementType") == "Wall"
-	local Normal = if Wall then Hit.Normal else Vector3.yAxis
+	Origin: Vector3, Orientation: CFrame?, Grid: number?): CFrame
+	local Wall = RealmBuilding.IsWall(Asset)
+	local Normal = RealmBuilding.GetSurfaceNormal(Asset, Hit)
 	local Rotation: CFrame
 	if Orientation then
 		Rotation = CFrame.fromAxisAngle(Normal, math.rad(if Wall then Angle else -Angle)) * Orientation
@@ -330,14 +430,8 @@ function RealmBuilding.GetPlacement(Asset: PVInstance, Bounds: Bounds, Hit: Rayc
 	end
 
 	local Point = Hit.Position
-	if RealmBuilding.GridEnabled then
-		local PlaneOrigin = Origin + Normal * (Point - Origin):Dot(Normal)
-		local Surface = if Wall then CFrame.lookAt(PlaneOrigin, PlaneOrigin + Normal) else CFrame.new(Origin)
-		local Local = Surface:PointToObjectSpace(Point)
-		local Step = RealmBuilding.GridSize
-		Local = if Wall then Vector3.new(math.round(Local.X / Step) * Step, math.round(Local.Y / Step) * Step, Local.Z)
-			else Vector3.new(math.round(Local.X / Step) * Step, Local.Y, math.round(Local.Z / Step) * Step)
-		Point = Surface:PointToWorldSpace(Local)
+	if Grid and Grid > 0 then
+		Point = RealmBuilding.SnapToGrid(RealmBuilding.GetGridPlane(Normal, Point, Origin), Point, Grid)
 	end
 
 	local BoxRotation = Rotation * Bounds.Offset.Rotation

@@ -73,11 +73,17 @@ local function PublishWindMove(Object: PVInstance)
 	end
 end
 
-local function CommitMove(Realm: Model, Object: PVInstance, Record: any, Frame: CFrame, Angle: number?)
+local function GetRecordScale(Record: any): number
+	return if Building.IsScale(Record.Scale) then Record.Scale else 1
+end
+
+local function CommitMove(Realm: Model, Object: PVInstance, Record: any, Frame: CFrame, Angle: number?, Scale: number)
+	Building.SetScale(Object, Scale)
 	Object:PivotTo(Frame)
 	Object:SetAttribute("PlacementAngle", Angle)
 	Record.Transform = { Realm:GetPivot():ToObjectSpace(Frame):GetComponents() }
 	Record.Angle = Angle
+	Record.Scale = if Scale ~= 1 then Scale else nil
 	PublishWindMove(Object)
 end
 
@@ -200,8 +206,10 @@ local function LoadTemplateStructures(Realm: Model, Objects: Instance, OwnerId: 
 		end
 		local Frame = DecodeTransform(Realm, Record.Transform)
 		if Frame then
-			local Bounds = Building.GetBounds(Object)
+			local Scale = if Building.CanScale(Object) then GetRecordScale(Record) else 1
+			local Bounds = Building.ScaleBounds(Building.GetBounds(Object), Scale)
 			if Building.IsInside(Realm, Frame * Bounds.Offset, Bounds.Size) then
+				Building.SetScale(Object, Scale)
 				Object:PivotTo(Frame)
 			end
 		end
@@ -265,15 +273,18 @@ function RealmBuildingService:Load(Player: Player, Realm: Model)
 			continue
 		end
 
-		local Bounds = Building.GetBounds(Asset)
+		local Scale = if Building.CanScale(Asset) then GetRecordScale(Record) else 1
+		local Bounds = Building.ScaleBounds(Building.GetBounds(Asset), Scale)
 		if not Building.IsInside(Realm, Frame * Bounds.Offset, Bounds.Size) then
 			continue
 		end
 		local Object, RestoreTags = Building.Clone(Asset)
 		Building.Prepare(Object, false)
+		Building.SetScale(Object, Scale)
 		Object:SetAttribute("PlacementId", Record.Id)
 		Object:SetAttribute("RealmId", Player.UserId)
 		Object:SetAttribute("PlacementAngle", Record.Angle)
+		Building.SetAssetKey(Object, Record.Asset)
 		Object:PivotTo(Frame)
 		Object.Parent = Objects
 		RestoreTags()
@@ -305,7 +316,8 @@ function RealmBuildingService:GetPlacementFrame(Player: Player, Realm: Model, Re
 	Ignore: PVInstance?): (CFrame?, string?)
 	if typeof(Request) ~= "table" or not Building.IsVector(Request.Position) or not Building.IsVector(Request.Normal)
 		or typeof(Request.Angle) ~= "number" or not Building.IsFinite(Request.Angle)
-		or Request.Angle % Building.RotationStep ~= 0 or math.abs(Request.Normal.Magnitude - 1) > 0.01 then
+		or Request.Angle % Building.RotationStep ~= 0 or math.abs(Request.Normal.Magnitude - 1) > 0.01
+		or (Request.Grid ~= nil and not Building.IsGridSize(Request.Grid)) then
 		return nil, "Invalid placement."
 	end
 	local Bounds = Building.GetBounds(Asset)
@@ -331,7 +343,8 @@ function RealmBuildingService:GetPlacementFrame(Player: Player, Realm: Model, Re
 	end
 
 	local Orientation = if Ignore and typeof(Ignore:GetAttribute("PlacementAngle")) ~= "number" then Ignore:GetPivot().Rotation else nil
-	local Frame = Building.GetPlacement(Asset, Bounds, Hit, Request.Angle % 360, Realm:GetPivot().Position, Orientation)
+	local Frame = Building.GetPlacement(Asset, Bounds, Hit, Request.Angle % 360, Realm:GetPivot().Position, Orientation,
+		Request.Grid)
 	if not Building.IsClear(Realm, Bounds, Frame, Exclude) then
 		return nil, "This space is blocked or outside your realm."
 	end
@@ -370,6 +383,7 @@ function RealmBuildingService:Place(Player: Player, Request: any): (boolean, str
 	Object:SetAttribute("PlacementId", Id)
 	Object:SetAttribute("RealmId", Player.UserId)
 	Object:SetAttribute("PlacementAngle", Request.Angle % 360)
+	Building.SetAssetKey(Object, Request.Asset)
 	Object:PivotTo(Frame)
 	local Cost = ResourceService:GetPlacementCost(Player, Asset)
 	if not Cost then
@@ -398,10 +412,16 @@ function RealmBuildingService:Place(Player: Player, Request: any): (boolean, str
 	return true
 end
 
-function RealmBuildingService:GetTransformFrame(Player: Player, Realm: Model, Request: any, Object: PVInstance): (CFrame?, string?)
+function RealmBuildingService:GetTransformFrame(Player: Player, Realm: Model, Request: any,
+	Object: PVInstance): (CFrame?, (string | number)?)
 	if not Building.IsVector(Request.Position) or not Building.IsRotation(Request.Rotation)
-		or typeof(Request.Origin) ~= "CFrame" then
+		or typeof(Request.Origin) ~= "CFrame" or (Request.Scale ~= nil and not Building.IsScale(Request.Scale)) then
 		return nil, "Invalid transform."
+	end
+	local Current = Building.GetScale(Object)
+	local Scale = if Request.Scale ~= nil then Request.Scale else Current
+	if Scale ~= Current and not Building.CanScale(Object) then
+		return nil, "This object cannot be scaled."
 	end
 	for _, Component in { Request.Origin:GetComponents() } do
 		if not Building.IsFinite(Component) then
@@ -421,11 +441,12 @@ function RealmBuildingService:GetTransformFrame(Player: Player, Realm: Model, Re
 	if Player.Character then
 		table.insert(Exclude, Player.Character)
 	end
-	if not Building.IsClear(Realm, Building.GetBounds(Object), Frame, Exclude, true) then
+	local Bounds = Building.ScaleBounds(Building.GetBounds(Object), Scale / Current)
+	if not Building.IsClear(Realm, Bounds, Frame, Exclude, true) then
 		return nil, "This space is blocked or outside your realm."
 	end
 
-	return Frame
+	return Frame, Scale
 end
 
 function RealmBuildingService:UpdateObject(Player: Player, Request: any, Transform: boolean): (boolean, string?)
@@ -445,27 +466,30 @@ function RealmBuildingService:UpdateObject(Player: Player, Request: any, Transfo
 	if not Object or not Record then
 		return false, "Object is unavailable."
 	end
-	local Frame: CFrame?, Reason: string?
+	local BeforeScale = Building.GetScale(Object)
+	local Frame: CFrame?, Result: (string | number)?
 	if Transform then
-		Frame, Reason = self:GetTransformFrame(Player, Realm, Request, Object)
+		Frame, Result = self:GetTransformFrame(Player, Realm, Request, Object)
 	else
-		Frame, Reason = self:GetPlacementFrame(Player, Realm, Request, Object, Object)
+		Frame, Result = self:GetPlacementFrame(Player, Realm, Request, Object, Object)
 	end
 	if not Frame then
-		return false, Reason
+		return false, Result :: string?
 	end
+	local Scale = if typeof(Result) == "number" then Result else BeforeScale
 	local Previous = Object:GetPivot()
 	if (Frame.Position - Previous.Position).Magnitude < 0.001 and Frame.LookVector:Dot(Previous.LookVector) > 0.999999
-		and Frame.UpVector:Dot(Previous.UpVector) > 0.999999 then
+		and Frame.UpVector:Dot(Previous.UpVector) > 0.999999 and Scale == BeforeScale then
 		return true
 	end
 	local Before = { Realm:GetPivot():ToObjectSpace(Previous):GetComponents() }
 	local BeforeAngle = Object:GetAttribute("PlacementAngle")
 	local Angle = if not Transform and typeof(Object:GetAttribute("PlacementAngle")) == "number" then Request.Angle % 360 else nil
-	CommitMove(Realm, Object, Record, Frame, Angle)
+	CommitMove(Realm, Object, Record, Frame, Angle, Scale)
 	HistoryService:Record(Player, Realm, {
 		Kind = "Move", Record = { Id = Request.PlacementId }, Refund = {},
 		Before = Before, After = Record.Transform, BeforeAngle = BeforeAngle, AfterAngle = Record.Angle,
+		BeforeScale = BeforeScale, AfterScale = Scale,
 	})
 	self:PublishHistory(Player)
 
@@ -566,14 +590,17 @@ function RealmBuildingService:RestoreRecord(Player: Player, Realm: Model, Record
 		return false, "The original position is unavailable."
 	end
 	local Exclude: { Instance } = if Player.Character then { Player.Character } else {}
-	if not Building.IsClear(Realm, Building.GetBounds(Asset), Frame, Exclude, true) then
+	local Scale = if Building.CanScale(Asset) then GetRecordScale(Record) else 1
+	if not Building.IsClear(Realm, Building.ScaleBounds(Building.GetBounds(Asset), Scale), Frame, Exclude, true) then
 		return false, "The original position is blocked or outside your realm."
 	end
 	local Object, RestoreTags = Building.Clone(Asset)
+	Building.SetScale(Object, Scale)
 	if TemplateAsset then
 		PrepareTemplateStructure(Object)
 	else
 		Building.Prepare(Object, false)
+		Building.SetAssetKey(Object, Record.Asset)
 	end
 	Object:SetAttribute("PlacementId", Record.Id)
 	Object:SetAttribute("RealmId", Player.UserId)
@@ -612,12 +639,14 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		if Player.Character then
 			table.insert(Exclude, Player.Character)
 		end
-		local Bounds = Building.GetBounds(Object)
+		local Scale = if Undo then Action.BeforeScale else Action.AfterScale
+		Scale = if Building.IsScale(Scale) and Building.CanScale(Object) then Scale else 1
+		local Bounds = Building.ScaleBounds(Building.GetBounds(Object), Scale / Building.GetScale(Object))
 		if not Building.IsClear(Realm, Bounds, Frame, Exclude, true) then
 			return false, "The original position is blocked or outside your realm."
 		end
 		local Angle = if Undo then Action.BeforeAngle else Action.AfterAngle
-		CommitMove(Realm, Object, Record, Frame, Angle)
+		CommitMove(Realm, Object, Record, Frame, Angle, Scale)
 
 		return true
 	end
