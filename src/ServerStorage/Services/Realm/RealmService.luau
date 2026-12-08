@@ -132,50 +132,62 @@ function RealmService:GetAvailablePositionForRealm(_Player: Player): Vector3?
 	return nil
 end
 
-local function GetRockKey(Rock: Model): string
-	local Id = Rock:GetAttribute("ResourceId")
+local function GetResourceKey(Resource: Model): string
+	local Id = Resource:GetAttribute("ResourceId")
 	if (typeof(Id) == "string" and Id ~= "") or typeof(Id) == "number" then
 		return "Id:" .. tostring(Id)
 	end
 
-	local Position = Rock:GetPivot().Position
+	local Position = Resource:GetPivot().Position
 	return string.format("Position:%.3f:%.3f:%.3f", Position.X, Position.Y, Position.Z)
 end
 
-local function PrepareResources(Realm: Model, OwnerId: number, RemovedRocks: { [string]: boolean }?)
+local function PrepareResources(
+	Realm: Model,
+	OwnerId: number,
+	RemovedRocks: { [string]: boolean }?,
+	RemovedTrees: { [string]: boolean }?
+)
 	local Resources = Realm:FindFirstChild("Removable")
 	if not Resources then
 		return
 	end
 
 	local RockCounts: { [string]: number } = {}
+	local TreeCounts: { [string]: number } = {}
 	for _, Folder in Resources:GetChildren() do
 		for _, Resource in Folder:GetChildren() do
 			if not Resource:IsA("Model") then
 				continue
 			end
-			if Resource.Name == "Rock" then
+
+			local IsRock = Resource.Name == "Rock"
+			if IsRock or Folder.Name == "Tree" or Folder.Name == "Trees" or Resource:HasTag("Tree") then
 				-- Use template positions before the realm is moved to its assigned plot.
-				local Key = GetRockKey(Resource)
-				local Count = (RockCounts[Key] or 0) + 1
-				RockCounts[Key] = Count
+				local Key = GetResourceKey(Resource)
+				local Counts = if IsRock then RockCounts else TreeCounts
+				local Count = (Counts[Key] or 0) + 1
+				Counts[Key] = Count
 				local Id = Key .. ":" .. Count
-				if RemovedRocks and RemovedRocks[Id] then
+				local Removed = if IsRock then RemovedRocks else RemovedTrees
+				if Removed and Removed[Id] then
 					Resource:Destroy()
 					continue
 				end
-				Resource:SetAttribute("RealmRockId", Id)
+				Resource:SetAttribute(if IsRock then "RealmRockId" else "RealmTreeId", Id)
 			end
+
 			Resource:SetAttribute("RealmId", OwnerId)
 		end
 	end
 end
 
-function RealmService:RecordRockBreak(Player: Player, Rock: Model): boolean
+function RealmService:RecordResourceBreak(Player: Player, Resource: Model): boolean
 	local Realm = self:GetRealm(Player)
-	local Id = Rock:GetAttribute("RealmRockId")
+	local TreeId = Resource:GetAttribute("RealmTreeId")
+	local Id = TreeId or Resource:GetAttribute("RealmRockId")
 	if typeof(Id) ~= "string" or not Realm or not Realm:GetAttribute("Loaded")
-		or not Rock:IsDescendantOf(Realm) or Rock:GetAttribute("RealmId") ~= Player.UserId then
+		or not Resource:IsDescendantOf(Realm) or Resource:GetAttribute("RealmId") ~= Player.UserId then
 		return false
 	end
 
@@ -183,8 +195,10 @@ function RealmService:RecordRockBreak(Player: Player, Rock: Model): boolean
 	if not Data then
 		return false
 	end
-	Data.Realm.RemovedRocks = Data.Realm.RemovedRocks or {}
-	Data.Realm.RemovedRocks[Id] = true
+
+	local RemovedKey = if TreeId then "RemovedTrees" else "RemovedRocks"
+	Data.Realm[RemovedKey] = Data.Realm[RemovedKey] or {}
+	Data.Realm[RemovedKey][Id] = true
 
 	return true
 end
@@ -241,7 +255,7 @@ function RealmService:LoadRealm(Player: Player): Model?
 		end
 		RealmBuildingService:BindTemplateStructures(Realm, Template)
 		local Data = DataService:GetData(Player)
-		PrepareResources(Realm, Player.UserId, Data and Data.Realm.RemovedRocks)
+		PrepareResources(Realm, Player.UserId, Data and Data.Realm.RemovedRocks, Data and Data.Realm.RemovedTrees)
 
 		local Foundation = Realm:FindFirstChild("Foundation")
 		local Baseplate = Foundation and Foundation:FindFirstChild("Baseplate") :: BasePart?

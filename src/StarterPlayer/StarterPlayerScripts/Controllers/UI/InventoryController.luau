@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
+local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
@@ -466,7 +467,7 @@ function InventoryController:AddModelToViewport(
 )
 	ClearViewport(Viewport)
 
-	local Source = ReplicatedStorage.Assets.Tools:FindFirstChild(Item.Name)
+	local Source = ReplicatedStorage.Assets.Tools:FindFirstChild(Item.ViewportItemName or Item.Name)
 		or ReplicatedStorage.Assets.Equipables:FindFirstChild(Item.Name, true)
 	local Weapon = ReplicatedStorage.Assets.Weapons:FindFirstChild(Item.Name)
 	if not Source and Weapon then
@@ -476,13 +477,15 @@ function InventoryController:AddModelToViewport(
 		Source = RangedWeaponConfig.GetModel(Item.Name)
 	elseif Item.Type == "Ammunition" and Item.Name == "Arrow" then
 		Source = ReplicatedStorage.Assets.Models.Bow.Arrow
+	elseif Item.Name == FirePitPlacement.ItemName then
+		Source = FirePitPlacement.GetTemplate()
 	end
 
 	if not Source then
 		return
 	end
 
-	local Clone = Source:Clone()
+	local Clone = if Item.Name == FirePitPlacement.ItemName then FirePitPlacement.ClonePreview() else Source:Clone()
 	local Model: Model
 	if Clone:IsA("Model") then
 		Model = Clone
@@ -500,6 +503,9 @@ function InventoryController:AddModelToViewport(
 		Part:RemoveTag("SmartBone")
 		Part.Anchored = true
 		Part.CanCollide = false
+		if Item.ViewportColor and Part:IsA("MeshPart") then
+			Part.Color = Item.ViewportColor
+		end
 	end
 
 	local _, BoundingSize = Model:GetBoundingBox()

@@ -62,8 +62,12 @@ return function(Service: any, Context: any): string
 		Check(Realm:GetAttribute("Loaded") and Realm:GetAttribute("TerrainLoaded"), "Realm readiness includes native terrain")
 		Check(Service:LoadRealm(First) == Realm, "Reuse an already loaded realm")
 		Check(Realm.PrimaryPart.Position == Realm:GetAttribute("TerrainCenter"), "Keep model and odd-sized terrain aligned")
-		Check(Realm.Removable.Trees:FindFirstChild("Removed") ~= nil, "Load renewable resources despite legacy removal records")
-		Check(Realm.Removable.Trees.Remaining:GetAttribute("RealmId") == First.UserId, "Preserve resource ownership")
+		local Trees = Realm.Removable.Trees
+		local Tree = Trees.Remaining
+		Check(Trees:FindFirstChild("Removed") ~= nil, "Load resources from profiles with legacy removal records")
+		Check(Tree:GetAttribute("RealmId") == First.UserId, "Preserve resource ownership")
+		Check(not Service:RecordResourceBreak(Second, Tree), "Reject attempts to remove another player's tree")
+		Check(Service:RecordResourceBreak(First, Tree), "Record the owner's felled tree")
 
 		First.Character:SetAttribute("Meditating", true)
 		Service:TeleportPlayer(First)
@@ -79,6 +83,8 @@ return function(Service: any, Context: any): string
 
 		Realm = Service:LoadRealm(First)
 		assert(Realm, "Realm reload failed")
+		Check(Realm.Removable.Trees:FindFirstChild("Remaining") == nil, "A felled tree stays gone when the realm reloads")
+		Check(Realm.Removable.Trees:FindFirstChild("Removed") ~= nil, "Other trees still load")
 		Join({
 			function()
 				Service:DestroyRealmByPlayer(First)

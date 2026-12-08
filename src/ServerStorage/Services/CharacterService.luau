@@ -39,6 +39,7 @@ local RugService
 local IntroCutsceneService
 local CarryService
 local HorseService
+local HungerService
 
 local CachedParts = {}
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
@@ -699,8 +700,15 @@ function CharacterService:LoadHairByUserId(Character: Model, UserId: number)
 end
 
 function CharacterService:BindRegeneration(Character: Model)
+	local Player = Players:GetPlayerFromCharacter(Character)
 	task.spawn(function()
+		local Elapsed = 0
 		while Character.Parent and not Character:GetAttribute("Died") do
+			local Hunger: number?
+			local WellFed = false
+			if Player and Player.Character == Character then
+				Hunger, WellFed = HungerService:Update(Player, Character, Elapsed)
+			end
 			local MaxHealth = Character:GetAttribute("MaxHealth") or 100
 			local Health = Character:GetAttribute("Health") or MaxHealth
 			local MaxStamina = Character:GetAttribute("MaxStamina") or 100
@@ -744,7 +752,8 @@ function CharacterService:BindRegeneration(Character: Model)
 				and not (Climbing and InCombat)
 				and not (Running and (not DontDrain or InCombat))
 			then
-				local newStamina = math.clamp(Stamina + MaxStamina * 0.05, 0, MaxStamina)
+				local Multiplier = if Hunger then HungerService:GetStaminaRegenMultiplier(Hunger, WellFed) else 1
+				local newStamina = math.clamp(Stamina + MaxStamina * 0.05 * Multiplier, 0, MaxStamina)
 				if newStamina ~= Stamina then
 					Character:SetAttribute("Stamina", newStamina)
 				end
@@ -761,7 +770,7 @@ function CharacterService:BindRegeneration(Character: Model)
 				end
 			end
 
-			task.wait(1)
+			Elapsed = task.wait(1)
 		end
 	end)
 end
@@ -808,6 +817,7 @@ function CharacterService.KnitInit()
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
 	CarryService = Knit.GetService("CarryService")
 	HorseService = Knit.GetService("HorseService")
+	HungerService = Knit.GetService("HungerService")
 	local Entity = Instance.new("Folder")
 	Entity.Name = "Entity"
 	Entity.Parent = game.Workspace

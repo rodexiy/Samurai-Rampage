@@ -78,6 +78,7 @@ local ForcedMouseApplied = false
 local MenuMouseApplied = false
 local SavedMenuMouseIcon: boolean? = nil
 local HotbarController
+local MenuController
 local IntroCutsceneController
 local HorseAnimationController
 local BowDrawStarted: number? = nil
@@ -98,17 +99,18 @@ local HorseFovBase: number?
 local HorseFovPresented: number?
 
 local function IsMenuMouseUnlocked(): boolean
+	if MenuController and MenuController:IsCursorMenuOpen() then
+		return true
+	end
+
 	local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
-	local Menus = PlayerGui and PlayerGui:FindFirstChild("Menu")
-	local MainMenu = PlayerGui and (PlayerGui:FindFirstChild("MainMenu") or (Menus and Menus:FindFirstChild("MainMenu"))) :: ScreenGui?
 	local Shapeshift = PlayerGui and PlayerGui:FindFirstChild("Shapeshift") :: ScreenGui?
 	local WheelOpen = Player:GetAttribute("ActionWheelOpen") == true and not UserInputService.TouchEnabled
 	local ShapeshiftOpen = Shapeshift ~= nil and Shapeshift.Enabled
 	local GameplayMenuMouseUnlocked = (WheelOpen or ShapeshiftOpen)
 		and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 
-	return GameplayMenuMouseUnlocked or (MainMenu ~= nil and MainMenu.Enabled)
-		or (HotbarController ~= nil and HotbarController:IsSelectingSlot())
+	return GameplayMenuMouseUnlocked or (HotbarController ~= nil and HotbarController:IsSelectingSlot())
 end
 
 function CameraController:IsMouseUnlocked(): boolean
@@ -928,6 +930,7 @@ end
 
 function CameraController.KnitInit()
 	HotbarController = Knit.GetController("HotbarController")
+	MenuController = Knit.GetController("MenuController")
 	IntroCutsceneController = Knit.GetController("IntroCutsceneController")
 	HorseAnimationController = Knit.GetController("HorseAnimationController")
 end

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = {
     "Config": "src/ReplicatedStorage/StatProgression.luau",
     "Profile": "src/ServerStorage/Services/Data/ProfileTemplate.luau",
+    "HungerConfig": "src/ReplicatedStorage/HungerConfig.luau",
     "StatService": "src/ServerStorage/Services/StatService.luau",
     "PartyService": "src/ServerStorage/Services/PartyService.luau",
     "SkillTreeService": "src/ServerStorage/Services/SkillTreeService.luau",

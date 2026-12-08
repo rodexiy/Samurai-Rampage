@@ -14,6 +14,7 @@ local RaceService
 local SkillTreeService
 local StatService
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
+local HungerConfig = require(ReplicatedStorage.Shared.HungerConfig)
 
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
@@ -151,9 +152,20 @@ end
 
 local BASE_POSTURE = 100
 function ValuesService:UpdateMaxPosture(Character: Model)
-	local StatPosture = StatService:GetLevel(Character, "Resistance") * Progression.Bonuses.Resistance.Posture
-	Character:SetAttribute("MaxPosture", BASE_POSTURE + StatPosture)
-	Character:SetAttribute("StatWeaponResistance", StatService:GetLevel(Character, "Resistance") * Progression.Bonuses.Resistance.WeaponResistance)
+	local Resistance = StatService:GetLevel(Character, "Resistance")
+	local MaxPosture = BASE_POSTURE + Resistance * Progression.Bonuses.Resistance.Posture
+	local Player = Players:GetPlayerFromCharacter(Character)
+	local Hunger = Player and Player:GetAttribute("Hunger")
+	if typeof(Hunger) == "number" and Hunger < HungerConfig.StarvingThreshold then
+		MaxPosture *= HungerConfig.StarvingMaxPostureMultiplier
+	end
+
+	Character:SetAttribute("MaxPosture", MaxPosture)
+	Character:SetAttribute("StatWeaponResistance", Resistance * Progression.Bonuses.Resistance.WeaponResistance)
+	local Posture = Character:GetAttribute("Posture")
+	if typeof(Posture) == "number" and Posture > MaxPosture then
+		Character:SetAttribute("Posture", MaxPosture)
+	end
 end
 
 function ValuesService:GetAmountUnlockedNodesMatch(Player: Player | Model, Pattern: string)

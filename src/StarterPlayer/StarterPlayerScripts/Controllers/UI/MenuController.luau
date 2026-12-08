@@ -15,6 +15,7 @@ local Player = Players.LocalPlayer
 local PlayerGui: PlayerGui
 local Menus: ScreenGui
 local Hud: ScreenGui
+local Temporary: ScreenGui?
 local EnabledTable = {}
 local HotbarController
 local InventoryModalController
@@ -29,7 +30,13 @@ local BuildHud: ScreenGui?
 local SavedHudStates: { [ScreenGui]: boolean } = {}
 local HudConnections: { [ScreenGui]: RBXScriptConnection } = {}
 local SavedPromptEnabled: boolean?
-local PromptMenus: { [ScreenGui]: boolean } = setmetatable({}, {__mode = "k"})
+local CursorMenuOpen = false
+local BoundMenus: { [ScreenGui]: RBXScriptConnection } = {}
+
+local TemporaryMenuNames = {
+	PrivateServer = true,
+	TradingSign = true,
+}
 
 local StandaloneHudNames = {
 	Compass = true,
@@ -111,13 +118,18 @@ function MenuController:GetMenu(MenuName: string): ScreenGui?
 	return Menus:FindFirstChild(MenuName) :: ScreenGui?
 end
 
-local function UpdatePromptAvailability()
-	local MainMenu = MenuController:GetMenu("MainMenu")
-	local MenuOpen = MainMenu ~= nil and MainMenu.Enabled
-	for _, Menu in Menus:GetChildren() do
-		if Menu:IsA("ScreenGui") and Menu.Enabled then
-			MenuOpen = true
-			break
+function MenuController:IsCursorMenuOpen(): boolean
+	return CursorMenuOpen
+end
+
+local function UpdateMenuState()
+	local MenuOpen = false
+	CursorMenuOpen = false
+	for Menu in BoundMenus do
+		if Menu.Enabled then
+			MenuOpen = MenuOpen or Menu.Parent ~= Temporary
+			-- The skill tree scene releases the cursor and handles its own drag gestures.
+			CursorMenuOpen = CursorMenuOpen or Menu.Name ~= "SkillTree"
 		end
 	end
 
@@ -138,18 +150,26 @@ function MenuController:SetBuildMode(Active: boolean, VisibleHud: ScreenGui?)
 	BuildHud = if Active then VisibleHud else nil
 	self:SetHudFocus(Active)
 	if Menus then
-		UpdatePromptAvailability()
+		UpdateMenuState()
 	end
 end
 
-local function BindPromptMenu(Menu: Instance)
-	if not Menu:IsA("ScreenGui") or PromptMenus[Menu] then
+local function BindMenu(Menu: Instance)
+	if not Menu:IsA("ScreenGui") or BoundMenus[Menu] then
 		return
 	end
 
-	PromptMenus[Menu] = true
-	Menu:GetPropertyChangedSignal("Enabled"):Connect(UpdatePromptAvailability)
-	UpdatePromptAvailability()
+	BoundMenus[Menu] = Menu:GetPropertyChangedSignal("Enabled"):Connect(UpdateMenuState)
+	UpdateMenuState()
+end
+
+local function UnbindMenu(Menu: Instance)
+	local Connection = BoundMenus[Menu]
+	if Connection then
+		Connection:Disconnect()
+		BoundMenus[Menu] = nil
+		UpdateMenuState()
+	end
 end
 
 function MenuController:CloseMenu(MenuName: string)
@@ -185,13 +205,13 @@ function MenuController:BindCloseButton(Button: GuiButton, Callback: () -> ())
 	end)
 end
 
-local function GetVisibleGui(Button: GuiButton): ScreenGui?
-	if not Button.Parent then
+local function GetVisibleGui(Object: GuiObject | ScreenGui): ScreenGui?
+	if not Object.Parent then
 		return nil
 	end
 
 	local Gui: ScreenGui? = nil
-	local Current: Instance? = Button
+	local Current: Instance? = Object
 	while Current do
 		if Current:IsA("GuiObject") and not Current.Visible then
 			return nil
@@ -208,28 +228,41 @@ local function GetVisibleGui(Button: GuiButton): ScreenGui?
 	return Gui
 end
 
-function MenuController:CloseActiveInterface(): boolean
+function MenuController:CloseActiveInterface(IgnoredGui: ScreenGui?): boolean
 	if InventoryModalController and InventoryModalController:IsOpen() then
 		InventoryModalController:Cancel()
 		return true
 	end
 
 	local Selected: CloseBinding? = nil
+	local SelectedGui: ScreenGui? = nil
 	local DisplayOrder = -math.huge
-	for Button, Binding in CloseBindings do
-		local Gui = GetVisibleGui(Button)
-		if Gui and (Gui.DisplayOrder > DisplayOrder
-			or (Gui.DisplayOrder == DisplayOrder and (not Selected or Binding.Order > Selected.Order))) then
-			Selected = Binding
+	for Gui in BoundMenus do
+		if Gui ~= IgnoredGui and Gui.Name ~= "Dialog" and Gui.DisplayOrder > DisplayOrder and GetVisibleGui(Gui) then
+			SelectedGui = Gui
 			DisplayOrder = Gui.DisplayOrder
 		end
 	end
 
-	if not Selected then
+	for Button, Binding in CloseBindings do
+		local Gui = GetVisibleGui(Button)
+		if Gui and Gui ~= IgnoredGui and (Gui.DisplayOrder > DisplayOrder
+			or (Gui.DisplayOrder == DisplayOrder and (not Selected or Binding.Order > Selected.Order))) then
+			Selected = Binding
+			SelectedGui = Gui
+			DisplayOrder = Gui.DisplayOrder
+		end
+	end
+
+	if Selected then
+		Selected.Callback()
+	elseif SelectedGui then
+		HotbarController:CancelSlotSelection()
+		SelectedGui.Enabled = false
+	else
 		return false
 	end
 
-	Selected.Callback()
 	return true
 end
 
@@ -345,6 +378,7 @@ function MenuController.KnitStart()
 	PlayerGui = Player:WaitForChild("PlayerGui") :: PlayerGui
 	Menus = PlayerGui:WaitForChild("Menu") :: ScreenGui
 	Hud = PlayerGui:WaitForChild("Hud") :: ScreenGui
+	Temporary = PlayerGui:FindFirstChild("Temporary") :: ScreenGui?
 
 	local Meditate = Menus:WaitForChild("Meditate") :: ScreenGui
 	local CloseMeditate = Meditate:WaitForChild("Close") :: GuiButton
@@ -353,15 +387,36 @@ function MenuController.KnitStart()
 	end)
 
 	for _, Menu in Menus:GetChildren() do
-		BindPromptMenu(Menu)
+		BindMenu(Menu)
 	end
 	local MainMenu = MenuController:GetMenu("MainMenu")
 	if MainMenu then
-		BindPromptMenu(MainMenu)
+		BindMenu(MainMenu)
 	end
-	Menus.ChildAdded:Connect(BindPromptMenu)
-	Menus.ChildRemoved:Connect(UpdatePromptAvailability)
-	UpdatePromptAvailability()
+	Menus.ChildAdded:Connect(BindMenu)
+	Menus.ChildRemoved:Connect(UnbindMenu)
+	PlayerGui.ChildAdded:Connect(function(Child: Instance)
+		if IsStandaloneHud(Child) then
+			FocusHudGui(Child :: ScreenGui)
+		elseif Child.Name == "MainMenu" then
+			BindMenu(Child)
+		end
+	end)
+	PlayerGui.ChildRemoved:Connect(UnbindMenu)
+
+	if Temporary then
+		local function BindTemporaryMenu(Menu: Instance)
+			if TemporaryMenuNames[Menu.Name] then
+				BindMenu(Menu)
+			end
+		end
+		for _, Menu in Temporary:GetChildren() do
+			BindTemporaryMenu(Menu)
+		end
+		Temporary.ChildAdded:Connect(BindTemporaryMenu)
+		Temporary.ChildRemoved:Connect(UnbindMenu)
+	end
+	UpdateMenuState()
 
 	local function BindWater(Character: Model)
 		local function Refresh()
@@ -371,7 +426,7 @@ function MenuController.KnitStart()
 			if Water.BlocksActions(Character) then
 				MenuController:CloseAllMenus()
 			end
-			UpdatePromptAvailability()
+			UpdateMenuState()
 		end
 		Character:GetAttributeChangedSignal("InWater"):Connect(Refresh)
 		local Humanoid = Character:WaitForChild("Humanoid", 10) :: Humanoid?
@@ -404,14 +459,6 @@ function MenuController.KnitStart()
 			FocusHudGui(Child)
 		end
 	end)
-	PlayerGui.ChildAdded:Connect(function(Child: Instance)
-		if IsStandaloneHud(Child) then
-			FocusHudGui(Child :: ScreenGui)
-		elseif Child.Name == "MainMenu" then
-			BindPromptMenu(Child)
-		end
-	end)
-
 	ContextActionService:BindActionAtPriority(
 		"CloseInterface", CloseInput, false, Enum.ContextActionPriority.High.Value + 19, Enum.KeyCode.ButtonB
 	)

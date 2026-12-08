@@ -36,10 +36,13 @@ function ToolService:ToolInput(Character: Model, Input: string, Data: { any })
 	end
 
 	local Class = CharacterTool:GetAttribute("Class")
-	if Class then
-		if Tools[Class] and Tools[Class][Input] then
-			Tools[Class][Input](Character, Data)
-		end
+	local Handler = Class and Tools[Class]
+	if not Handler and Class == "Usable" then
+		local ItemType = CharacterTool:GetAttribute("Type")
+		Handler = ItemType and Tools[ItemType]
+	end
+	if Handler and Handler[Input] then
+		Handler[Input](Character, Data)
 	end
 end
 function ToolService.Client:ToolInput(Player: Player, Input: string, Data: { any })
@@ -82,7 +85,7 @@ function ToolService:GiveToolToPlayer(
 	end
 
 	local Tool
-	if ItemData.Class == "Skill" then
+	if ItemData.Class == "Skill" or (ItemData.Class == "Usable" and ItemData.Type == "Placeable") then
 		Tool = Instance.new("Tool")
 		Tool.Name = ToolName
 	else

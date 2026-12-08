@@ -42,6 +42,7 @@ local Hotbar: ScreenGui
 local Background: Frame
 local InventoryGui: ScreenGui?
 local Slots: { [number]: HotbarSlot } = {}
+local MenusHidingHotbar: { [ScreenGui]: boolean } = {}
 
 local SkillTreeController
 
@@ -92,17 +93,42 @@ function HotbarController:UpdateVisibility()
 	local StatsOpen = InventoryOpen and InventoryController:GetCurrentTab() == "Stats"
 	local ConsoleHidden = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 		and not InventoryOpen and not self:IsSelectingSlot()
+	local MenuHidden = false
+	for Menu in MenusHidingHotbar do
+		if Menu.Enabled then
+			MenuHidden = true
+			break
+		end
+	end
+
 	if Background and Hotbar then
 		local Parent = if InventoryOpen and InventoryGui then InventoryGui else Hotbar
 		if Background.Parent ~= Parent then
 			Background.Parent = Parent
 		end
 		Background.Visible = not DialogHidden and not InventoryModalHidden and not StatsOpen and not ConsoleHidden
+			and not MenuHidden
 	end
 
 	if Hotbar then
-		Hotbar.Enabled = not DialogHidden and not InventoryOpen and not ConsoleHidden
+		Hotbar.Enabled = not DialogHidden and not InventoryOpen and not ConsoleHidden and not MenuHidden
 	end
+end
+
+function HotbarController:HideWhileMenuOpen(Menu: ScreenGui)
+	if MenusHidingHotbar[Menu] then
+		return
+	end
+
+	MenusHidingHotbar[Menu] = true
+	Menu:GetPropertyChangedSignal("Enabled"):Connect(function()
+		self:UpdateVisibility()
+	end)
+	Menu.Destroying:Connect(function()
+		MenusHidingHotbar[Menu] = nil
+		self:UpdateVisibility()
+	end)
+	self:UpdateVisibility()
 end
 
 function HotbarController:SetInventoryModalHidden(Hidden: boolean)

@@ -20,6 +20,9 @@ local RENDER_DISTANCE = 200
 local FAST_CAMERA_SPEED = 20
 local MAXIMUM_LEAF_HEIGHT = 1.6
 local CLEANUP_DELAY = 10
+local PRIMARY_SWAY = 1
+local SECONDARY_SWAY = 0.45
+local WIND_TURN_DOT = math.cos(math.rad(12))
 local RandomSource = Random.new()
 
 type WindLine = {
@@ -34,7 +37,9 @@ type WindLine = {
 	Duration: number,
 	Clearance: number,
 	SpeedScale: number,
+	LaneOffset: number,
 	Phase: number,
+	InitialSway: number,
 	Frequency: number,
 	ProbeElapsed: number,
 }
@@ -52,7 +57,13 @@ local function groundFrame(Position: Vector3, Heading: Vector3, Normal: Vector3)
 	return CFrame.lookAlong(Position, Heading - Normal * Heading:Dot(Normal), Normal)
 end
 
-local function findVisibleGround(Camera: Camera, CameraVelocity: Vector3, Wind: Vector3, Params: RaycastParams): RaycastResult?
+local function findVisibleGround(
+	Camera: Camera,
+	CameraVelocity: Vector3,
+	Wind: Vector3,
+	Params: RaycastParams,
+	IsLaneFree: (Vector3) -> boolean
+): RaycastResult?
 	local Frame = Camera.CFrame
 	local Look = Frame.LookVector * HORIZONTAL
 	local Forward = if Look.Magnitude > 0.01 then Look.Unit else (Frame.UpVector * HORIZONTAL).Unit
@@ -67,7 +78,7 @@ local function findVisibleGround(Camera: Camera, CameraVelocity: Vector3, Wind: 
 			else RandomSource:NextNumber(30, 56) + Lead / Attempt
 		local Offset = Forward * Distance + Side * (Distance * RandomSource:NextNumber(-0.25, 0.25))
 		local Hit = findGround(Frame.Position + Offset, 8, 65, Params)
-		if Hit then
+		if Hit and IsLaneFree(Hit.Position) then
 			local Point = Hit.Position + Vector3.yAxis
 			local _, OnScreen = Camera:WorldToViewportPoint(Point)
 			if OnScreen and not workspace:Raycast(Frame.Position, Point - Frame.Position, Params) then
@@ -94,7 +105,31 @@ local function updateLeaves(Leaves: ParticleEmitter, Hit: RaycastResult, HeightA
 	Leaves.Enabled = true
 end
 
-local function spawnLine(Template: BasePart, Folder: Folder, Hit: RaycastResult, Heading: Vector3): WindLine?
+local function swayOffset(Cycle: number, Phase: number): number
+	return math.sin(Cycle) * PRIMARY_SWAY + math.sin(Cycle * 0.57 + Phase) * SECONDARY_SWAY
+end
+
+local function laneSpacing(Template: BasePart, Trail: Trail): number
+	local First = Template.CFrame:PointToObjectSpace(Trail.Attachment0.WorldPosition)
+	local Second = Template.CFrame:PointToObjectSpace(Trail.Attachment1.WorldPosition)
+	local MaxWidth = 1
+	for _, Keypoint in Trail.WidthScale.Keypoints do
+		MaxWidth = math.max(MaxWidth, Keypoint.Value)
+	end
+
+	local Center = ((First + Second) / 2).Magnitude
+	local TrailExtent = Center + (First - Second).Magnitude / 2 * MaxWidth
+	local SwayExtent = 2 * (PRIMARY_SWAY + SECONDARY_SWAY)
+	return 2 * (TrailExtent + SwayExtent) + 0.5
+end
+
+local function spawnLine(
+	Template: BasePart,
+	Folder: Folder,
+	Hit: RaycastResult,
+	Heading: Vector3,
+	LaneOffset: number
+): WindLine?
 	local Part = Template:Clone()
 	local Trail = Part:FindFirstChildWhichIsA("Trail", true)
 	if not Trail then
@@ -117,11 +152,13 @@ local function spawnLine(Template: BasePart, Folder: Folder, Hit: RaycastResult,
 	end
 	Part.Parent = Folder
 
+	local Phase = RandomSource:NextNumber(0, 2 * math.pi)
 	return {
 		Part = Part, Trail = Trail, Leaves = Leaves,
 		Position = Position, Ground = Hit.Position, Normal = Hit.Normal, Up = Hit.Normal,
 		Age = 0, Duration = RandomSource:NextNumber(2.7, 4.2), Clearance = Clearance,
-		SpeedScale = RandomSource:NextNumber(0.8, 1.25), Phase = RandomSource:NextNumber(0, 2 * math.pi),
+		SpeedScale = RandomSource:NextNumber(0.8, 1.25), LaneOffset = LaneOffset,
+		Phase = Phase, InitialSway = swayOffset(Phase, Phase),
 		Frequency = RandomSource:NextNumber(1.15, 2), ProbeElapsed = RandomSource:NextNumber(0, PROBE_INTERVAL),
 	}
 end
@@ -136,20 +173,28 @@ local function retireLine(Line: WindLine)
 	Debris:AddItem(Line.Part, CLEANUP_DELAY)
 end
 
-local function moveLine(Line: WindLine, Wind: Vector3, CameraPosition: Vector3, DeltaTime: number, Params: RaycastParams): boolean
+local function moveLine(
+	Line: WindLine,
+	Heading: Vector3,
+	Side: Vector3,
+	WindSpeed: number,
+	CameraPosition: Vector3,
+	DeltaTime: number,
+	Params: RaycastParams
+): boolean
 	Line.Age += DeltaTime
-	local Speed = math.min(Wind.Magnitude * WIND_SPEED_SCALE * Line.SpeedScale, MAXIMUM_SPEED)
+	local Speed = math.min(WindSpeed * WIND_SPEED_SCALE * Line.SpeedScale, MAXIMUM_SPEED)
 	local Distance = (Line.Position - CameraPosition).Magnitude
 	if Line.Age >= Line.Duration or Speed < MINIMUM_WIND or Distance > RENDER_DISTANCE then
 		return false
 	end
 
-	local Heading = Wind.Unit
-	local Side = Heading:Cross(Vector3.yAxis)
 	local Cycle = Line.Age * Line.Frequency + Line.Phase
-	local Sway = math.sin(Cycle) * 0.38 + math.sin(Cycle * 0.57 + Line.Phase) * 0.15
-	local Direction = Heading + Side * Sway
-	local NextPosition = Line.Position + Direction * (Speed * DeltaTime)
+	local LanePosition = Line.LaneOffset + swayOffset(Cycle, Line.Phase) - Line.InitialSway
+	local LateralStep = LanePosition - Line.Position:Dot(Side)
+	local Movement = Heading * (Speed * DeltaTime) + Side * LateralStep
+	local Direction = if Movement.Magnitude > 0.001 then Movement else Heading
+	local NextPosition = Line.Position + Movement
 	local GroundOffset = (NextPosition - Line.Ground) * HORIZONTAL
 	local GroundHit: RaycastResult?
 
@@ -198,10 +243,15 @@ end
 
 function WindEffectsController.KnitStart()
 	local Template = ReplicatedStorage.Assets.VFX.Weather:WaitForChild("WindEffect", 10)
-	if not Template or not Template:IsA("BasePart") or not Template:FindFirstChildWhichIsA("Trail", true) then
+	if not Template or not Template:IsA("BasePart") then
+		return
+	end
+	local TemplateTrail = Template:FindFirstChildWhichIsA("Trail", true)
+	if not TemplateTrail or not TemplateTrail.Attachment0 or not TemplateTrail.Attachment1 then
 		return
 	end
 
+	local Spacing = laneSpacing(Template, TemplateTrail)
 	stopLegacyLines()
 
 	local Folder = Instance.new("Folder")
@@ -217,6 +267,8 @@ function WindEffectsController.KnitStart()
 	RainExposure.ConfigureFilter(Params, Excluded)
 
 	local Lines: { WindLine } = {}
+	local OccupiedLanes: { [number]: number } = {}
+	local Heading: Vector3?
 	local Wind = Vector3.zero
 	local PreviousCameraPosition: Vector3?
 	local CameraVelocity = Vector3.zero
@@ -239,33 +291,72 @@ function WindEffectsController.KnitStart()
 		CameraVelocity = CameraVelocity:Lerp(Velocity, 1 - math.exp(-10 * DeltaTime))
 		local CurrentWind = workspace.GlobalWind * HORIZONTAL
 		Wind = Wind:Lerp(CurrentWind, 1 - math.exp(-5 * DeltaTime))
+		local WindSpeed = Wind.Magnitude
+		local CurrentWindSpeed = CurrentWind.Magnitude
+
+		local Now = os.clock()
+		for Lane, ReleaseAt in OccupiedLanes do
+			if ReleaseAt <= Now then
+				OccupiedLanes[Lane] = nil
+			end
+		end
+		local CurrentHeading = if CurrentWindSpeed >= MINIMUM_WIND then CurrentWind.Unit else nil
+		if CurrentHeading and next(OccupiedLanes) == nil then
+			Heading = CurrentHeading
+		end
+		if not Heading then
+			return
+		end
+
+		local Side = Heading:Cross(Vector3.yAxis)
+		local Turning = CurrentHeading ~= nil and Heading:Dot(CurrentHeading) < WIND_TURN_DOT
 
 		for Index = #Lines, 1, -1 do
 			local Line = Lines[Index]
-			if not moveLine(Line, Wind, Frame.Position, DeltaTime, Params) then
+			if Turning or not moveLine(Line, Heading, Side, WindSpeed, Frame.Position, DeltaTime, Params) then
 				retireLine(Line)
+				-- Disabled trails stop drawing new segments, but their existing segments still fade out.
+				OccupiedLanes[Line.LaneOffset] = os.clock() + Line.Trail.Lifetime
 				table.remove(Lines, Index)
 			end
 		end
 
 		SpawnElapsed = math.min(SpawnElapsed + DeltaTime, SPAWN_INTERVAL)
-		if SpawnElapsed < SPAWN_INTERVAL or #Lines >= MAXIMUM_LINES
-			or CurrentWind.Magnitude < MINIMUM_WIND or Wind.Magnitude < MINIMUM_WIND then
+		if Turning or SpawnElapsed < SPAWN_INTERVAL or #Lines >= MAXIMUM_LINES
+			or CurrentWindSpeed < MINIMUM_WIND or WindSpeed < MINIMUM_WIND then
 			return
 		end
 
 		SpawnElapsed = 0
+		local function IsLaneFree(Position: Vector3): boolean
+			local Offset = Position:Dot(Side)
+			for Lane in OccupiedLanes do
+				if math.abs(Offset - Lane) < Spacing then
+					return false
+				end
+			end
+			return true
+		end
+
 		local Hit = if CameraVelocity.Magnitude >= FAST_CAMERA_SPEED or #Lines == 0
-			then findVisibleGround(Camera, CameraVelocity, Wind, Params) else nil
+			then findVisibleGround(Camera, CameraVelocity, Heading * WindSpeed, Params, IsLaneFree) else nil
 		if not Hit then
-			local Angle = RandomSource:NextNumber(0, 2 * math.pi)
-			local Offset = Vector3.new(math.cos(Angle), 0, math.sin(Angle)) * RandomSource:NextNumber(10, SPAWN_RADIUS)
-			local Origin = Frame.Position + Frame.LookVector * HORIZONTAL * 16 + Offset
-			Hit = findGround(Origin, 8, 65, Params)
+			for _ = 1, 3 do
+				local Angle = RandomSource:NextNumber(0, 2 * math.pi)
+				local Offset = Vector3.new(math.cos(Angle), 0, math.sin(Angle))
+					* RandomSource:NextNumber(10, SPAWN_RADIUS)
+				local Origin = Frame.Position + Frame.LookVector * HORIZONTAL * 16 + Offset
+				local Candidate = findGround(Origin, 8, 65, Params)
+				if Candidate and IsLaneFree(Candidate.Position) then
+					Hit = Candidate
+					break
+				end
+			end
 		end
 		if Hit then
-			local Line = spawnLine(Template, Folder, Hit, Wind.Unit)
+			local Line = spawnLine(Template, Folder, Hit, Heading, Hit.Position:Dot(Side))
 			if Line then
+				OccupiedLanes[Line.LaneOffset] = math.huge
 				table.insert(Lines, Line)
 			end
 		end

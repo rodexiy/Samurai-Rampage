@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 
 local CraftingService = Knit.CreateService({
 	Name = "CraftingService",
@@ -12,6 +13,7 @@ local ItemService
 local InventoryService
 local InventoryGridService
 local QuestService
+local FirePitService
 
 local DEFAULT_RECIPE_TYPE = "Crafting"
 
@@ -138,7 +140,8 @@ function CraftingService:Craft(
 	ItemToCraft: string,
 	RequestedAmount: number | string?,
 	RecipeType: string?,
-	SelectedOptions: { [number]: number }?
+	SelectedOptions: { [number]: number }?,
+	Target: Model?
 ): number
 	local ItemData = ItemService:GetItemData(ItemToCraft)
 	local PlayerData = DataService:GetData(Player)
@@ -148,6 +151,12 @@ function CraftingService:Craft(
 		or not MatchesRecipeType(ItemData, RecipeType)
 		or not IsRecipeUnlocked(PlayerData, ItemData)
 	then
+		return 0
+	end
+
+	local UsesFirePit = GetRecipeType(ItemData) == FirePitPlacement.RecipeType
+	if UsesFirePit and not FirePitService:CanUse(Player, Target) then
+		AlertService:AlertPlayer(Player, "Get closer to a fire pit to cook.", "Warn")
 		return 0
 	end
 
@@ -183,7 +192,10 @@ function CraftingService:Craft(
 	end
 
 	local CraftedAmount = AmountPerCraft * Amount
-	InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemToCraft, CraftedAmount))
+	local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemToCraft, CraftedAmount))
+	if UsesFirePit and Added > 0 then
+		FirePitService:OnCrafted(Target :: Model, ItemData.UsesCookingPot == true)
+	end
 	QuestService:CallQuestFunction(Player, "CraftItem", ItemToCraft, CraftedAmount, RecipeType)
 	-- AlertService:AlertPlayer(
 	-- 	Player,
@@ -241,9 +253,10 @@ function CraftingService.Client:Craft(
 	ItemToCraft: string,
 	RequestedAmount: number | string?,
 	RecipeType: string?,
-	SelectedOptions: { [number]: number }?
+	SelectedOptions: { [number]: number }?,
+	Target: Model?
 )
-	return self.Server:Craft(Player, ItemToCraft, RequestedAmount, RecipeType, SelectedOptions)
+	return self.Server:Craft(Player, ItemToCraft, RequestedAmount, RecipeType, SelectedOptions, Target)
 end
 
 function CraftingService.KnitInit()
@@ -253,6 +266,7 @@ function CraftingService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	InventoryGridService = Knit.GetService("InventoryGridService")
 	QuestService = Knit.GetService("QuestService")
+	FirePitService = Knit.GetService("FirePitService")
 end
 
 function CraftingService.KnitStart() end

@@ -253,14 +253,12 @@ end
 
 local function ToggleAction(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	if State == Enum.UserInputState.Begin then
-		if Input.KeyCode == Enum.KeyCode.Tab and not UserInputService:GetFocusedTextBox() then
-			for _, MenuName in { "Inventory", "Meditate" } do
-				local Menu = MenuController:GetMenu(MenuName)
-				if Menu and Menu.Enabled then
-					ActionWheelController:Close()
-					MenuController:CloseMenu(MenuName)
-					return Enum.ContextActionResult.Sink
-				end
+		if Input.KeyCode == Enum.KeyCode.Tab then
+			if UserInputService:GetFocusedTextBox() or GuiService.MenuIsOpen then
+				return Enum.ContextActionResult.Pass
+			end
+			if not Opened and MenuController:CloseActiveInterface(Wheel) then
+				return Enum.ContextActionResult.Sink
 			end
 		end
 

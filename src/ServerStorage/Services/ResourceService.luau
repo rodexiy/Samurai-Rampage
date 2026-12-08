@@ -161,13 +161,18 @@ function ResourceService:BreakResource(
 
 	local ResourceType = ResourceTypes[Resource.Name] or ResourceTypes.NormalTree
 	local IsRealmRock = ResourceType == ResourceTypes.Rock and typeof(Resource:GetAttribute("RealmRockId")) == "string"
-	if IsRealmRock and not RealmService:RecordRockBreak(Player, Resource) then
+	if IsRealmRock and not RealmService:RecordResourceBreak(Player, Resource) then
 		Resource:SetAttribute("Health", 1)
 		Resource:SetAttribute("Broken", nil)
 		return
 	end
 
-	local Clone = if IsRealmRock then nil else Template or Resource:Clone()
+	local ShouldRespawn = not IsRealmRock and Resource:GetAttribute("RealmTreeId") == nil
+	local Clone = if ShouldRespawn then Template or Resource:Clone() else nil
+	if not ShouldRespawn and Template then
+		Template:Destroy()
+	end
+
 	local CustomFunction = CustomFunctions[Resource.Name]
 		or (ResourceType == ResourceTypes.NormalTree and CustomFunctions.NormalTree)
 	if CustomFunction then

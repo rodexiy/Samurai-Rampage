@@ -140,7 +140,7 @@ local function GetFallDirection(State: State, LastDirection: Vector3): Vector3
 end
 
 function TreeCuttingService:Fell(Player: Player, Tree: Model, State: State, Direction: Vector3)
-	local Template = Tree:Clone()
+	local Template = if Tree:GetAttribute("RealmTreeId") == nil then Tree:Clone() else nil
 	local Origin = Tree:GetPivot()
 	local Point = State.Profile.Center
 	Tree:SetAttribute("Broken", true)
@@ -240,6 +240,11 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 	local PreviousDepth = if SideHits > 1
 		then Math.GetDepth(Radius, State.Profile.Core, SideHits - 1, State.MaxHits)
 		else 0
+	local WillFall = State.Hits + 1 >= State.MaxHits
+	if WillFall and Tree:GetAttribute("RealmTreeId") and not RealmService:RecordResourceBreak(Player, Tree) then
+		return false
+	end
+
 	State.Hits += 1
 	State.Sides[Index] = SideHits
 	State.Weights[Index] = (State.Weights[Index] or 0) + Depth * Depth - PreviousDepth * PreviousDepth
@@ -254,7 +259,7 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 		Depth = Depth,
 		Width = Width,
 		Height = Opening,
-		Felling = State.Hits >= State.MaxHits,
+		Felling = WillFall,
 	})
 
 	local SurfaceNormal = Normal or Direction.Unit
@@ -265,7 +270,7 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 	})
 	SoundEffectService:PlayRandomFromFolder("ChopTree", true, Tree)
 
-	if State.Hits >= State.MaxHits then
+	if WillFall then
 		self:Fell(Player, Tree, State, GetFallDirection(State, Direction.Unit))
 	end
 	return true

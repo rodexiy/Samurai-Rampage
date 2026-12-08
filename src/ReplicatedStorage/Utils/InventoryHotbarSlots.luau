@@ -13,7 +13,8 @@ function InventoryHotbarSlots.Accepts(Item: { [string]: any }?): boolean
 	end
 
 	local Tool = ReplicatedStorage.Assets.Tools:FindFirstChild(Item.Name)
-	return Item.Class == "Skill" or (Tool ~= nil and Tool:IsA("Tool"))
+	return Item.Class == "Skill" or (Item.Class == "Usable" and Item.Type == "Placeable")
+		or (Tool ~= nil and Tool:IsA("Tool"))
 end
 
 return InventoryHotbarSlots

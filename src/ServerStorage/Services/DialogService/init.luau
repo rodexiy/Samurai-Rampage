@@ -15,6 +15,11 @@ local Dialogs = {}
 
 local DeepCopy = require(game.ReplicatedStorage.Shared.Utils.DeepCopy)
 
+function DialogService:IsInDialog(Player: Player): boolean
+	local Data = DialogData[Player]
+	return Data ~= nil and Data.npc ~= nil and Data.npc ~= "" and Data.Character == Player.Character
+end
+
 function DialogService:GetDialogTree(player, npc: string)
 	local DialogTreeIndex
 	local HighestPriority = 0
@@ -37,7 +42,7 @@ function DialogService:GetDialogTree(player, npc: string)
 end
 
 function DialogService:ClearBranch(branch: {})
-	for i, answer in branch.answers do
+	for _, answer in branch.answers do
 		if type(answer.nextDialog) == "function" then
 			answer.nextDialog = "function"
 		end
@@ -47,7 +52,7 @@ function DialogService:ClearBranch(branch: {})
 end
 
 function DialogService:StartDialog(player, npc: string)
-	if DialogData[player] and DialogData[player].npc ~= "" then
+	if self:IsInDialog(player) then
 		return
 	end
 
@@ -64,6 +69,7 @@ function DialogService:StartDialog(player, npc: string)
 	local DialogTree = dialogTrees[dialogTreeIndex]
 
 	DialogData[player].npc = npc
+	DialogData[player].Character = player.Character
 	DialogData[player].DialogTreeIndex = dialogTreeIndex
 	DialogData[player].DialogBody = 1
 
@@ -107,6 +113,7 @@ function DialogService:LeaveDialog(Player)
 	end
 
 	PlayerDialogData.npc = ""
+	PlayerDialogData.Character = nil
 	PlayerDialogData.DialogTreeIndex = 0
 	PlayerDialogData.DialogBody = 0
 end
@@ -114,19 +121,21 @@ function DialogService.Client:LeaveDialog(Player: Player)
 	self.Server:LeaveDialog(Player)
 end
 function DialogService:Answer(player, answerIndex)
+	if not self:IsInDialog(player) then
+		return
+	end
+
 	local PlayerDialogData
 	local DialogTree
 	local DialogBody
-	local Character = player.Character
-
 	-- rever
-	local successful, erro = pcall(function()
+	local successful = pcall(function()
 		PlayerDialogData = DialogData[player]
 		DialogTree = Dialogs[PlayerDialogData.npc][PlayerDialogData.DialogTreeIndex]
 		DialogBody = DialogTree[PlayerDialogData.DialogBody]
 	end)
 
-	if erro then
+	if not successful then
 		return
 	end
 
@@ -205,6 +214,10 @@ end
 function DialogService.KnitInit() end
 
 function DialogService.KnitStart()
+	Players.PlayerRemoving:Connect(function(Player: Player)
+		DialogData[Player] = nil
+	end)
+
 	for _, v in script.Dialogs:GetDescendants() do
 		if v:IsA("ModuleScript") then
 			Dialogs[v.Name] = require(v)

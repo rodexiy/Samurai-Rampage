@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
+local HungerConfig = require(ReplicatedStorage.Shared.HungerConfig)
 
 return {
 	FreePoints = 0,
@@ -21,6 +22,8 @@ return {
 	Tetsu = 0,
 	Wisdom = 0,
 	KillStreak = 0,
+	Hunger = HungerConfig.FullHunger,
+	WellFed = false,
 
 	Gamepass = {},
 
@@ -105,6 +108,7 @@ return {
 
 	Realm = {
 		RemovedRocks = {},
+		RemovedTrees = {},
 		PlacedObjects = {},
 		TemplateStructures = {},
 		Spawn = {},

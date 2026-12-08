@@ -122,7 +122,8 @@ return function(Sources: { [string]: string }): string
 		Shared = { StatProgression = "Config", CharacterShared = "CharacterShared", Index = { SkillTrees = "Trees" },
 			SkillTreeConfig = "TreeConfig", SkillTreeProgression = "TreeProgression",
 			Utils = { Water = "Water" },
-			InventoryConfig = "InventoryConfig", HorseConfig = "HorseConfig", ClothCutConfig = "ClothCutConfig" },
+			InventoryConfig = "InventoryConfig", HorseConfig = "HorseConfig", ClothCutConfig = "ClothCutConfig",
+			HungerConfig = "HungerConfig" },
 		Assets = { Public = { MousePositionUpdater = {} } },
 	}
 	local Knit = {
@@ -215,6 +216,7 @@ return function(Sources: { [string]: string }): string
 	Modules.Config = Config
 	Modules.TreeConfig = Load(Sources.TreeConfig)
 	Modules.TreeProgression = Load(Sources.TreeProgression)
+	Modules.HungerConfig = Load(Sources.HungerConfig)
 	local Template = Load(Sources.Profile)
 	local Parties = Load(Sources.PartyService)
 	local Stats = Load(Sources.StatService)
