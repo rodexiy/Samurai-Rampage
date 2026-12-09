@@ -25,6 +25,9 @@ local COMBAT_MAX_ZOOM = 12
 local RANGED_MIN_ZOOM = 0.5
 local SHOULDER_OFFSET = Vector2.new(2.15, 0.25)
 local SHOULDER_RESPONSE = 10
+local DIALOG_CAMERA_OFFSET = Vector3.new(3.35, 1.9, 3.2)
+local DIALOG_CAMERA_RESPONSE = 6
+local DIALOG_FIELD_OF_VIEW = 50
 local VERTICAL_ANIMATION_INFLUENCE = 0.18
 local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
@@ -97,9 +100,16 @@ local HorseFovOffset = 0
 local HorseFovCamera: Camera?
 local HorseFovBase: number?
 local HorseFovPresented: number?
+local DialogTarget: PVInstance?
+local DialogPose: CFrame?
+local DialogFocus: Vector3?
+local DialogBlend = 0
+local DialogFovCamera: Camera?
+local DialogFovBase: number?
+local DialogFovPresented: number?
 
 local function IsMenuMouseUnlocked(): boolean
-	if MenuController and MenuController:IsCursorMenuOpen() then
+	if Player:GetAttribute("InDialog") or (MenuController and MenuController:IsCursorMenuOpen()) then
 		return true
 	end
 
@@ -239,11 +249,27 @@ end
 
 function CameraController:GetBaseFieldOfView(Target: Camera): number
 	local FieldOfView = Target.FieldOfView
+	if Target == DialogFovCamera and FieldOfView == DialogFovPresented and DialogFovBase then
+		FieldOfView = DialogFovBase
+	end
+
 	-- An intervening zoom tween may already have written a new base for this frame.
 	if Target == HorseFovCamera and FieldOfView == HorseFovPresented and HorseFovBase then
 		return HorseFovBase
 	end
 	return FieldOfView
+end
+
+local function ClearDialogFieldOfView()
+	if DialogFovCamera and DialogFovCamera.FieldOfView == DialogFovPresented and DialogFovBase then
+		DialogFovCamera.FieldOfView = DialogFovBase
+	end
+	DialogFovCamera, DialogFovBase, DialogFovPresented = nil, nil, nil
+end
+
+local function ResetDialogView()
+	ClearDialogFieldOfView()
+	DialogPose, DialogFocus, DialogBlend = nil, nil, 0
 end
 
 local function ClearHorseFieldOfView()
@@ -332,6 +358,7 @@ local function UpdateBowFieldOfView(TransitionTime: number?)
 	if not Active and not BowFovCamera then
 		return
 	end
+	ClearDialogFieldOfView()
 	ClearHorseFieldOfView()
 	if Active and not BowFovCamera then
 		BowFovCamera = Camera
@@ -407,6 +434,66 @@ end
 
 function CameraController:SwapShoulder()
 	ShoulderSide = -ShoulderSide
+end
+
+function CameraController:SetDialogTarget(Target: PVInstance?)
+	DialogTarget = Target
+end
+
+local function GetDialogDirection(Root: BasePart): Vector3?
+	local Target = DialogTarget
+	if not Target or not Target.Parent then
+		return nil
+	end
+
+	local Direction = (Target:GetPivot().Position - Root.Position) * Vector3.new(1, 0, 1)
+	return if Direction.Magnitude > 0.001 then Direction else nil
+end
+
+local function ApplyDialogView(
+	CurrentCamera: Camera,
+	Root: BasePart,
+	Pose: CFrame,
+	Focus: Vector3,
+	DeltaTime: number
+): (CFrame, Vector3)
+	local Target = DialogTarget
+	local Direction = GetDialogDirection(Root)
+	local PlayerFocus = Root.Position + Vector3.yAxis * 1.5
+	if Target and Direction then
+		local Facing = CFrame.lookAt(Root.Position, Root.Position + Direction)
+		local Position = CameraController:GetCollisionSafePosition(PlayerFocus, Facing:PointToWorldSpace(DIALOG_CAMERA_OFFSET))
+		local Head = Target:FindFirstChild("Head")
+		local TargetFocus = if Head and Head:IsA("BasePart") then Head.Position else Target:GetPivot().Position + Vector3.yAxis * 1.5
+		DialogFocus = TargetFocus:Lerp(PlayerFocus, 0.12)
+		DialogPose = CFrame.lookAt(Position, DialogFocus)
+	end
+
+	local TargetBlend = if Target and Direction then 1 else 0
+	DialogBlend += (TargetBlend - DialogBlend) * SmoothingAlpha(DIALOG_CAMERA_RESPONSE, DeltaTime)
+	if DialogBlend < 0.001 and TargetBlend == 0 then
+		DialogPose, DialogFocus, DialogBlend = nil, nil, 0
+		return Pose, Focus
+	end
+	if TargetBlend == 1 and DialogBlend > 0.999 then
+		DialogBlend = 1
+	end
+
+	if not DialogPose or not DialogFocus then
+		return Pose, Focus
+	end
+
+	local BaseFov = CurrentCamera.FieldOfView
+	CurrentCamera.FieldOfView = BaseFov + (math.min(BaseFov, DIALOG_FIELD_OF_VIEW) - BaseFov) * DialogBlend
+	DialogFovCamera, DialogFovBase, DialogFovPresented = CurrentCamera, BaseFov, CurrentCamera.FieldOfView
+
+	if DialogBlend == 1 then
+		return DialogPose, DialogFocus
+	end
+
+	local BlendedPose = Pose:Lerp(DialogPose, DialogBlend)
+	local Position = CameraController:GetCollisionSafePosition(PlayerFocus, BlendedPose.Position)
+	return CFrame.new(Position) * BlendedPose.Rotation, Focus:Lerp(DialogFocus, DialogBlend)
 end
 
 local function ClearTransition()
@@ -630,6 +717,7 @@ local function UpdateFollowSubject(DeltaTime: number)
 end
 
 local function PrepareNativeCamera(DeltaTime: number)
+	ClearDialogFieldOfView()
 	UpdateMenuMouse()
 	if not IsNativeShiftLocked() then
 		ReleaseForcedMouse()
@@ -666,6 +754,7 @@ local function UpdateShoulderCamera(DeltaTime: number)
 	if Camera.CameraType ~= Enum.CameraType.Custom or (Subject ~= Humanoid and Subject ~= HeadSubject) then
 		CameraRoll = 0
 		ResetHorseCamera()
+		ResetDialogView()
 		return
 	end
 
@@ -730,6 +819,14 @@ local function UpdateShoulderCamera(DeltaTime: number)
 		Pose = IntroCutsceneController:ApplyCameraSway(Pose, DeltaTime)
 	end
 
+	if DialogTarget or DialogBlend > 0 then
+		if IsGameplayCamera() then
+			Pose, Focus = ApplyDialogView(Camera, RootPart, Pose, Focus, DeltaTime)
+		else
+			ResetDialogView()
+		end
+	end
+
 	AppliedCamera = Camera
 	NativeCFrame = BaseCFrame
 	NativeFocus = Camera.Focus
@@ -741,6 +838,7 @@ end
 local function UpdateCharacterRotation(DeltaTime: number)
 	local FirstPerson = Camera ~= nil and Character ~= nil and FirstPersonController.IsFirstPerson(Camera, Character)
 	local Aiming = CameraController:IsFacingCamera()
+	local DialogDirection = RootPart and GetDialogDirection(RootPart)
 	if Camera and Camera.CameraType == Enum.CameraType.Custom and IsShiftLocked() and not FirstPerson and not Aiming then
 		-- Native shift lock also changes Humanoid rotation; retain only its cursor/shoulder behavior.
 		CameraUtils.setRotationTypeOverride(Enum.RotationType.MovementRelative)
@@ -754,13 +852,13 @@ local function UpdateCharacterRotation(DeltaTime: number)
 	end
 
 	if not FirstPerson then
-		if not Aiming then
+		if not Aiming and not DialogDirection then
 			ReleaseFirstPersonRotation()
 		end
 	end
 
 	if not Camera or not Character or not RootPart or not RootPart.Parent or RootPart.Anchored or not Humanoid
-		or Camera.CameraType ~= Enum.CameraType.Custom or (not FirstPerson and not Aiming)
+		or Camera.CameraType ~= Enum.CameraType.Custom or (not FirstPerson and not Aiming and not DialogDirection)
 		or (not Humanoid.AutoRotate and RotationAutoRotate == nil) or Character:GetAttribute("LockedOnEnemy")
 		or Character:GetAttribute("Died") or Character:GetAttribute("Downed")
 		or Character:GetAttribute("Ragdoll") or Character:GetAttribute("PostureBreak")
@@ -790,7 +888,7 @@ local function UpdateCharacterRotation(DeltaTime: number)
 	end
 	Humanoid.AutoRotate = false
 
-	local Direction = if FirstPerson and not Aiming then Humanoid.MoveDirection else Camera.CFrame.LookVector
+	local Direction = DialogDirection or (if FirstPerson and not Aiming then Humanoid.MoveDirection else Camera.CFrame.LookVector)
 	Direction *= Vector3.new(1, 0, 1)
 	if Direction.Magnitude < 0.001 then
 		CharacterRotation = RootPart.CFrame.Rotation
@@ -800,7 +898,7 @@ local function UpdateCharacterRotation(DeltaTime: number)
 	local Target = CFrame.lookAt(Vector3.zero, Direction)
 	CharacterRotation = (CharacterRotation or RootPart.CFrame.Rotation):Lerp(
 		Target,
-		SmoothingAlpha(AIM_TURN_RESPONSE, DeltaTime)
+		SmoothingAlpha(if DialogDirection then DIALOG_CAMERA_RESPONSE * 2 else AIM_TURN_RESPONSE, DeltaTime)
 	)
 	RootPart.CFrame = CFrame.new(RootPart.Position) * CharacterRotation
 end
@@ -850,6 +948,8 @@ end
 
 local function ResetCharacter()
 	CameraController:UnbindShiftLock()
+	DialogTarget = nil
+	ResetDialogView()
 	ResetHorseCamera()
 	ReleaseFirstPersonRotation()
 	table.clear(ForcedShiftLocks)
@@ -952,6 +1052,7 @@ function CameraController.KnitStart()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 		ClearAppliedFrame()
 		ClearTransition()
+		ResetDialogView()
 		ResetHorseCamera()
 		ClearBowFieldOfView(true)
 		Camera = workspace.CurrentCamera
@@ -1017,7 +1118,9 @@ function CameraController.KnitStart()
 			math.clamp(Yaw, -math.rad(4), math.rad(4)),
 			math.clamp(Roll, -math.rad(1.5), math.rad(1.5))
 		)
-		ConstrainMountedCamera()
+		if DialogBlend == 0 then
+			ConstrainMountedCamera()
+		end
 		ShakeCamera = Camera
 		UnshakenCFrame = BeforeShake
 		ShakenCFrame = Camera.CFrame

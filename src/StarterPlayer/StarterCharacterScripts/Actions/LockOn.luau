@@ -155,7 +155,9 @@ LockOn.callback = function(
 	TargetOverride: Model?,
 	ZoomOverride: number?
 )
-	if inputState ~= Enum.UserInputState.Begin or Character:GetAttribute("BowEquipped") or Water.BlocksActions(Character) then
+	if inputState ~= Enum.UserInputState.Begin or Player:GetAttribute("InDialog")
+		or Character:GetAttribute("BowEquipped") or Water.BlocksActions(Character)
+	then
 		return
 	end
 
@@ -240,6 +242,7 @@ LockOn.callback = function(
 				function(dt: number)
 					if
 						not Character.Parent
+						or Player:GetAttribute("InDialog")
 						or not enemyLocked
 						or not enemyLocked.Parent
 						or not enemyLocked.PrimaryPart

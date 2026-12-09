@@ -34,7 +34,7 @@ local function UpdatePrompt(Model: Model)
 		local Owner = Model:GetAttribute("OwnerUserId")
 		local OwnHorse = Owner == LocalPlayer.UserId
 		local Slot = if OwnHorse then "RiderUserId" else "PassengerUserId"
-		Prompt.ActionText = if OwnHorse then "Mount" else "Garupa"
+		Prompt.ActionText = if OwnHorse then "Mount" else ""
 		Prompt.Enabled = MountedHorse == nil and Owner ~= nil and Model:GetAttribute(Slot) == nil
 	end
 end

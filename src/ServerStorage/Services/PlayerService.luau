@@ -25,8 +25,6 @@ local KillStreakService
 local WisdomService
 local WisdomWorldService
 local LoadingService
-local TutorialService
-local CombatTutorialService
 local TriggerService
 local StatService
 local IntroCutsceneService
@@ -94,9 +92,6 @@ function PlayerService:PlayerAdded(Player: Player)
 	end
 
 	TriggerService:SendCompletedTriggers(Player)
-	if not IntroCutsceneService:ShouldPlay(Player) then
-		TutorialService:CreateTutorialMission(Player)
-	end
 	CharacterService:LoadCharacter(Player)
 end
 
@@ -212,9 +207,6 @@ function PlayerService:ResetDataAndRestartTutorial(Player: Player)
 	Player:SetAttribute("Loaded", true)
 
 	TriggerService:SendCompletedTriggers(Player)
-	if not IntroCutsceneService:ShouldPlay(Player) then
-		TutorialService:CreateTutorialMission(Player)
-	end
 	CharacterService:LoadCharacter(Player)
 
 	return true
@@ -222,9 +214,6 @@ end
 
 function PlayerService:SaveData(Player: Player)
 	KillStreakService:ResetIfLeavingPlayerCombat(Player)
-	pcall(function()
-		CombatTutorialService:HandlePlayerLeaving(Player)
-	end)
 	pcall(function()
 		WisdomWorldService:Cleanup(Player, "PlayerRemoving")
 	end)
@@ -266,8 +255,6 @@ function PlayerService.KnitInit()
 	WisdomService = Knit.GetService("WisdomService")
 	WisdomWorldService = Knit.GetService("WisdomWorldService")
 	LoadingService = Knit.GetService("LoadingService")
-	TutorialService = Knit.GetService("TutorialService")
-	CombatTutorialService = Knit.GetService("CombatTutorialService")
 	TriggerService = Knit.GetService("TriggerService")
 	StatService = Knit.GetService("StatService")
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")

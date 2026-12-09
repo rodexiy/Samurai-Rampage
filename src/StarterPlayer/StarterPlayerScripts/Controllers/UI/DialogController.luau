@@ -1,531 +1,589 @@
 local CollectionService = game:GetService("CollectionService")
-local SoundService = game:GetService("SoundService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local player = game.Players.LocalPlayer
-local Mouse = player:GetMouse()
-local AnswerDB = false
-local clicked = false
 
-local MouseClickConnection = {}
-local InDialog = false
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local DialogController = Knit.CreateController({ Name = "DialogController" })
 
-local DialogController = Knit.CreateController({
-	Name = "DialogController",
-})
+type DialogAnswer = {
+	index: number,
+	text: string?,
+	actionType: string?,
+	isExit: boolean?,
+}
+
+type DialogBody = {
+	NPC: string,
+	npcName: string?,
+	npcText: string?,
+	answers: { DialogAnswer },
+}
+
+type DialogState = {
+	Body: DialogBody,
+	Answers: { DialogAnswer },
+	IntimidationAnswer: DialogAnswer?,
+	AnswerPage: number,
+	Answering: boolean,
+	AnswersReady: boolean,
+	Closing: boolean,
+	SkipTyping: boolean,
+	Tweens: { Tween },
+	Prompt: ProximityPrompt?,
+	DistanceConnection: RBXScriptConnection?,
+	Animation: AnimationTrack?,
+}
+
+local Player = Players.LocalPlayer
+local TalkingAnimations = ReplicatedStorage.Assets.Animations.Misc.Talk:GetChildren()
+local MAX_DIALOG_DISTANCE = 12
+local TYPEWRITER_DELAY = { [","] = 0.1, ["."] = 0.25, ["-"] = 0.1 }
+local WAVES_ENTRANCE = TweenInfo.new(0.68, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local TEXT_ENTRANCE = TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.08)
+local WAVES_EXIT = TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local TEXT_EXIT = TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local LOWER_ANSWERS_ENTRANCE = TweenInfo.new(0.34, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local UPPER_ANSWERS_ENTRANCE = TweenInfo.new(0.34, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.055)
+local UPPER_ANSWERS_EXIT = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local LOWER_ANSWERS_EXIT = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 0, false, 0.045)
 
 local DialogService
 local HotbarController
+local CameraController
+local MenuController
 
-local Player = game.Players.LocalPlayer
-local PlayerGui
-local Menu
-local DialogueUI
-local Content
-local DialogContent
-local DialogBox
-local AnswersContent
-local NPCNameTextArea
-local NPC
+local DialogueUI: ScreenGui
+local WavesFrame: Frame
+local Holder: Frame
+local NPCHeader: Frame
+local TextContainer: Frame
+local WavesPosition: UDim2
+local HolderPosition: UDim2
+local DialogText: TextLabel
+local NPCNameLabel: TextLabel
+local Answer1: ImageButton
+local Answer2: ImageButton
+local Answer1Label: TextLabel
+local Answer2Label: TextLabel
+local Intimidate: ImageButton
+local EndConversation: ImageButton
+local AnswerButtons: { ImageButton }
+local AnswerPositions: { [ImageButton]: UDim2 } = {}
+local ActiveDialog: DialogState?
 
-local OldAnimationTrack
-local TalkingAnimations = game.ReplicatedStorage.Assets.Animations.Misc.Talk:GetChildren()
-
-local WaitTimes = {
-	[","] = 0.1,
-	["."] = 0.25,
-	["-"] = 0.1,
-}
-
-local ActionTypes = {
-	["default"] = Color3.fromRGB(255, 255, 255),
-	["normal"] = Color3.fromRGB(255, 255, 255),
-	["deny"] = Color3.fromRGB(255, 41, 41),
-	["reject"] = Color3.fromRGB(255, 41, 41),
-	["quest"] = Color3.fromRGB(255, 204, 1),
-	["mainQuest"] = Color3.fromRGB(255, 204, 1),
-	["story"] = Color3.fromRGB(255, 204, 1),
-	["agree"] = Color3.fromRGB(148, 255, 66),
-	["accept"] = Color3.fromRGB(148, 255, 66),
-	["end"] = Color3.fromRGB(255, 41, 41),
-}
-
-local DEFAULT_ANSWER_TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local ANSWER_CHARS_PER_LINE = 42
-local ANSWER_MIN_HEIGHT = 58
-local ANSWER_LINE_HEIGHT = 22
-local ANSWER_MAX_HEIGHT = 112
-local ANSWER_TEXT_SIZE = 18
-local ANSWER_HOVER_INFO = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local ANSWER_PRESS_INFO = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local ANSWER_SELECT_INFO = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
-local function GetColor(Value, Fallback: Color3): Color3
-	return if typeof(Value) == "Color3" then Value else Fallback
+local function TweenPosition(State: DialogState, Object: GuiObject, Position: UDim2, Info: TweenInfo): Tween
+	local Tween = TweenService:Create(Object, Info, { Position = Position })
+	table.insert(State.Tweens, Tween)
+	Tween:Play()
+	return Tween
 end
 
-local function GetAnswerAccentColor(AnswerTable): Color3
-	local ActionTypeColor = ActionTypes[AnswerTable.actionType] or ActionTypes.default
-	return GetColor(AnswerTable.color or AnswerTable.accentColor, ActionTypeColor)
-end
-
-local function GetAnswerHeight(Text: string): number
-	local LineCount = math.max(1, math.ceil(string.len(Text) / ANSWER_CHARS_PER_LINE))
-	return math.clamp(ANSWER_MIN_HEIGHT + ((LineCount - 1) * ANSWER_LINE_HEIGHT), ANSWER_MIN_HEIGHT, ANSWER_MAX_HEIGHT)
-end
-
-local function GetOrCreateAnswerScale(AnswerButton: GuiObject): UIScale
-	local Scale = AnswerButton:FindFirstChild("AnswerScale")
-	if Scale and Scale:IsA("UIScale") then
-		return Scale
+local function CancelTweens(State: DialogState)
+	for _, Tween in State.Tweens do
+		Tween:Cancel()
 	end
-
-	Scale = Instance.new("UIScale")
-	Scale.Name = "AnswerScale"
-	Scale.Parent = AnswerButton
-	return Scale
+	table.clear(State.Tweens)
 end
 
-local function GetOrCreateCircleGradient(ActionType: GuiObject): UIGradient
-	local Gradient = ActionType:FindFirstChild("CircleGradient")
-	if Gradient and Gradient:IsA("UIGradient") then
-		return Gradient
-	end
-
-	Gradient = Instance.new("UIGradient")
-	Gradient.Name = "CircleGradient"
-	Gradient.Rotation = 90
-	Gradient.Parent = ActionType
-	return Gradient
-end
-
-local function ApplyCircleGradient(ActionType: GuiObject, AccentColor: Color3)
-	local Gradient = GetOrCreateCircleGradient(ActionType)
-	Gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, AccentColor:Lerp(Color3.new(1, 1, 1), 0.42)),
-		ColorSequenceKeypoint.new(0.48, AccentColor),
-		ColorSequenceKeypoint.new(1, AccentColor:Lerp(Color3.new(0, 0, 0), 0.28)),
-	})
-end
-
-local function TweenAnswer(
-	AnswerButton: GuiButton,
-	Scale: UIScale,
-	TextLabel: TextLabel?,
-	ActionType: ImageLabel?,
-	AccentColor: Color3,
-	BaseImageColor: Color3,
-	BaseImageTransparency: number,
-	BaseTextColor: Color3,
-	State: string
-)
-	local TargetScale = 1
-	local TargetImageColor = BaseImageColor
-	local TargetImageTransparency = BaseImageTransparency
-	local TargetTextColor = BaseTextColor
-	local TargetIconTransparency = 0
-	local Info = ANSWER_HOVER_INFO
-
-	if State == "Hover" then
-		TargetScale = 1.025
-		TargetImageColor = BaseImageColor:Lerp(AccentColor, 0.18)
-		TargetImageTransparency = math.max(0, BaseImageTransparency - 0.08)
-		TargetTextColor = BaseTextColor:Lerp(AccentColor, 0.25)
-	elseif State == "Pressed" then
-		TargetScale = 0.975
-		TargetImageColor = BaseImageColor:Lerp(AccentColor, 0.28)
-		TargetImageTransparency = math.max(0, BaseImageTransparency - 0.12)
-		TargetTextColor = AccentColor:Lerp(Color3.new(1, 1, 1), 0.35)
-		Info = ANSWER_PRESS_INFO
-	elseif State == "Selected" then
-		TargetScale = 1.04
-		TargetImageColor = BaseImageColor:Lerp(AccentColor, 0.42)
-		TargetImageTransparency = math.max(0, BaseImageTransparency - 0.16)
-		TargetTextColor = AccentColor:Lerp(Color3.new(1, 1, 1), 0.25)
-		TargetIconTransparency = 0
-		Info = ANSWER_SELECT_INFO
-	end
-
-	TweenService:Create(Scale, Info, { Scale = TargetScale }):Play()
-
-	if AnswerButton:IsA("ImageButton") then
-		TweenService:Create(AnswerButton, Info, {
-			ImageColor3 = TargetImageColor,
-			ImageTransparency = TargetImageTransparency,
-		}):Play()
-	else
-		TweenService:Create(AnswerButton, Info, {
-			BackgroundColor3 = TargetImageColor,
-			BackgroundTransparency = TargetImageTransparency,
-		}):Play()
-	end
-
-	if TextLabel then
-		TweenService:Create(TextLabel, Info, { TextColor3 = TargetTextColor }):Play()
-	end
-
-	if ActionType then
-		TweenService:Create(ActionType, Info, {
-			ImageTransparency = TargetIconTransparency,
-		}):Play()
+local function HideAnswers()
+	for _, Button in AnswerButtons do
+		Button.Visible = false
+		Button.Interactable = false
+		Button.Position = AnswerPositions[Button]
 	end
 end
 
-local EasyVisuals = require(game.ReplicatedStorage.Assets.Libraries.EasyVisuals)
-local Visuals = {}
-
-local TypeWriterSounds = {
-	"rbxassetid://9120299506",
-	"rbxassetid://9120299407",
-	"rbxassetid://9120300060",
-	"rbxassetid://9120299839",
-	"rbxassetid://9120299839",
-}
-
-local NPCPrompt
-
-local function TypeWriterEffect(textToChange: TextLabel, text)
-	for _, v in MouseClickConnection do
-		v:Disconnect()
-	end
-
-	local cnn
-	cnn = Mouse.Button1Down:Once(function()
-		if cnn then
-			cnn:Disconnect()
-		end
-		clicked = true
-	end)
-
-	if not text then
-		return
-	end
-
-	local length = string.len(text)
-	textToChange.MaxVisibleGraphemes = 0
-	textToChange.Text = text
-	for i = 0, length do
-		if clicked then
-			clicked = false
-			textToChange.MaxVisibleGraphemes = length
-			break
-		end
-
-		textToChange.MaxVisibleGraphemes = i
-		task.wait(WaitTimes[text[i]] or 0.005)
-	end
-
-	if cnn then
-		cnn:Disconnect()
-		cnn = nil
-	end
-end
-
-function UnloadAnswers()
-	for _, v in AnswersContent:GetChildren() do
-		if v:IsA("GuiButton") then
-			v:Destroy()
-		end
-	end
-end
-
-function EndDialog(client)
-	InDialog = false
-	player:SetAttribute("InDialog", false)
-	HotbarController:SetDialogHidden(false)
-
-	local Character = player.Character
-	local HumanoidRootPart = Character and Character:FindFirstChild("HumanoidRootPart")
-	if HumanoidRootPart then
-		HumanoidRootPart.Anchored = false
-	end
-
-	UnloadAnswers()
-	DialogueUI.Enabled = false
-
-	if NPCPrompt then
-		NPCPrompt.Enabled = true
-	end
-	NPCPrompt = nil
-
-	for _, Visual in Visuals do
-		Visual:Destroy()
-		Visuals[_] = nil
-	end
-
-	DialogBox.Text = ""
-	NPCNameTextArea.Text = ""
-	if client then
-		DialogService:LeaveDialog()
-	end
-
-	if OldAnimationTrack then
-		OldAnimationTrack:Stop()
-		OldAnimationTrack = nil
-	end
-end
-
-function BindAndLoadAnswers(DialogBody)
-	NPCNameTextArea.Text = DialogBody.npcName or "forgot to add a name :/"
-	UnloadAnswers()
-
-	if NPCPrompt then
-		local Character = player.Character
-		if Character then
-			local Animator = Character:FindFirstChild("Humanoid") and Character.Humanoid:FindFirstChild("Animator")
-			if Animator then
-				if OldAnimationTrack then
-					OldAnimationTrack:Stop()
-					OldAnimationTrack = nil
-				end
-
-				OldAnimationTrack = Animator:LoadAnimation(TalkingAnimations[math.random(1, #TalkingAnimations)])
-				OldAnimationTrack:Play()
-			end
+local function GetOffscreenPositions(): (UDim2, UDim2)
+	local Camera = workspace.CurrentCamera
+	local WaveOffset = WavesFrame.Position.Y.Offset - WavesPosition.Y.Offset
+	local LayoutBottom = WavesFrame.AbsolutePosition.Y - WaveOffset + WavesFrame.AbsoluteSize.Y
+	local ScreenBottom = math.max(LayoutBottom, if Camera then Camera.ViewportSize.Y else 0)
+	local WaveTop: number? = nil
+	for _, Child in WavesFrame:GetChildren() do
+		if Child:IsA("ImageLabel") then
+			local Top = Child.AbsolutePosition.Y
+			WaveTop = if WaveTop then math.min(WaveTop, Top) else Top
 		end
 	end
 
-	TypeWriterEffect(DialogBox, DialogBody.npcText)
-	for answerIndex, AnswerTable in DialogBody.answers do
-		local AnswerTemplate = DialogueUI.AnswerTemplate:Clone() :: TextButton
-		local AnswerText = tostring(AnswerTable.text or "")
-		local AccentColor = GetAnswerAccentColor(AnswerTable)
-		local TextLabel = AnswerTemplate:FindFirstChild("TextLabel")
-		local ActionType = AnswerTemplate:FindFirstChild("ActionType")
-
-		AnswerTemplate.LayoutOrder = answerIndex
-		AnswerTemplate.Size = UDim2.new(1, 0, 0, GetAnswerHeight(AnswerText))
-		AnswerTemplate.AutoButtonColor = false
-
-		local BaseImageColor = AnswerTemplate.ImageColor3
-		local BaseImageTransparency = math.min(AnswerTemplate.ImageTransparency, 0.18)
-		AnswerTemplate.ImageTransparency = BaseImageTransparency
-
-		if AnswerTable.buttonColor or AnswerTable.backgroundColor then
-			local ButtonColor = GetColor(AnswerTable.buttonColor or AnswerTable.backgroundColor, AnswerTemplate.BackgroundColor3)
-			BaseImageColor = ButtonColor
-			AnswerTemplate.BackgroundColor3 = ButtonColor
-			AnswerTemplate.BackgroundTransparency = math.min(AnswerTemplate.BackgroundTransparency, 0.15)
-
-			if AnswerTemplate:IsA("ImageButton") then
-				AnswerTemplate.ImageColor3 = ButtonColor
-			end
-		end
-
-		local Scale = GetOrCreateAnswerScale(AnswerTemplate)
-		local BaseTextColor = GetColor(AnswerTable.textColor, DEFAULT_ANSWER_TEXT_COLOR)
-		local ActiveTextLabel = if TextLabel and TextLabel:IsA("TextLabel") then TextLabel else nil
-		local ActiveActionType = if ActionType and (ActionType:IsA("ImageLabel") or ActionType:IsA("ImageButton"))
-			then ActionType
-			else nil
-
-		if ActionType and (ActionType:IsA("ImageLabel") or ActionType:IsA("ImageButton")) then
-			ActionType.ImageColor3 = Color3.new(1, 1, 1)
-			ActionType.Size = UDim2.fromScale(0.095, 0.48)
-			ApplyCircleGradient(ActionType, AccentColor)
-		end
-
-		if TextLabel and TextLabel:IsA("TextLabel") then
-			TextLabel.Position = UDim2.fromScale(0.57, 0.5)
-			TextLabel.Size = UDim2.fromScale(0.76, 0.68)
-			TextLabel.Text = AnswerText
-			TextLabel.TextColor3 = BaseTextColor
-			TextLabel.TextScaled = false
-			TextLabel.TextWrapped = true
-			TextLabel.TextTruncate = Enum.TextTruncate.None
-			TextLabel.TextXAlignment = Enum.TextXAlignment.Left
-			TextLabel.TextYAlignment = Enum.TextYAlignment.Center
-			TextLabel.TextSize = math.max(TextLabel.TextSize, ANSWER_TEXT_SIZE)
-			TextLabel.LineHeight = 1.05
-
-			if AnswerTable.visual then
-				table.insert(Visuals, EasyVisuals.new(TextLabel, AnswerTable.visual, 0.3, 0.3))
-			end
-		end
-
-		AnswerTemplate.Visible = true
-		AnswerTemplate.Parent = AnswersContent
-
-		AnswerTemplate.MouseEnter:Connect(function()
-			TweenAnswer(
-				AnswerTemplate,
-				Scale,
-				ActiveTextLabel,
-				ActiveActionType,
-				AccentColor,
-				BaseImageColor,
-				BaseImageTransparency,
-				BaseTextColor,
-				"Hover"
-			)
-		end)
-
-		AnswerTemplate.MouseLeave:Connect(function()
-			TweenAnswer(
-				AnswerTemplate,
-				Scale,
-				ActiveTextLabel,
-				ActiveActionType,
-				AccentColor,
-				BaseImageColor,
-				BaseImageTransparency,
-				BaseTextColor,
-				"Default"
-			)
-		end)
-
-		AnswerTemplate.MouseButton1Down:Connect(function()
-			TweenAnswer(
-				AnswerTemplate,
-				Scale,
-				ActiveTextLabel,
-				ActiveActionType,
-				AccentColor,
-				BaseImageColor,
-				BaseImageTransparency,
-				BaseTextColor,
-				"Pressed"
-			)
-		end)
-
-		AnswerTemplate.MouseButton1Up:Connect(function()
-			TweenAnswer(
-				AnswerTemplate,
-				Scale,
-				ActiveTextLabel,
-				ActiveActionType,
-				AccentColor,
-				BaseImageColor,
-				BaseImageTransparency,
-				BaseTextColor,
-				"Hover"
-			)
-		end)
-
-		local AnswerConnection
-		AnswerConnection = AnswerTemplate.Activated:Connect(function(inputObject, clickCount)
-			if AnswerDB then
-				return
-			end
-			AnswerDB = true
-			if AnswerConnection then
-				AnswerConnection:Disconnect()
-				AnswerConnection = nil
-			end
-
-			TweenAnswer(
-				AnswerTemplate,
-				Scale,
-				ActiveTextLabel,
-				ActiveActionType,
-				AccentColor,
-				BaseImageColor,
-				BaseImageTransparency,
-				BaseTextColor,
-				"Selected"
-			)
-
-			task.delay(0.08, function()
-				if AnswerTable.nextDialog then
-					local newDialogBody = DialogService:Answer(answerIndex)
-
-					if newDialogBody then
-						BindAndLoadAnswers(newDialogBody)
-					end
-				else
-					EndDialog()
-					DialogService:Answer(answerIndex)
-				end
-
-				AnswerDB = false
-			end)
-		end)
-	end
+	local HolderTop = math.min(NPCHeader.AbsolutePosition.Y, TextContainer.AbsolutePosition.Y)
+	local WaveTravel = math.max(0, ScreenBottom - (WaveTop or ScreenBottom) + 20)
+	local HolderTravel = math.max(0, ScreenBottom - HolderTop + 12)
+	return WavesFrame.Position + UDim2.fromOffset(0, WaveTravel), Holder.Position + UDim2.fromOffset(0, HolderTravel)
 end
 
-function DialogController.KnitStart()
-	PlayerGui = Player:WaitForChild("PlayerGui")
-	Menu = PlayerGui:WaitForChild("Menu")
-	DialogueUI = Menu:WaitForChild("Dialog")
-	Content = DialogueUI:WaitForChild("content")
-	DialogContent = Content:WaitForChild("DialogContent")
-	DialogBox = DialogContent:WaitForChild("DialogArea")
-	AnswersContent = Content:WaitForChild("Answers")
-	NPCNameTextArea = Content:WaitForChild("NPCHolder"):WaitForChild("TextLabel")
+local function AnimateEntrance(State: DialogState): Tween
+	WavesFrame.Position, Holder.Position = GetOffscreenPositions()
+	DialogueUI.Enabled = true
 
-	if AnswersContent:IsA("ScrollingFrame") then
-		AnswersContent.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		AnswersContent.CanvasSize = UDim2.fromScale(0, 0)
-		AnswersContent.ScrollingDirection = Enum.ScrollingDirection.Y
-		AnswersContent.ScrollBarThickness = 4
+	TweenPosition(State, WavesFrame, WavesPosition, WAVES_ENTRANCE)
+	return TweenPosition(State, Holder, HolderPosition, TEXT_ENTRANCE)
+end
+
+local function BindWaveAnimation(Waves: Frame)
+	local Layers = {}
+	for _, Child in Waves:GetChildren() do
+		if Child:IsA("ImageLabel") then
+			local Index = #Layers + 1
+			local Depth = math.clamp((Child.ZIndex + 1) / 3, 0, 1)
+			table.insert(Layers, {
+				Image = Child,
+				Position = Child.Position,
+				Rotation = Child.Rotation,
+				Phase = Child.Position.X.Scale * math.pi * 1.4 + Index * 0.27,
+				Speed = 0.45 + Index * 0.035,
+				Sweep = 14 + Depth * 12,
+				Lift = 6 + Depth * 5,
+				Tilt = 2 + Depth * 1.25,
+			})
+		end
 	end
 
-	DialogService = Knit.GetService("DialogService")
-	HotbarController = Knit.GetController("HotbarController")
-
-	DialogService.CloseDialogEvent:Connect(function()
-		EndDialog()
-	end)
-
+	local Connection: RBXScriptConnection?
 	DialogueUI:GetPropertyChangedSignal("Enabled"):Connect(function()
 		if not DialogueUI.Enabled then
-			EndDialog()
-		end
-	end)
+			if Connection then
+				Connection:Disconnect()
+				Connection = nil
+			end
 
-	DialogService.StartDialogEvent:Connect(function(DialogBody)
-		if InDialog then
+			for _, Layer in Layers do
+				Layer.Image.Position = Layer.Position
+				Layer.Image.Rotation = Layer.Rotation
+			end
 			return
 		end
 
-		InDialog = true
-		player:SetAttribute("InDialog", true)
-		HotbarController:SetDialogHidden(true)
-		DialogueUI.Enabled = true
+		if Connection or #Layers == 0 then
+			return
+		end
 
-		task.spawn(function()
-			if not workspace:FindFirstChild("NPCs") then
-				return
-			end
-			NPC = workspace.NPCs:FindFirstChild(DialogBody.NPC)
+		local Elapsed = 0
+		Connection = RunService.PreRender:Connect(function(DeltaTime: number)
+			Elapsed += DeltaTime
+			local Blend = math.min(Elapsed / 0.6, 1)
 
-			if not NPC then
-				for _, v in CollectionService:GetTagged("NPCs") do
-					local ProximityPrompt = v:FindFirstChildWhichIsA("ProximityPrompt")
-					if
-						v.Name == DialogBody.NPC
-						or (ProximityPrompt and ProximityPrompt:GetAttribute("NPC") == DialogBody.NPC)
-					then
-						NPC = v
-						break
-					end
-				end
-			end
+			for _, Layer in Layers do
+				local Cycle = Elapsed * Layer.Speed + Layer.Phase
+				local Sway = math.sin(Cycle) * Blend
+				local Lift = math.sin(Cycle - math.pi / 2) * Blend
+				local Tilt = Sway * Layer.Tilt
 
-			if NPC then
-				NPCPrompt = NPC:FindFirstChildWhichIsA("ProximityPrompt")
-				if NPCPrompt then
-					NPCPrompt.Enabled = false
-				end
-				while InDialog do
-					if not player.Character then
-						EndDialog()
-						break
-					end
-					local Distance = (NPC:GetPivot().Position - player.Character:GetPivot().Position).Magnitude
-
-					if Distance > 12 then
-						EndDialog(true)
-						break
-					end
-					task.wait()
-				end
+				-- Offset the center so the painted panel rocks from its base.
+				local Angle = math.rad(Tilt)
+				local PivotHeight = Layer.Image.AbsoluteSize.Y * 0.5
+				local X = Sway * Layer.Sweep + math.sin(Angle) * PivotHeight
+				local Y = Lift * Layer.Lift + (1 - math.cos(Angle)) * PivotHeight
+				Layer.Image.Position = Layer.Position + UDim2.fromOffset(X, Y)
+				Layer.Image.Rotation = Layer.Rotation + Tilt
 			end
 		end)
-
-		BindAndLoadAnswers(DialogBody)
 	end)
+end
+
+local function FindDialogNPC(NPCName: string): PVInstance?
+	local NPCs = workspace:FindFirstChild("NPCs")
+	local NPC = NPCs and NPCs:FindFirstChild(NPCName)
+	if NPC and NPC:IsA("PVInstance") then
+		return NPC
+	end
+
+	for _, Tagged in CollectionService:GetTagged("NPCs") do
+		if Tagged:IsA("PVInstance") then
+			local Prompt = Tagged:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if Tagged.Name == NPCName or (Prompt and Prompt:GetAttribute("NPC") == NPCName) then
+				return Tagged
+			end
+		end
+	end
+
+	return nil
+end
+
+local function FinishDialog(NotifyServer: boolean?)
+	local State = ActiveDialog
+	if not State then
+		return
+	end
+
+	ActiveDialog = nil
+	DialogueUI.Enabled = false
+	CancelTweens(State)
+	HideAnswers()
+	WavesFrame.Position = WavesPosition
+	Holder.Position = HolderPosition
+
+	if State.DistanceConnection then
+		State.DistanceConnection:Disconnect()
+	end
+	if State.Animation then
+		State.Animation:Stop()
+	end
+	if State.Prompt and State.Prompt.Parent then
+		State.Prompt.Enabled = true
+	end
+
+	Player:SetAttribute("InDialog", false)
+	MenuController:SetDialogHudFocus(false)
+	HotbarController:SetDialogHidden(false)
+	CameraController:SetDialogTarget(nil)
+
+	local Character = Player.Character
+	local Root = Character and Character.PrimaryPart
+	if Root then
+		Root.Anchored = false
+	end
+
+	if NotifyServer then
+		DialogService:LeaveDialog()
+	end
+end
+
+local function EndDialog(NotifyServer: boolean?, Immediately: boolean?)
+	local State = ActiveDialog
+	if not State then
+		return
+	end
+
+	if Immediately or not DialogueUI.Enabled then
+		FinishDialog(NotifyServer)
+		return
+	end
+	if State.Closing then
+		return
+	end
+
+	State.Closing = true
+	State.AnswersReady = false
+	if State.DistanceConnection then
+		State.DistanceConnection:Disconnect()
+		State.DistanceConnection = nil
+	end
+	if State.Animation then
+		State.Animation:Stop()
+	end
+
+	CancelTweens(State)
+	HideAnswers()
+	local WavesExitPosition, HolderExitPosition = GetOffscreenPositions()
+	TweenPosition(State, Holder, HolderExitPosition, TEXT_EXIT)
+	local WaveTween = TweenPosition(State, WavesFrame, WavesExitPosition, WAVES_EXIT)
+	WaveTween.Completed:Once(function()
+		if ActiveDialog == State then
+			FinishDialog(NotifyServer)
+		end
+	end)
+end
+
+local function TypeDialogText(State: DialogState, Body: DialogBody)
+	if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
+		return
+	end
+
+	local Text = Body.npcText or ""
+	if State.Animation then
+		State.Animation:Play()
+	end
+
+	local Graphemes = 0
+	for FirstByte, LastByte in utf8.graphemes(Text) do
+		if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
+			return
+		end
+		if State.SkipTyping then
+			break
+		end
+
+		Graphemes += 1
+		DialogText.MaxVisibleGraphemes = Graphemes
+		task.wait(TYPEWRITER_DELAY[string.sub(Text, FirstByte, LastByte)] or 0.005)
+	end
+
+	if ActiveDialog == State and not State.Closing and State.Body == Body then
+		DialogText.MaxVisibleGraphemes = -1
+		if State.Animation then
+			State.Animation:Stop()
+		end
+	end
+end
+
+local function RenderAnswers(State: DialogState)
+	local First = State.Answers[State.AnswerPage]
+	local Second = State.Answers[2]
+	local HasMore = #State.Answers > 2
+
+	Answer1.Visible = First ~= nil
+	if First then
+		Answer1Label.Text = First.text or ""
+	end
+
+	Answer2.Visible = Second ~= nil
+	if Second then
+		Answer2Label.Text = if HasMore then "More options" else Second.text or ""
+	end
+end
+
+local function GetHiddenAnswerPosition(Button: ImageButton): UDim2
+	local TextBottom = TextContainer.AbsolutePosition.Y + TextContainer.AbsoluteSize.Y
+	local HiddenTop = TextBottom - Button.AbsoluteSize.Y - 4
+	return Button.Position + UDim2.fromOffset(0, HiddenTop - Button.AbsolutePosition.Y)
+end
+
+local function RevealAnswers(State: DialogState, Body: DialogBody)
+	RenderAnswers(State)
+	Intimidate.Visible = true
+	EndConversation.Visible = true
+
+	local LastTween: Tween?
+	for _, Button in AnswerButtons do
+		if Button.Visible then
+			Button.Position = GetHiddenAnswerPosition(Button)
+
+			local Info = if Button == Answer1 or Button == Answer2 then UPPER_ANSWERS_ENTRANCE else LOWER_ANSWERS_ENTRANCE
+			LastTween = TweenPosition(State, Button, AnswerPositions[Button], Info)
+		end
+	end
+
+	if LastTween then
+		LastTween.Completed:Wait()
+	end
+	if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
+		return
+	end
+
+	table.clear(State.Tweens)
+	State.AnswersReady = true
+	for _, Button in AnswerButtons do
+		Button.Interactable = Button.Visible and (Button ~= Intimidate or State.IntimidationAnswer ~= nil)
+	end
+end
+
+local function RetractAnswers(State: DialogState): boolean
+	State.AnswersReady = false
+	local LastTween: Tween?
+	for Index = #AnswerButtons, 1, -1 do
+		local Button = AnswerButtons[Index]
+		Button.Interactable = false
+		if Button.Visible then
+			local Info = if Button == Answer1 or Button == Answer2 then UPPER_ANSWERS_EXIT else LOWER_ANSWERS_EXIT
+			LastTween = TweenPosition(State, Button, GetHiddenAnswerPosition(Button), Info)
+		end
+	end
+
+	if LastTween then
+		LastTween.Completed:Wait()
+	end
+	if ActiveDialog ~= State or State.Closing then
+		return false
+	end
+
+	table.clear(State.Tweens)
+	HideAnswers()
+	return true
+end
+
+local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tween?)
+	State.Body = Body
+	State.AnswerPage = 1
+	State.AnswersReady = false
+	State.SkipTyping = false
+	State.IntimidationAnswer = nil
+	table.clear(State.Answers)
+	HideAnswers()
+
+	local ExitAnswer: DialogAnswer? = nil
+	for _, Answer in Body.answers do
+		if Answer.actionType == "intimidate" then
+			State.IntimidationAnswer = Answer
+		elseif Answer.isExit then
+			ExitAnswer = ExitAnswer or Answer
+		else
+			table.insert(State.Answers, Answer)
+		end
+	end
+
+	if #State.Answers == 0 and ExitAnswer then
+		table.insert(State.Answers, ExitAnswer)
+	end
+
+	NPCNameLabel.Text = Body.npcName or ""
+	DialogText.MaxVisibleGraphemes = 0
+	DialogText.Text = Body.npcText or ""
+	task.spawn(function()
+		if Entrance then
+			Entrance.Completed:Wait()
+		end
+
+		TypeDialogText(State, Body)
+		if ActiveDialog == State and not State.Closing and State.Body == Body then
+			RevealAnswers(State, Body)
+		end
+	end)
+end
+
+local function ChooseAnswer(State: DialogState, Answer: DialogAnswer?)
+	if State.Answering or not State.AnswersReady or not Answer then
+		return
+	end
+
+	State.Answering = true
+	if not RetractAnswers(State) then
+		return
+	end
+
+	local Success, Result = pcall(function()
+		return DialogService:Answer(Answer.index)
+	end)
+	if ActiveDialog ~= State or State.Closing then
+		return
+	end
+
+	State.Answering = false
+	if Success and typeof(Result) == "table" then
+		ShowDialogBody(State, Result)
+	else
+		EndDialog(not Success or Result ~= "EndDialog")
+	end
+end
+
+local function StartDialog(Body: DialogBody)
+	if ActiveDialog then
+		if not ActiveDialog.Closing then
+			return
+		end
+		FinishDialog()
+	end
+
+	local State: DialogState = {
+		Body = Body,
+		Answers = {},
+		AnswerPage = 1,
+		Answering = false,
+		AnswersReady = false,
+		Closing = false,
+		SkipTyping = false,
+		Tweens = {},
+	}
+	ActiveDialog = State
+
+	local NPC = FindDialogNPC(Body.NPC)
+	if NPC then
+		local Prompt = NPC:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if Prompt and Prompt.Enabled then
+			State.Prompt = Prompt
+			Prompt.Enabled = false
+		end
+
+		local Character = Player.Character
+		local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
+		local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
+		if Animator and #TalkingAnimations > 0 then
+			local Animation = TalkingAnimations[math.random(#TalkingAnimations)] :: Animation
+			State.Animation = Animator:LoadAnimation(Animation)
+		end
+
+		State.DistanceConnection = RunService.Heartbeat:Connect(function()
+			local CurrentCharacter = Player.Character
+			if not CurrentCharacter or not NPC.Parent
+				or (NPC:GetPivot().Position - CurrentCharacter:GetPivot().Position).Magnitude > MAX_DIALOG_DISTANCE
+			then
+				EndDialog(true)
+			end
+		end)
+	end
+
+	Player:SetAttribute("InDialog", true)
+	MenuController:SetDialogHudFocus(true)
+	HotbarController:SetDialogHidden(true)
+	CameraController:SetDialogTarget(NPC)
+	ShowDialogBody(State, Body, AnimateEntrance(State))
+end
+
+function DialogController.KnitStart()
+	local PlayerGui = Player:WaitForChild("PlayerGui")
+	local Menu = PlayerGui:WaitForChild("Menu")
+	DialogueUI = Menu:WaitForChild("Dialog") :: ScreenGui
+	WavesFrame = DialogueUI:WaitForChild("Waves") :: Frame
+	Holder = DialogueUI:WaitForChild("Holder") :: Frame
+	NPCHeader = Holder:WaitForChild("NPC") :: Frame
+	TextContainer = Holder:WaitForChild("Text") :: Frame
+	NPCNameLabel = NPCHeader:WaitForChild("NPCName") :: TextLabel
+	DialogText = TextContainer:WaitForChild("TextLabel") :: TextLabel
+
+	Answer1 = Holder:WaitForChild("Answer1") :: ImageButton
+	Answer2 = Holder:WaitForChild("Answer2") :: ImageButton
+	Answer1Label = Answer1:WaitForChild("TextLabel") :: TextLabel
+	Answer2Label = Answer2:WaitForChild("TextLabel") :: TextLabel
+	Intimidate = Holder:WaitForChild("Intimidate") :: ImageButton
+	EndConversation = Holder:WaitForChild("EndConversation") :: ImageButton
+	AnswerButtons = { Intimidate, EndConversation, Answer1, Answer2 }
+	WavesPosition = WavesFrame.Position
+	HolderPosition = Holder.Position
+	for _, Button in AnswerButtons do
+		AnswerPositions[Button] = Button.Position
+		TextContainer.ZIndex = math.max(TextContainer.ZIndex, Button.ZIndex + 1)
+	end
+	DialogueUI.Enabled = false
+	HideAnswers()
+	BindWaveAnimation(WavesFrame)
+
+	DialogService = Knit.GetService("DialogService")
+	HotbarController = Knit.GetController("HotbarController")
+	CameraController = Knit.GetController("CameraController")
+	MenuController = Knit.GetController("MenuController")
+
+	Answer1.Activated:Connect(function()
+		local State = ActiveDialog
+		if State then
+			ChooseAnswer(State, State.Answers[State.AnswerPage])
+		end
+	end)
+	Answer2.Activated:Connect(function()
+		local State = ActiveDialog
+		if not State or State.Answering or not State.AnswersReady then
+			return
+		end
+
+		if #State.Answers > 2 then
+			State.AnswerPage = State.AnswerPage % #State.Answers + 1
+			RenderAnswers(State)
+		else
+			ChooseAnswer(State, State.Answers[2])
+		end
+	end)
+	Intimidate.Activated:Connect(function()
+		local State = ActiveDialog
+		if State then
+			ChooseAnswer(State, State.IntimidationAnswer)
+		end
+	end)
+	EndConversation.Activated:Connect(function()
+		local State = ActiveDialog
+		if State and State.AnswersReady and RetractAnswers(State) then
+			EndDialog(true)
+		end
+	end)
+
+	Player:GetMouse().Button1Down:Connect(function()
+		if ActiveDialog then
+			ActiveDialog.SkipTyping = true
+		end
+	end)
+	Player.CharacterRemoving:Connect(function()
+		EndDialog(true, true)
+	end)
+	DialogueUI:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if not DialogueUI.Enabled then
+			EndDialog(true)
+		end
+	end)
+	DialogService.CloseDialogEvent:Connect(function()
+		EndDialog()
+	end)
+	DialogService.StartDialogEvent:Connect(StartDialog)
 end
 
 return DialogController

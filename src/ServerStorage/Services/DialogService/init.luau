@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local DialogService = Knit.CreateService({
 	Name = "DialogService",
@@ -13,7 +14,31 @@ local DialogData = {}
 
 local Dialogs = {}
 
-local DeepCopy = require(game.ReplicatedStorage.Shared.Utils.DeepCopy)
+local AlertService
+local DataService
+local InventoryService
+local ItemService
+
+function DialogService:CanOfferStarterTool(Player: Player, ToolName: string): boolean
+	local PlayerData = DataService:GetData(Player)
+	return PlayerData ~= nil
+		and PlayerData.NPCs["Claimed" .. ToolName] ~= true
+		and InventoryService:GetPlayerItemByName(Player, ToolName) == nil
+end
+
+function DialogService:GiveStarterTool(Player: Player, ToolName: string)
+	if not self:CanOfferStarterTool(Player, ToolName) then
+		return
+	end
+
+	local PlayerData = DataService:GetData(Player)
+	local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ToolName, 1))
+	if Added > 0 then
+		PlayerData.NPCs["Claimed" .. ToolName] = true
+	else
+		AlertService:AlertPlayer(Player, "Not enough backpack space.", "Error")
+	end
+end
 
 function DialogService:IsInDialog(Player: Player): boolean
 	local Data = DialogData[Player]
@@ -41,177 +66,120 @@ function DialogService:GetDialogTree(player, npc: string)
 	return DialogTreeIndex
 end
 
-function DialogService:ClearBranch(branch: {})
-	for _, answer in branch.answers do
-		if type(answer.nextDialog) == "function" then
-			answer.nextDialog = "function"
-		end
-	end
-
-	return branch
-end
-
-function DialogService:StartDialog(player, npc: string)
-	if self:IsInDialog(player) then
-		return
-	end
-
-	local dialogTrees = Dialogs[npc]
-
-	if not DialogData[player] then
-		DialogData[player] = {}
-	end
-
-	if not dialogTrees then
-		return
-	end
-	local dialogTreeIndex = DialogService:GetDialogTree(player, npc)
-	local DialogTree = dialogTrees[dialogTreeIndex]
-
-	DialogData[player].npc = npc
-	DialogData[player].Character = player.Character
-	DialogData[player].DialogTreeIndex = dialogTreeIndex
-	DialogData[player].DialogBody = 1
-
-	local newDialogTree = DeepCopy(DialogTree[1])
-
-	if newDialogTree.customText then
-		newDialogTree.npcText = newDialogTree.customText(player)
-	end
-
-	for i, answer in newDialogTree.answers do
-		if answer.customText then
-			answer.text = answer.customText(player)
-		end
-
-		if not answer.nextDialog and not answer.actionType then
-			answer.actionType = "end"
-		end
-
-		if not answer.validateAnswer then
+local function BuildDialogBody(Player: Player, NPC: string, DialogBody: { [string]: any }): { [string]: any }
+	local Answers = {}
+	for Index, Answer in DialogBody.answers do
+		if Answer.validateAnswer and not Answer.validateAnswer(Player) then
 			continue
 		end
 
-		if not answer.validateAnswer(player) then
-			newDialogTree.answers[i] = nil
-		end
+		table.insert(Answers, {
+			index = Index,
+			text = if Answer.customText then Answer.customText(Player) else Answer.text,
+			actionType = Answer.actionType,
+			isExit = not Answer.nextDialog and not Answer.callback,
+		})
 	end
 
-	DialogData.answers = newDialogTree.answers
+	table.sort(Answers, function(Left: { index: number }, Right: { index: number }): boolean
+		return Left.index < Right.index
+	end)
 
-	local ClearDialogTree = DialogService:ClearBranch(newDialogTree)
-	ClearDialogTree.NPC = npc
-
-	DialogService.Client.StartDialogEvent:Fire(player, ClearDialogTree)
-	return ClearDialogTree
+	return {
+		NPC = NPC,
+		npcName = DialogBody.npcName,
+		npcText = if DialogBody.customText then DialogBody.customText(Player) else DialogBody.npcText,
+		answers = Answers,
+	}
 end
 
-function DialogService:LeaveDialog(Player)
-	local PlayerDialogData = DialogData[Player]
-	if not PlayerDialogData then
-		return
+function DialogService:StartDialog(Player: Player, NPC: string): { [string]: any }?
+	if self:IsInDialog(Player) then
+		return nil
 	end
 
-	PlayerDialogData.npc = ""
-	PlayerDialogData.Character = nil
-	PlayerDialogData.DialogTreeIndex = 0
-	PlayerDialogData.DialogBody = 0
+	local DialogTrees = Dialogs[NPC]
+	local TreeIndex = DialogTrees and self:GetDialogTree(Player, NPC)
+	local Tree = TreeIndex and DialogTrees[TreeIndex]
+	if not Tree or not Tree[1] then
+		return nil
+	end
+
+	local Body = BuildDialogBody(Player, NPC, Tree[1])
+	DialogData[Player] = {
+		npc = NPC,
+		Character = Player.Character,
+		DialogTreeIndex = TreeIndex,
+		DialogBody = 1,
+	}
+	self.Client.StartDialogEvent:Fire(Player, Body)
+	return Body
 end
+
+function DialogService:LeaveDialog(Player: Player)
+	DialogData[Player] = nil
+end
+
 function DialogService.Client:LeaveDialog(Player: Player)
 	self.Server:LeaveDialog(Player)
 end
-function DialogService:Answer(player, answerIndex)
-	if not self:IsInDialog(player) then
-		return
+
+function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: any } | string?
+	if not self:IsInDialog(Player) then
+		return nil
 	end
 
-	local PlayerDialogData
-	local DialogTree
-	local DialogBody
-	-- rever
-	local successful = pcall(function()
-		PlayerDialogData = DialogData[player]
-		DialogTree = Dialogs[PlayerDialogData.npc][PlayerDialogData.DialogTreeIndex]
-		DialogBody = DialogTree[PlayerDialogData.DialogBody]
-	end)
-
-	if not successful then
-		return
+	local State = DialogData[Player]
+	if State.Answering then
+		return nil
 	end
 
-	local AnswerSelected = DialogBody.answers[answerIndex]
-
-	if not AnswerSelected then
-		return
+	local Tree = Dialogs[State.npc][State.DialogTreeIndex]
+	local Body = Tree[State.DialogBody]
+	local Answer = Body.answers[AnswerIndex]
+	if not Answer or (Answer.validateAnswer and not Answer.validateAnswer(Player)) then
+		return BuildDialogBody(Player, State.npc, Body)
 	end
 
-	if AnswerSelected.callback then
-		AnswerSelected.callback(player)
+	State.Answering = true
+	if Answer.callback then
+		Answer.callback(Player)
 	end
 
-	local NextDialogNumber = AnswerSelected.nextDialog
+	local NextIndex = Answer.nextDialog
+	if typeof(NextIndex) == "function" then
+		NextIndex = NextIndex(Player)
+	end
 
-	if AnswerSelected.nextDialog and type(AnswerSelected.nextDialog) == "number" then
-		PlayerDialogData.DialogBody = AnswerSelected.nextDialog
-	elseif AnswerSelected.nextDialog and type(AnswerSelected.nextDialog) == "function" then
-		NextDialogNumber = AnswerSelected.nextDialog(player)
-		PlayerDialogData.DialogBody = NextDialogNumber
-	else
-		PlayerDialogData.npc = ""
-		PlayerDialogData.DialogTreeIndex = 0
-		PlayerDialogData.DialogBody = 0
+	if DialogData[Player] ~= State then
+		return nil
+	end
+
+	local NextBody = NextIndex and Tree[NextIndex]
+	if not NextBody then
+		self:LeaveDialog(Player)
 		return "EndDialog"
 	end
 
-	local nextDialog = DialogTree[NextDialogNumber]
-
-	if not nextDialog then
-		PlayerDialogData.npc = ""
-		PlayerDialogData.DialogTreeIndex = 0
-		PlayerDialogData.DialogBody = 0
-		return "EndDialog"
-	end
-
-	local newDialogTree = DeepCopy(nextDialog)
-
-	if newDialogTree.customText then
-		newDialogTree.npcText = newDialogTree.customText(player)
-	end
-
-	for i, answer in newDialogTree.answers do
-		if answer.customText then
-			answer.text = answer.customText(player)
-		end
-
-		if not answer.nextDialog and not answer.actionType then
-			answer.actionType = "end"
-		end
-
-		if not answer.validateAnswer then
-			continue
-		end
-
-		if not answer.validateAnswer(player) then
-			table.remove(newDialogTree.answers, i)
-		end
-	end
-
-	DialogData.answers = newDialogTree.answers
-
-	local ClearDialogTree = DialogService:ClearBranch(newDialogTree)
-
-	return ClearDialogTree
+	State.DialogBody = NextIndex
+	State.Answering = false
+	return BuildDialogBody(Player, State.npc, NextBody)
 end
 
-function DialogService.Client:Answer(player, answerSelected)
-	return self.Server:Answer(player, answerSelected)
+function DialogService.Client:Answer(Player: Player, AnswerIndex: number): { [string]: any } | string?
+	return self.Server:Answer(Player, AnswerIndex)
 end
 
-function DialogService.Client:StartDialog(player, npc)
-	return self.Server:StartDialog(player, npc)
+function DialogService.Client:StartDialog(Player: Player, NPC: string): { [string]: any }?
+	return self.Server:StartDialog(Player, NPC)
 end
 
-function DialogService.KnitInit() end
+function DialogService.KnitInit()
+	AlertService = Knit.GetService("AlertService")
+	DataService = Knit.GetService("DataService")
+	InventoryService = Knit.GetService("InventoryService")
+	ItemService = Knit.GetService("ItemService")
+end
 
 function DialogService.KnitStart()
 	Players.PlayerRemoving:Connect(function(Player: Player)

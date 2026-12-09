@@ -6,11 +6,12 @@ local ObjectiveController = Knit.CreateController({
 })
 
 local ObjectiveService
+local MenuController
 local Player = game.Players.LocalPlayer
 
 local PlayerGui: PlayerGui
 local Hud: Frame
-local ObjectiveHUD: Frame
+local ObjectiveHUD: ScreenGui
 local Background: Frame
 local Content: Frame
 local Template: Frame
@@ -39,13 +40,13 @@ local function RefreshObjectiveHud()
 		if child.Name ~= "Template" and child:IsA("Frame") then
 			HasObjectives = true
 			ObjectiveDisplayName = child:GetAttribute("ObjectiveDisplayName") or ObjectiveDisplayName
-			if child:GetAttribute("ObjectiveName") ~= "PrisonLabor" and child:GetAttribute("CanAbandon") ~= false then
+			if child:GetAttribute("CanAbandon") ~= false then
 				HasAbandonableObjective = true
 			end
 		end
 	end
 
-	ObjectiveHUD.Enabled = HasObjectives
+	MenuController:SetHudGuiEnabled(ObjectiveHUD, HasObjectives)
 	AbandonQuest.Visible = HasAbandonableObjective
 	TitleLabel.Text = ObjectiveDisplayName
 end
@@ -94,8 +95,6 @@ function ObjectiveController:RenderObjective(
 	DisplayName: string?,
 	CanAbandon: boolean?
 )
-	ObjectiveHUD.Enabled = true
-
 	ClearRenderedObjective(ObjectiveName)
 
 	for Index, Data in ipairs(SubObjectives) do
@@ -142,17 +141,18 @@ end
 
 function ObjectiveController:KnitStart()
 	ObjectiveService = Knit.GetService("ObjectiveService")
+	MenuController = Knit.GetController("MenuController")
 
 	PlayerGui = Player:WaitForChild("PlayerGui")
 	Hud = PlayerGui:WaitForChild("Hud")
-	ObjectiveHUD = Hud:WaitForChild("Objective")
+	ObjectiveHUD = Hud:WaitForChild("Objective") :: ScreenGui
 	Background = ObjectiveHUD:WaitForChild("Background")
 	Content = Background:WaitForChild("content")
 	Template = Content:WaitForChild("Template")
 	AbandonQuest = Background:WaitForChild("Title"):WaitForChild("Abandon")
 	TitleLabel = Background:WaitForChild("Title"):WaitForChild("TextLabel")
 
-	ObjectiveHUD.Enabled = false
+	MenuController:SetHudGuiEnabled(ObjectiveHUD, false)
 	Template.Visible = false
 
 	ObjectiveService.ObjectiveAdded:Connect(function(ObjectiveName, Data)
@@ -172,8 +172,8 @@ function ObjectiveController:KnitStart()
 		ClearRenderedObjective(ObjectiveName)
 
 		if Completed then
-			local OCUI = Hud.ObjectiveCompleted
-			OCUI.Enabled = true
+			local OCUI = Hud.ObjectiveCompleted :: ScreenGui
+			MenuController:SetHudGuiEnabled(OCUI, true)
 
 			TweenService:Create(OCUI.Title, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Position = UDim2.fromScale(0.985, OCUI.Title.Position.Y.Scale),
@@ -185,7 +185,7 @@ function ObjectiveController:KnitStart()
 				}):Play()
 
 				task.delay(0.25, function()
-					OCUI.Enabled = false
+					MenuController:SetHudGuiEnabled(OCUI, false)
 				end)
 			end)
 		end

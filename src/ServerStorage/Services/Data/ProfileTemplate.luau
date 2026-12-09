@@ -28,11 +28,6 @@ return {
 	Gamepass = {},
 
 	Prison = {
-		Labor = {
-			AmountToCollect = 0,
-			Collected = 0,
-		},
-
 		PrisonTime = 0,
 	},
 
@@ -49,7 +44,6 @@ return {
 		Prosthetic = nil,
 	},
 
-	Story = {},
 	IntroCutsceneCompleted = false,
 	CompletedTriggers = {},
 

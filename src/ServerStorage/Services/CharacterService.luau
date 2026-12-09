@@ -333,7 +333,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			end
 		elseif Character:GetAttribute("Health") < MinHealthToGetUp and not Character:GetAttribute("Carried") then
 			if not Character:GetAttribute("Died") then
-				InteractionService:CreateButton(Character, Enum.KeyCode.C, "Carry", "CarryPrompt", nil, 2, "Carry")
+				InteractionService:CreateButton(Character, Enum.KeyCode.F, "Carry", "CarryPrompt", nil, 2, "Carry")
 			end
 			for _, v in pairs(Character:GetChildren()) do
 				if v:IsA("BasePart") then
