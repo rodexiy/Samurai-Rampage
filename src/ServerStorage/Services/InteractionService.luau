@@ -13,7 +13,6 @@ local InteractionService = Knit.CreateService({
 	},
 })
 
-local QuestService
 local DialogService
 local ItemService
 local TetsuService
@@ -32,9 +31,6 @@ function InteractionService:EnablePromptForPlayer(Player: Player, ProximityPromp
 end
 
 local callbacks = {
-	GetAssassinateQuest = function(Player: Player)
-		QuestService:GiveQuest(Player, "Assassinate")
-	end,
 	Carry = function(Player: Player, ProximityPrompt: ProximityPrompt)
 		local CharacterBeingCarried = ProximityPrompt.Parent :: Model
 		local Character = Player.Character or Player.CharacterAdded:Wait() :: Model
@@ -103,16 +99,17 @@ function InteractionService:CreateButton(
 	Name: string?,
 	MaxActivationDistance: number?,
 	ActionText: string?
-)
+): ProximityPrompt
 	local ProximityPrompt = Instance.new("ProximityPrompt")
 	ProximityPrompt.KeyboardKeyCode = KeyboardKeycode or Enum.KeyCode.F
-	ProximityPrompt.Parent = Parent
 	ProximityPrompt.Name = Name or "ProximityPrompt"
 	ProximityPrompt.HoldDuration = 0
 	ProximityPrompt.ActionText = ActionText or "Interact"
 	ProximityPrompt.MaxActivationDistance = MaxActivationDistance or 10
 	ProximityPrompt.RequiresLineOfSight = false
 	ProximityPrompt:SetAttribute("callback", Callback)
+	ProximityPrompt.Parent = Parent
+	return ProximityPrompt
 end
 
 function InteractionService.ButtonTriggered(ProximityPrompt: ProximityPrompt, Player: Player, callback)
@@ -145,7 +142,6 @@ function InteractionService.Client:Interact(Player: Player, ProximityPrompt: Pro
 end
 
 function InteractionService.KnitInit()
-	QuestService = Knit.GetService("QuestService")
 	DialogService = Knit.GetService("DialogService")
 	ItemService = Knit.GetService("ItemService")
 	TetsuService = Knit.GetService("TetsuService")

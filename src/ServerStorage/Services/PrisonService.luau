@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local PrisonService = Knit.CreateService({
 	Name = "PrisonService",
@@ -8,10 +9,8 @@ local PrisonService = Knit.CreateService({
 })
 
 local DataService
-local SharedConstants = require(game.ReplicatedStorage.Shared.Constants)
-local TeleportCharacter = require(game.ReplicatedStorage.Shared.Utils.TeleportCharacter)
-local QuestService
-local ObjectiveService
+local SharedConstants = require(ReplicatedStorage.Shared.Constants)
+local TeleportCharacter = require(ReplicatedStorage.Shared.Utils.TeleportCharacter)
 local WeaponService
 local InCombatService
 local InventoryService
@@ -21,19 +20,63 @@ local RenderService
 local PlaceService
 local PRISON_BOUNTY = SharedConstants.PRISON_BOUNTY
 
-local Cells
+local PRISON_DURATION = 30
 
-local function GetAvailableCell()
-	local FreeCells = {}
-	for _, Cell in ipairs(Cells) do
+type Sentence = {
+	Cell: PVInstance,
+	Character: Model,
+	EndsAt: number,
+}
+
+local Cells: { PVInstance } = {}
+local Sentences: { [Player]: Sentence } = {}
+
+local function GetAvailableCell(): PVInstance?
+	if #Cells == 0 then
+		return nil
+	end
+
+	local FreeCells: { PVInstance } = {}
+	for _, Cell in Cells do
 		if not Cell:GetAttribute("Occupied") then
 			table.insert(FreeCells, Cell)
 		end
 	end
-	if #FreeCells > 0 then
-		return FreeCells[math.random(1, #FreeCells)]
-	else
-		return Cells[math.random(1, #Cells)]
+
+	local Candidates = if #FreeCells > 0 then FreeCells else Cells
+	return Candidates[math.random(#Candidates)]
+end
+
+local function ClearSentence(Player: Player, Sentence: Sentence)
+	Sentences[Player] = nil
+	if Sentence.Character.Parent then
+		Sentence.Character:SetAttribute("InCell", nil)
+	end
+
+	for _, OtherSentence in Sentences do
+		if OtherSentence.Cell == Sentence.Cell then
+			return
+		end
+	end
+
+	Sentence.Cell:SetAttribute("Occupied", false)
+end
+
+local function FinishSentence(Player: Player, Sentence: Sentence)
+	if Sentences[Player] ~= Sentence then
+		return
+	end
+
+	local PlayerData = DataService:GetData(Player)
+	if PlayerData then
+		PlayerData.Prison.PrisonTime = 0
+	end
+	ClearSentence(Player, Sentence)
+
+	local Character = Sentence.Character
+	if Player.Parent and Player.Character == Character and Character.Parent then
+		local CellPivot = Sentence.Cell:GetPivot()
+		TeleportCharacter(Character, CellPivot + CellPivot.LookVector * 15)
 	end
 end
 
@@ -48,64 +91,37 @@ function PrisonService:SendToCell(Character: Model, Duration: number)
 		return
 	end
 
-	local Cell = GetAvailableCell()
-	if not Cell then
+	local Sentence = Sentences[Player]
+	if Sentence and Sentence.Character == Character then
 		return
 	end
 
-	Cell:SetAttribute("Occupied", true)
-	Character:SetAttribute("InCell", true)
-	WeaponService:Equip(Character, false)
-
-	TeleportCharacter(Character, Cell:GetPivot())
-
-	PlayerData.PrisonTime = Duration
-
-	repeat
-		task.wait()
-	until Player:GetAttribute("KnitClientLoaded") or not Player or not Player.Parent
-
-	RenderService:RenderForPlayer(Player, "Misc", "Countdown", { Character = Character, InitialValue = Duration })
-
-	while PlayerData.Prison.PrisonTime > 0 do
-		task.wait(1)
-		PlayerData.Prison.PrisonTime -= 1
-		if not Player.Parent then
-			Cell:SetAttribute("Occupied", false)
+	if Sentence then
+		Sentence.Character = Character
+	else
+		local Cell = GetAvailableCell()
+		if not Cell then
+			PlayerData.Prison.PrisonTime = 0
 			return
 		end
+
+		local NewSentence = { Cell = Cell, Character = Character, EndsAt = os.clock() + Duration }
+		Sentence = NewSentence
+		Sentences[Player] = NewSentence
+		Cell:SetAttribute("Occupied", true)
+		PlayerData.Prison.PrisonTime = Duration
+		task.delay(Duration, FinishSentence, Player, NewSentence)
 	end
 
-	PlayerData.Prison.PrisonTime = 0
-	Cell:SetAttribute("Occupied", false)
-	Character:SetAttribute("InCell", nil)
-
-	local Forward = Cell:GetPivot().LookVector
-	local OutsideCFrame = Cell:GetPivot() + (Forward * 15)
-	if Character then
-		TeleportCharacter(Character, OutsideCFrame)
+	Character:SetAttribute("InCell", true)
+	WeaponService:Equip(Character, false)
+	TeleportCharacter(Character, Sentence.Cell:GetPivot())
+	if Sentences[Player] == Sentence and Player.Character == Character then
+		RenderService:RenderForPlayer(Player, "Misc", "Countdown", {
+			Character = Character,
+			InitialValue = math.max(0, math.ceil(Sentence.EndsAt - os.clock())),
+		})
 	end
-end
-
-function PrisonService:SendToLabor(Character: Model)
-	local Player = Players:GetPlayerFromCharacter(Character)
-	if not Player then
-		return
-	end
-	QuestService:AbandonQuest(Player)
-
-	local PlayerData = DataService:GetData(Player)
-	if not PlayerData then
-		return
-	end
-	local Success = QuestService:GiveQuest(Player, "PrisonLabor", PlayerData.Prison.Labor.AmountToCollect)
-	if not Success then
-		return
-	end
-
-	PlayerData.Prison.PrisonTime = 0
-
-	Character:PivotTo(workspace.Map.Prison.Labor.CFrame)
 end
 
 function PrisonService:AwardArrest(Player: Player, PlayerToJail: Player)
@@ -128,10 +144,11 @@ end
 function PrisonService:PunishArrest(PlayerToJail: Player)
 	local PlayerToJailData = DataService:GetData(PlayerToJail)
 	PlayerToJailData.Bounty = 0
-	PlayerToJailData.Prison.Labor.AmountToCollect = 10
+	PlayerToJailData.Prison.PrisonTime = PRISON_DURATION
+	PlayerToJail:SetAttribute("Bounty", 0)
 end
 
-function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model, LeavingGame: boolean)
+function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model)
 	if (CharacterWhoSent:GetPivot().Position - CharacterToJail:GetPivot().Position).Magnitude > 10 then
 		return
 	end
@@ -143,6 +160,7 @@ function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model,
 		PlayerToJail:GetAttribute("Bounty") >= PRISON_BOUNTY
 		and CharacterToJail:GetAttribute("Downed")
 		and not CharacterToJail:GetAttribute("Died")
+		and not Sentences[PlayerToJail]
 	then
 		local Player = Players:GetPlayerFromCharacter(CharacterWhoSent)
 		if PlayerToJail and Player then
@@ -150,7 +168,7 @@ function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model,
 		end
 
 		PrisonService:PunishArrest(PlayerToJail)
-		PrisonService:SendToLabor(CharacterToJail)
+		PrisonService:SendToCell(CharacterToJail, PRISON_DURATION)
 	end
 end
 
@@ -171,16 +189,16 @@ function PrisonService:CheckJoin(Player: Player)
 	end
 
 	local PlayerData = DataService:GetData(Player)
-
-	if not Player or not Player.Parent then
+	local Character = Player.Character
+	if not PlayerData or not Player.Parent or not Character then
 		return
 	end
-	if PlayerData.Prison.PrisonTime > 0 then
-		self:SendToCell(Player.Character, PlayerData.Prison.PrisonTime)
-	end
 
-	if PlayerData.Prison.PrisonTime == 0 and PlayerData.Prison.Labor.AmountToCollect > 0 then
-		self:SendToLabor(Player.Character)
+	local Sentence = Sentences[Player]
+	if PlayerData.Prison.PrisonTime > 0 then
+		self:SendToCell(Character, PlayerData.Prison.PrisonTime)
+	elseif Sentence then
+		ClearSentence(Player, Sentence)
 	end
 end
 
@@ -190,35 +208,20 @@ function PrisonService:HandlePlayerLeave(Player: Player)
 	end
 
 	local PlayerData = DataService:GetData(Player)
-	if not PlayerData then
+	local Sentence = Sentences[Player]
+	if Sentence then
+		if PlayerData and PlayerData.Prison.PrisonTime > 0 then
+			PlayerData.Prison.PrisonTime = math.max(0, math.ceil(Sentence.EndsAt - os.clock()))
+		end
+		ClearSentence(Player, Sentence)
 		return
 	end
 
-	-- Studio mode: reset instantly
-	if RunService:IsStudio() then
-		--PlayerData.Prison.PrisonTime = 0
-		PlayerData.Prison.Labor.AmountToCollect = 0
-		PlayerData.Prison.Labor.Collected = 0
+	if not PlayerData or RunService:IsStudio() or PlayerData.Bounty < PRISON_BOUNTY then
 		return
 	end
 
-	-- Ignore low-bounty players
-	if PlayerData.Bounty < PRISON_BOUNTY then
-		return
-	end
-
-	-- Handle pending labor progress
-	if PlayerData.Prison.Labor.AmountToCollect > 0 then
-		PlayerData.Prison.Labor.AmountToCollect -= PlayerData.Prison.Labor.Collected
-		PlayerData.Prison.Labor.Collected = 0
-		return
-	end
-
-	-- Handle combat logout arrests
-	local isEligibleForArrest = Player:GetAttribute("InCombat")
-		and PlayerData.Prison.PrisonTime == 0
-		and PlayerData.Prison.Labor.AmountToCollect == 0
-
+	local isEligibleForArrest = Player:GetAttribute("InCombat") and PlayerData.Prison.PrisonTime == 0
 	if not isEligibleForArrest then
 		return
 	end
@@ -255,29 +258,30 @@ function PrisonService:HandlePlayerLeave(Player: Player)
 	end
 
 	if LeftInCombatWithPlayer then
-		PlayerData.Prison.PrisonTime = 30
+		PlayerData.Prison.PrisonTime = PRISON_DURATION
 	end
 end
 
 function PrisonService.KnitInit()
 	PlaceService = Knit.GetService("PlaceService")
 	DataService = Knit.GetService("DataService")
-	QuestService = Knit.GetService("QuestService")
-	ObjectiveService = Knit.GetService("ObjectiveService")
 	WeaponService = Knit.GetService("WeaponService")
 	InCombatService = Knit.GetService("InCombatService")
 	InventoryService = Knit.GetService("InventoryService")
 	AlertService = Knit.GetService("AlertService")
 	TetsuService = Knit.GetService("TetsuService")
 	RenderService = Knit.GetService("RenderService")
-	
-	 if workspace:FindFirstChild("Map") then
-		if workspace.Map:FindFirstChild("Prison") then
-			if workspace.Map.Prison:FindFirstChild("Cells") then
-				Cells = workspace.Map.Prison.Cells:GetChildren() 
+
+	local Map = workspace:FindFirstChild("Map")
+	local Prison = Map and Map:FindFirstChild("Prison")
+	local CellFolder = Prison and Prison:FindFirstChild("Cells")
+	if CellFolder then
+		for _, Cell in CellFolder:GetChildren() do
+			if Cell:IsA("PVInstance") then
+				table.insert(Cells, Cell)
 			end
 		end
-	 end
+	end
 end
 
 return PrisonService

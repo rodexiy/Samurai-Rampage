@@ -488,11 +488,11 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	local Prompt = Instance.new("ProximityPrompt")
 	Prompt.Name = "MountPrompt"
 	Prompt.ActionText = "Mount"
-	Prompt.ObjectText = Stats.ModelName
-	Prompt.KeyboardKeyCode = Enum.KeyCode.E
+	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.MaxActivationDistance = HorseConfig.MountDistance
 	Prompt.RequiresLineOfSight = false
 	Prompt.Style = Enum.ProximityPromptStyle.Custom
+	Prompt:SetAttribute("HideObjectName", true)
 	Prompt.Parent = Root
 	Prompt.Triggered:Connect(function(TriggeringPlayer: Player)
 		self:Mount(TriggeringPlayer, Model)

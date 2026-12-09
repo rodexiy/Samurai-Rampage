@@ -25,6 +25,7 @@ local CloseOrder = 0
 local CloseInputHandled = false
 local HudFocused = false
 local FocusedHud: ScreenGui? = nil
+local DialogHudFocused = false
 local BuildingMode = false
 local BuildHud: ScreenGui?
 local SavedHudStates: { [ScreenGui]: boolean } = {}
@@ -50,18 +51,26 @@ local function IsStandaloneHud(Gui: Instance): boolean
 end
 
 local function IsFocusedHud(Gui: ScreenGui): boolean
+	if DialogHudFocused then
+		return Gui.Name == "Tetsu" and Gui.Parent == Hud
+	end
+
 	return Gui == FocusedHud or (BuildingMode and Gui.Name == "Alerts" and Gui.Parent == Hud)
 end
 
+local function HasHudFocus(): boolean
+	return HudFocused or DialogHudFocused
+end
+
 local function FocusHudGui(Gui: ScreenGui)
-	if not HudFocused then
+	if not HasHudFocus() then
 		return
 	end
 
 	if SavedHudStates[Gui] == nil then
 		SavedHudStates[Gui] = Gui.Enabled
 		HudConnections[Gui] = Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
-			if HudFocused and not IsFocusedHud(Gui) and Gui.Enabled then
+			if HasHudFocus() and not IsFocusedHud(Gui) and Gui.Enabled then
 				Gui.Enabled = false
 			end
 		end)
@@ -70,11 +79,8 @@ local function FocusHudGui(Gui: ScreenGui)
 	Gui.Enabled = IsFocusedHud(Gui)
 end
 
-function MenuController:SetHudFocus(Active: boolean, VisibleHud: ScreenGui?)
-	HudFocused = Active or BuildingMode
-	FocusedHud = if BuildingMode then BuildHud else VisibleHud
-
-	if not HudFocused then
+local function RefreshHudFocus()
+	if not HasHudFocus() then
 		for Gui, Connection in HudConnections do
 			Connection:Disconnect()
 			if Gui.Parent then
@@ -99,6 +105,26 @@ function MenuController:SetHudFocus(Active: boolean, VisibleHud: ScreenGui?)
 		if IsStandaloneHud(Gui) then
 			FocusHudGui(Gui :: ScreenGui)
 		end
+	end
+end
+
+function MenuController:SetHudFocus(Active: boolean, VisibleHud: ScreenGui?)
+	HudFocused = Active or BuildingMode
+	FocusedHud = if BuildingMode then BuildHud else VisibleHud
+	RefreshHudFocus()
+end
+
+function MenuController:SetDialogHudFocus(Active: boolean)
+	DialogHudFocused = Active
+	RefreshHudFocus()
+end
+
+function MenuController:SetHudGuiEnabled(Gui: ScreenGui, Enabled: boolean)
+	if HasHudFocus() and SavedHudStates[Gui] ~= nil then
+		SavedHudStates[Gui] = Enabled
+		Gui.Enabled = IsFocusedHud(Gui)
+	else
+		Gui.Enabled = Enabled
 	end
 end
 

@@ -86,6 +86,7 @@ function ObtainLostItem:Select(Player: Player, Mission: { any })
 	Prompt.Parent = Area
 	Prompt.RequiresLineOfSight = false
 	Prompt.HoldDuration = 0
+	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.Parent = Vase
 
 	Vase.Parent = workspace

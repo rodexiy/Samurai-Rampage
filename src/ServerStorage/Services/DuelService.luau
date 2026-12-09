@@ -73,7 +73,9 @@ function DuelService:CreateDuelMob(): Model
 	Prompt.HoldDuration = 0
 	Prompt.ObjectText = "Bandit"
 	Prompt.Style = Enum.ProximityPromptStyle.Custom
+	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.Parent = Mob
+
 	Prompt:SetAttribute("callback", "Challenge")
 	Prompt.Name = "ChallengePrompt"
 

@@ -66,7 +66,7 @@ local function CreateMeditatePrompt(Rug: Instance, RugPart: BasePart)
 	Prompt.ActionText = "Meditate"
 	Prompt.ObjectText = GetRugLabel(Rug)
 	Prompt.Style = Enum.ProximityPromptStyle.Custom
-	Prompt.KeyboardKeyCode = Enum.KeyCode.M
+	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
 	Prompt.HoldDuration = 0
 	Prompt.MaxActivationDistance = PROMPT_DISTANCE

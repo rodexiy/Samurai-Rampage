@@ -1,10 +1,9 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local TetsuService = Knit.GetService("TetsuService")
-local ItemService = Knit.GetService("ItemService")
 local InventoryService = Knit.GetService("InventoryService")
-local QuestService = Knit.GetService("QuestService")
-local TutorialService = Knit.GetService("TutorialService")
+local DialogService = Knit.GetService("DialogService")
 
 local ores = {
 	["Coal"] = 5,
@@ -30,98 +29,6 @@ local function GetOres(Player: Player)
 end
 
 local Godot = {
-	TalkWithBlacksmith = {
-		[1] = {
-			npcName = "Godot",
-			npcText = "Its a miracle you are alive! That storm was massive. I see you lost almost everything you had, at least you still have clothes haha.",
-			answers = {
-				[1] = {
-					text = "I do not know what to do now.",
-					actionType = "quest",
-					nextDialog = 2,
-					callback = function(Player)
-						if TutorialService:CanStartMission(Player, "TalkWithBlacksmith") then
-							TutorialService:StartMission(Player, "TalkWithBlacksmith")
-						end
-					end,
-				},
-			},
-		},
-
-		[2] = {
-			npcName = "Godot",
-			npcText = "Well, I can help you forge a sword, but you will need to get the resources.",
-			answers = {
-				[1] = {
-					text = "What i need to get?",
-					nextDialog = 3,
-				},
-			},
-		},
-
-		[3] = {
-			npcName = "Godot",
-			npcText = "Here, take this pickaxe. follow the path behind the blacksmith and get 10 iron and 10 coal, also talk with the lumberjack after getting the items, you will need to get 5 wood logs too.",
-			answers = {
-				[1] = {
-					text = "All right.",
-					actionType = "quest",
-					callback = function(Player)
-						QuestService:CallQuestFunction(Player, "StartMining")
-					end,
-				},
-			},
-		},
-
-		priority = 100,
-		validation = function(Player)
-			return TutorialService:IsMissionStep(Player, "TalkWithBlacksmith", "TalkWithBlacksmith")
-				or TutorialService:CanStartMission(Player, "TalkWithBlacksmith")
-		end,
-	},
-
-	TalkWithBlacksmithReturn = {
-		[1] = {
-			npcName = "Godot",
-			npcText = "Now that we have the resources, go to the forge and craft your Katana!",
-			answers = {
-				[1] = {
-					text = "...",
-					actionType = "quest",
-					callback = function(Player)
-						QuestService:CallQuestFunction(Player, "StartCraftKatana")
-					end,
-				},
-			},
-		},
-
-		priority = 100,
-		validation = function(Player)
-			return TutorialService:IsMissionStep(Player, "TalkWithBlacksmith", "ReturnToGodot")
-		end,
-	},
-
-	TalkWithBlacksmithKatanaCrafted = {
-		[1] = {
-			npcName = "Godot",
-			npcText = "Good. Now you have a blade of your own. Take it to the old dojo and find Mikoto. The sword master will teach you the basics.",
-			answers = {
-				[1] = {
-					text = "...",
-					actionType = "quest",
-					callback = function(Player)
-						QuestService:CallQuestFunction(Player, "CompleteQuest")
-					end,
-				},
-			},
-		},
-
-		priority = 100,
-		validation = function(Player)
-			return TutorialService:IsMissionStep(Player, "TalkWithBlacksmith", "TalkWithGodotAfterKatana")
-		end,
-	},
-
 	Normal = {
 		[1] = {
 			npcName = "Godot",
@@ -134,7 +41,16 @@ local Godot = {
 						return GetOres(Player) ~= nil
 					end,
 				},
-				[2] = { text = "..." },
+				[2] = {
+					text = "Could I have a pickaxe?",
+					validateAnswer = function(Player: Player): boolean
+						return DialogService:CanOfferStarterTool(Player, "Pickaxe")
+					end,
+					callback = function(Player: Player)
+						DialogService:GiveStarterTool(Player, "Pickaxe")
+					end,
+				},
+				[3] = { text = "..." },
 			},
 		},
 

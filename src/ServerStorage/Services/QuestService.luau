@@ -1,4 +1,7 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local QuestService = Knit.CreateService({
 	Name = "QuestService",
@@ -10,12 +13,11 @@ local QuestService = Knit.CreateService({
 })
 
 local AlertService
-local MissionBoardService
 local ObjectiveService
 
 local DataService
 
-local QuestsData
+local QuestsData = {}
 function QuestService:GetQuestData(QuestName: string)
 	return QuestsData[QuestName]
 end
@@ -32,8 +34,8 @@ function QuestService:RemoveTarget(Player: Player, Title: string)
 	QuestService.Client.RemoveTargetBillboard:Fire(Player, Title)
 end
 
-function QuestService:MeetRequirements(Player: Player, QuestName: string)
-	return true
+function QuestService:MeetRequirements(_Player: Player, QuestName: string): boolean
+	return self:GetQuestData(QuestName) ~= nil
 end
 
 function QuestService:CanAbandonQuest(Player: Player)
@@ -130,12 +132,11 @@ end
 function QuestService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	DataService = Knit.GetService("DataService")
-	MissionBoardService = Knit.GetService("MissionBoardService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
 end
 
 function QuestService.KnitStart()
-	QuestsData = require(game.ServerStorage.Services.Index.Quests)
+	QuestsData = require(ServerStorage.Services.Index.Quests)
 end
 
 return QuestService
