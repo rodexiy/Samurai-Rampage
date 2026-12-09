@@ -9,6 +9,7 @@ local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowSoundController = Knit.CreateController({ Name = "BowSoundController" })
 
 local SoundEffectController
+local HapticsController
 local ChargingTemplate: Sound
 local EquipTemplate: Sound
 local ShootFolder: Folder
@@ -21,6 +22,9 @@ function BowSoundController:StopCharging(Character: Model)
 	if Sound then
 		Sound:Stop()
 		Sound:Destroy()
+	end
+	if Character == Players.LocalPlayer.Character then
+		HapticsController:Stop("BowCharge")
 	end
 end
 
@@ -43,9 +47,11 @@ local function UpdateCharging(Character: Model)
 		return
 	end
 	ChargingSounds[Character] = Sound
+	HapticsController:PlayForCharacter(Character, "BowCharge", { Duration = Remaining })
 	task.delay(Remaining, function()
 		if ChargingSounds[Character] == Sound then
 			BowSoundController:StopCharging(Character)
+			HapticsController:PlayForCharacter(Character, "BowCharged")
 		end
 	end)
 end
@@ -90,6 +96,7 @@ end
 
 function BowSoundController.KnitStart()
 	SoundEffectController = Knit.GetController("SoundEffectController")
+	HapticsController = Knit.GetController("HapticsController")
 	local Package = SoundService:WaitForChild("SoundServicePackage")
 	local Combat = Package:WaitForChild("Combat")
 	local Sounds = Combat:WaitForChild("Bow")
@@ -120,9 +127,12 @@ function BowSoundController.KnitStart()
 
 	Knit.GetService("BowService").Projectile:Connect(function(Action: string, _Id: number, ...: any)
 		if Action == "Launch" then
-			local _Shooter, Origin, _Velocity, _Acceleration, _ServerTime, ItemName = ...
+			local Shooter, Origin, _Velocity, _Acceleration, _ServerTime, ItemName = ...
 			if not RangedWeaponConfig.Get(ItemName).IsFirearm then
 				PlayAtPosition(ShootFolder, Origin)
+				if Shooter == Players.LocalPlayer then
+					HapticsController:Play("ArrowRelease")
+				end
 			end
 		elseif Action == "Hit" then
 			local Position, _Velocity, HitPart, ImpactType = ...

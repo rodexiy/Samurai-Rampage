@@ -10,6 +10,7 @@ local EgoController = Knit.CreateController({ Name = "EgoController" })
 local Player = Players.LocalPlayer
 local EgoService
 local CameraController
+local HapticsController
 local CutsceneController
 local CutsceneUIController
 local Auras: { [Model]: Model } = {}
@@ -260,6 +261,7 @@ local function TrackCharacter(Character: Model)
 		if Active and not WasActive and Character == Player.Character then
 			CameraController:PulseFieldOfView(-12, 0.12)
 			CameraController:ShakeOnce(2, 8, 0.1, 2.9)
+			HapticsController:Play("Ego")
 		end
 		WasActive = Active
 
@@ -302,6 +304,7 @@ end
 function EgoController.KnitInit()
 	EgoService = Knit.GetService("EgoService")
 	CameraController = Knit.GetController("CameraController")
+	HapticsController = Knit.GetController("HapticsController")
 	CutsceneController = Knit.GetController("CutsceneController")
 	CutsceneUIController = Knit.GetController("CutsceneUIController")
 end

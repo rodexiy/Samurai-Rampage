@@ -61,6 +61,9 @@ local function Animate(Object: Instance, Properties: { [string]: any })
 end
 
 local function SetSelected(Slot: Slot?)
+	if Slot and Slot ~= Selected then
+		Knit.GetController("HapticsController"):Play("UIHover")
+	end
 	Selected = Slot
 	for _, Entry in Slots do
 		Entry.Slice.ImageColor3 = if Entry == Slot then Highlight else Entry.Color
@@ -151,6 +154,9 @@ function ConsoleHotbarController:Close(Confirm: boolean?)
 
 	local Index = Selected and Selected.Index
 	local CanConfirm = Confirm and CanOpen()
+	if CanConfirm and Index then
+		Knit.GetController("HapticsController"):Play("UIClick")
+	end
 	Opened = false
 	Gamepad = nil
 	Direction = Vector2.zero
@@ -179,9 +185,11 @@ function ConsoleHotbarController:Close(Confirm: boolean?)
 end
 
 local function StickInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
-	if Input.UserInputType == Gamepad then
-		SelectDirection(if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel
-			then Vector2.zero else Vector2.new(Input.Position.X, -Input.Position.Y))
+	-- Letting the stick go back to the center keeps the last choice, so releasing R1 afterwards still confirms it.
+	local Value = Vector2.new(Input.Position.X, -Input.Position.Y)
+	if Input.UserInputType == Gamepad and State ~= Enum.UserInputState.End and State ~= Enum.UserInputState.Cancel
+		and Value.Magnitude > DEADZONE then
+		SelectDirection(Value)
 	end
 	return Enum.ContextActionResult.Sink
 end

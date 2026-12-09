@@ -44,6 +44,8 @@ function RagdollImpactController:PlayImpact(State: RagdollState, Part: BasePart)
 	end)
 	Debris:AddItem(Sound, 10)
 	Sound:Play()
+
+	Knit.GetController("HapticsController"):PlayForCharacter(State.Character, "RagdollImpact")
 end
 
 function RagdollImpactController:CaptureMotion()

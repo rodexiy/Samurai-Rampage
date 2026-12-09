@@ -10,6 +10,7 @@ local LightningBolt = require(ReplicatedStorage.Assets.Libraries.LightningBolt)
 local LightningConfig = require(ReplicatedStorage.Shared.LightningConfig)
 
 local LightningController = Knit.CreateController({ Name = "LightningController" })
+local HAPTIC_RANGE = 120
 
 export type StormOptions = {
 	MinimumInterval: number?,
@@ -232,6 +233,7 @@ function LightningController:Strike(Position: Vector3, Source: string?): Model?
 
 	FlashSky()
 	ScheduleThunder(Position, if Storm then Storm.Sounds else SoundService)
+	Knit.GetController("HapticsController"):PlayAt("Lightning", Position, HAPTIC_RANGE)
 	return Model
 end
 

@@ -10,7 +10,7 @@ local Items = require(ReplicatedStorage.Shared.Index.Items)
 
 local RealmBuildMenuController = Knit.CreateController({ Name = "RealmBuildMenuController" })
 local Player = Players.LocalPlayer
-local Editor, Placement, Deletion, Transform, History, Pointer, Mobile, ResourceController, InventoryService, AlertController
+local Editor, Placement, Deletion, Transform, History, Pointer, Reticle, ResourceController, InventoryService, AlertController
 local MenuController
 local Gui: ScreenGui
 local List: Frame
@@ -21,16 +21,10 @@ local Templates: Folder
 local SelectedTab: string? = nil
 local SelectedCategory: string? = nil
 local Placing = false
-local DeleteStroke: UIStroke? = nil
-local DeleteStrokeColor: Color3? = nil
-local TransformStroke: UIStroke? = nil
-local TransformStrokeColor: Color3? = nil
+type ToolStyle = { Stroke: UIStroke?, Color: Color3, ActiveColor: Color3 }
 local Tools: Frame? = nil
 local ToolsContent: Frame? = nil
-local DeleteIcon: ImageLabel? = nil
-local DeleteTitle: TextLabel? = nil
-local TransformIcon: ImageLabel? = nil
-local TransformTitle: TextLabel? = nil
+local ToolStyles: { [string]: ToolStyle } = {}
 local HistoryButtons: { [string]: ImageButton } = {}
 local BuildOptionImages: { [ImageButton]: string } = {}
 local ListButtonWidths: { [ImageButton]: UDim } = {}
@@ -42,6 +36,7 @@ type ObjectButtonState = { Cost: Resources.Cost?, Background: Color3 }
 local ObjectButtons: { [ImageButton]: ObjectButtonState } = {}
 local UNAVAILABLE_COLOR = Color3.fromRGB(160, 43, 43)
 local SELECTED_BUILD_OPTION_IMAGE = "rbxassetid://76901907637872"
+local VISIBLE_TOOLS = { Delete = true, Transform = true, Back = true, Forward = true }
 
 local function CanAfford(Cost: Resources.Cost?): boolean
 	if not Cost then
@@ -70,29 +65,32 @@ local function RenderTools()
 	if not Tools or not ToolsContent then
 		return
 	end
-	local Deleting = Deletion:IsActive()
-	local Transforming = Transform:IsActive()
-	Tools.Visible = UserInputService.MouseEnabled and not Pointer:IsTouch()
+	Tools.Visible = not Pointer:IsTouch()
 	for _, Tool in ToolsContent:GetChildren() do
 		if Tool:IsA("GuiButton") then
-			Tool.Visible = (Tool.Name == "Delete" and not Transforming) or (Tool.Name == "Transform" and not Deleting)
-				or (not Deleting and not Transforming and (Tool.Name == "Back" or Tool.Name == "Forward"))
+			Tool.Visible = VISIBLE_TOOLS[Tool.Name] == true
 		end
 	end
-	if TransformStroke and TransformStrokeColor then
-		TransformStroke.Color = if Transforming then Color3.fromRGB(65, 145, 255) else TransformStrokeColor
+
+	-- The active tool stays in the bar and is only highlighted by its outline color, like the snap buttons.
+	local Actives = { Delete = Deletion:IsActive(), Transform = Transform:IsActive() }
+	for Name, Style in ToolStyles do
+		if Style.Stroke then
+			Style.Stroke.Color = if Actives[Name] then Style.ActiveColor else Style.Color
+		end
 	end
-	if DeleteIcon then
-		DeleteIcon.Visible = not Deleting
-	end
-	if DeleteTitle then
-		DeleteTitle.Visible = Deleting
-	end
-	if TransformIcon then
-		TransformIcon.Visible = not Transforming
-	end
-	if TransformTitle then
-		TransformTitle.Visible = Transforming
+end
+
+local function BindToolStyle(Button: ImageButton, ActiveColor: Color3)
+	local Stroke = Button:FindFirstChildWhichIsA("UIStroke")
+	ToolStyles[Button.Name] = {
+		Stroke = Stroke,
+		Color = if Stroke then Stroke.Color else ActiveColor,
+		ActiveColor = ActiveColor,
+	}
+	local Title = Button:FindFirstChild("Title") :: TextLabel?
+	if Title then
+		Title.Visible = false
 	end
 end
 
@@ -303,7 +301,7 @@ local function Render()
 			end)
 			Button.Activated:Connect(function()
 				Deletion:Stop()
-				Mobile:Close()
+				Reticle:Close()
 				if Placement:Start(Entry.Key) then
 					Placing = true
 					List.Visible = false
@@ -384,18 +382,16 @@ local function BindGui(Screen: ScreenGui)
 	Tools = Gui:WaitForChild("Tools") :: Frame
 	ToolsContent = Tools:WaitForChild("Content") :: Frame
 	local Delete = ToolsContent:WaitForChild("Delete") :: ImageButton
-	DeleteIcon = Delete:FindFirstChild("Icon") :: ImageLabel?
-	DeleteTitle = Delete:FindFirstChild("Title") :: TextLabel?
-	DeleteStroke = Delete:FindFirstChildWhichIsA("UIStroke")
-	DeleteStrokeColor = if DeleteStroke then DeleteStroke.Color else nil
+	BindToolStyle(Delete, Color3.fromRGB(235, 55, 55))
 	Delete.Activated:Connect(function()
+		-- With both tools visible, switching straight to delete must close the transform tool first.
+		if not Deletion:IsActive() then
+			Transform:Cancel()
+		end
 		Deletion:Toggle()
 	end)
 	local TransformButton = ToolsContent:WaitForChild("Transform") :: ImageButton
-	TransformIcon = TransformButton:FindFirstChild("Icon") :: ImageLabel?
-	TransformTitle = TransformButton:FindFirstChild("Title") :: TextLabel?
-	TransformStroke = TransformButton:FindFirstChildWhichIsA("UIStroke")
-	TransformStrokeColor = if TransformStroke then TransformStroke.Color else nil
+	BindToolStyle(TransformButton, Color3.fromRGB(65, 145, 255))
 	TransformButton.Activated:Connect(function()
 		Transform:Toggle()
 	end)
@@ -423,7 +419,7 @@ local function BindGui(Screen: ScreenGui)
 			end
 
 			Deletion:Stop()
-			Mobile:Close()
+			Reticle:Close()
 			Placement:Cancel()
 			Transform:Cancel()
 			SelectedTab = TabName
@@ -455,7 +451,7 @@ function RealmBuildMenuController.KnitInit()
 	Transform = Knit.GetController("RealmTransformController")
 	History = Knit.GetController("RealmHistoryController")
 	Pointer = Knit.GetController("RealmPointerController")
-	Mobile = Knit.GetController("RealmMobileController")
+	Reticle = Knit.GetController("RealmReticleController")
 	ResourceController = Knit.GetController("RealmResourceController")
 	InventoryService = Knit.GetService("InventoryService")
 	AlertController = Knit.GetController("AlertController")
@@ -504,12 +500,7 @@ function RealmBuildMenuController.KnitStart()
 		Placing = true
 		Render()
 	end)
-	Deletion.Changed:Connect(function(Active: boolean)
-		if DeleteStroke and DeleteStrokeColor then
-			DeleteStroke.Color = if Active then Color3.fromRGB(235, 55, 55) else DeleteStrokeColor
-		end
-		Render()
-	end)
+	Deletion.Changed:Connect(Render)
 
 	local PlayerGui = Player:WaitForChild("PlayerGui") :: PlayerGui
 	local Screen = PlayerGui:WaitForChild("RealmEdit") :: ScreenGui

@@ -6,6 +6,7 @@ local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
 local AnimationController = Knit.GetController("AnimationController")
 local CameraController = Knit.GetController("CameraController")
+local HapticsController = Knit.GetController("HapticsController")
 
 local Kurohitsugi = {}
 
@@ -207,6 +208,7 @@ function Kurohitsugi.Hit(RenderData)
 
 	task.spawn(function()
 		RenderController:ExecuteForCharacter(RenderData.Character, function()
+			HapticsController:Play("Rumble", { Duration = 3.6 })
 			for i = 1, 360 do
 				CameraController:ShakeOnce(3, 15, 0.1, 0.1)
 				task.wait(0.01)

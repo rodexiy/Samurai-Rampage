@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local HorseGrounding = require(ReplicatedStorage.Shared.HorseGrounding)
 local HorseSteeringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseSteeringController)
@@ -17,6 +18,7 @@ local HorseController = Knit.CreateController({ Name = "HorseController" })
 local LocalPlayer = Players.LocalPlayer
 local HorseService
 local DeviceController
+local ControlHintsController
 local Steering: HorseSteeringController.State? = nil
 local Gait: HorseGaitController.State? = nil
 local Avoidance: HorseAvoidanceController.State? = nil
@@ -68,10 +70,25 @@ local function GaitAction(_Name: string, State: Enum.UserInputState, Input: Inpu
 	return Enum.ContextActionResult.Sink
 end
 
+local function ShowHints(Model: Model?, DriverHorse: Model?)
+	if not Model then
+		ControlHintsController:Clear("Horse")
+		return
+	end
+
+	local Movement = ControlBindings.Movement
+	local Entries = if DriverHorse then { Movement.Gallop, Movement.Dismount } else { Movement.Dismount }
+	ControlHintsController:Set("Horse", Entries, { Priority = 2 })
+end
+
 local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 	local DriverHorse = if IsDriver then Model else nil
 	if MountedHorse == Model and ControlledHorse == DriverHorse then
 		return
+	end
+
+	if (MountedHorse == nil) ~= (Model == nil) then
+		Knit.GetController("HapticsController"):Play("Mount", { Scale = if Model then 1 else 0.6 })
 	end
 
 	HorseMountedAnimationController.Reset(MountedAnimation)
@@ -88,6 +105,7 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 	ContextActionService:UnbindAction("HorseGait")
 	DeviceController:UnbindAction("DismountHorse")
 	DeviceController:UnbindAction("HorseGait")
+	ShowHints(Model, DriverHorse)
 
 	if Model then
 		ContextActionService:BindActionAtPriority(
@@ -201,6 +219,7 @@ end
 
 function HorseController.KnitInit()
 	DeviceController = Knit.GetController("DeviceController")
+	ControlHintsController = Knit.GetController("ControlHintsController")
 end
 
 function HorseController.KnitStart()

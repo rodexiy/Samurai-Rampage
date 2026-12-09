@@ -82,7 +82,9 @@ function RealmSoundController.KnitStart()
 		Templates[Name] = Sound
 	end
 
+	local HapticsController = Knit.GetController("HapticsController")
 	Knit.GetController("RealmPlacementController").Placed:Connect(function(Asset: PVInstance, Category: string)
+		HapticsController:Play("RealmPlace")
 		local SoundType = RealmSoundController:GetBuildSound(Asset, Category)
 		if SoundType then
 			SoundEffectController:PlaySoundEffect(Templates[SoundType], true, SoundService)
@@ -92,6 +94,7 @@ function RealmSoundController.KnitStart()
 		if Success then
 			SoundEffectController:PlaySoundEffect(Templates.Delete, true, SoundService)
 		end
+		HapticsController:Play(if Success then "RealmDelete" else "RealmError")
 	end)
 end
 

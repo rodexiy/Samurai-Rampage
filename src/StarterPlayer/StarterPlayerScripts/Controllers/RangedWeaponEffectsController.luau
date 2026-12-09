@@ -1,4 +1,5 @@
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -51,6 +52,7 @@ function RangedWeaponEffectsController:PlayReadySound(Character: Model, ItemName
 	local Config = if ItemName then RangedWeaponConfig.Get(ItemName) else RangedWeaponConfig.GetForCharacter(Character)
 	if Config.IsFirearm then
 		PlayCharacterSound(Character, Config.ReadySound)
+		Knit.GetController("HapticsController"):PlayForCharacter(Character, "WeaponReady")
 	end
 end
 
@@ -71,6 +73,10 @@ local function PlayShot(Shooter: Player, Origin: Vector3, Config: any)
 		Emitter:Destroy()
 	end)
 	Sound:Play()
+
+	if Shooter == Players.LocalPlayer then
+		Knit.GetController("HapticsController"):Play("FirearmShot")
+	end
 
 	local Character = Shooter.Character
 	local Model = Character and Character:FindFirstChild("BowModel")

@@ -8,6 +8,7 @@ local CraterModule = require(game.ReplicatedStorage.Assets.Libraries.CraterModul
 local RenderController
 local CameraController
 local SoundEffectController
+local HapticsController
 
 local Player = game.Players.LocalPlayer
 
@@ -41,6 +42,7 @@ function MoltenSmash.Stomp(RenderData)
 		local Magnitude = (32 / Distance) / 1.5
 		CameraController:ShakeOnce(Magnitude, 10, 0.5, 0.5)
 	end
+	HapticsController:PlayAt("Explosion", Explosion:GetPivot().Position, 32)
 	SoundEffectController:PlaySoundEffect("MoltenSmashExplosion", true, Explosion)
 
 	local Params = RaycastParams.new()
@@ -127,6 +129,7 @@ function MoltenSmash.Start()
 	RenderController = Knit.GetController("RenderController")
 	CameraController = Knit.GetController("CameraController")
 	SoundEffectController = Knit.GetController("SoundEffectController")
+	HapticsController = Knit.GetController("HapticsController")
 end
 
 return MoltenSmash

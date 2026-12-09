@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 
 local SkillTreeSceneController = Knit.CreateController({ Name = "SkillTreeSceneController" })
 
@@ -580,6 +581,10 @@ function SkillTreeSceneController:OpenScene()
 	end
 	ContextActionService:BindActionAtPriority(GAMEPAD_BINDING, GamepadInput, false, GAMEPAD_PRIORITY,
 		Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2, Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2, Enum.KeyCode.ButtonB)
+	local Menus = ControlBindings.Menus
+	Knit.GetController("ControlHintsController"):Set("SkillTree", { Menus.Pan, Menus.Orbit, Menus.ZoomView, Menus.Back }, {
+		Priority = 11,
+	})
 	for Property, Value in SCENE_LIGHTING do
 		LightingState[Property] = SceneLighting[Property]
 		SceneLighting[Property] = Value
@@ -621,6 +626,7 @@ function SkillTreeSceneController:CloseScene()
 	self:StopInput()
 	ContextActionService:UnbindAction(GAMEPAD_BINDING)
 	RunService:UnbindFromRenderStep(CAMERA_BINDING)
+	Knit.GetController("ControlHintsController"):Clear("SkillTree")
 	World.Parent = nil
 	local Previous = CameraState
 	if not Previous then

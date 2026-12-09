@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 
 local ShapeshiftController = Knit.CreateController({ Name = "ShapeshiftController" })
 local Player = Players.LocalPlayer
@@ -127,6 +128,12 @@ local function UpdateVisibility()
 	end
 
 	Gui.Enabled = Enabled
+	local ControlHintsController = Knit.GetController("ControlHintsController")
+	if Enabled then
+		ControlHintsController:Set("Shapeshift", { ControlBindings.Movement.Shapeshift }, { Priority = 4 })
+	else
+		ControlHintsController:Clear("Shapeshift")
+	end
 	if Enabled then
 		SetTarget(GetTargets()[1])
 	elseif Search and Search:IsFocused() then
@@ -190,6 +197,7 @@ function ShapeshiftController.KnitStart()
 		if Gui then
 			Gui.Enabled = false
 		end
+		Knit.GetController("ControlHintsController"):Clear("Shapeshift")
 	end)
 	BindCharacter(Player.Character)
 

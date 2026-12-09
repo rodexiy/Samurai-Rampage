@@ -87,6 +87,9 @@ local function SetSelected(Action: Action?)
 	if Selected ~= Action then
 		Selected = Action
 		RefreshActionColors()
+		if Action then
+			Knit.GetController("HapticsController"):Play("UIHover")
+		end
 	end
 end
 
@@ -151,6 +154,9 @@ function ActionWheelController:Close(Confirm: boolean?)
 	end
 
 	local Action = if Confirm then Selected else nil
+	if Action then
+		Knit.GetController("HapticsController"):Play("UIClick")
+	end
 	Opened = false
 	Gamepad = nil
 	Revision += 1
@@ -195,9 +201,10 @@ function ActionWheelController:Close(Confirm: boolean?)
 end
 
 local function StickAction(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
-	if Input.UserInputType == Gamepad then
-		local Direction = if State == Enum.UserInputState.Cancel or State == Enum.UserInputState.End
-			then Vector2.zero else Vector2.new(Input.Position.X, -Input.Position.Y)
+	-- Letting the stick go back to the center keeps the last choice, so releasing L1 afterwards still confirms it.
+	local Direction = Vector2.new(Input.Position.X, -Input.Position.Y)
+	if Input.UserInputType == Gamepad and State ~= Enum.UserInputState.End and State ~= Enum.UserInputState.Cancel
+		and Direction.Magnitude > DEADZONE then
 		SelectDirection(Direction)
 	end
 

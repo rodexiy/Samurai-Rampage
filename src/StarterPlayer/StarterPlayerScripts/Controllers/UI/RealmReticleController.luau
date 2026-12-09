@@ -6,9 +6,12 @@ local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 
-local RealmMobileController = Knit.CreateController({ Name = "RealmMobileController" })
+-- Aim-and-confirm editing for touch and gamepad: a reticle picks objects and a button bar edits them.
+local RealmReticleController = Knit.CreateController({ Name = "RealmReticleController" })
+local ModeChanged = Instance.new("BindableEvent")
+RealmReticleController.ModeChanged = ModeChanged.Event
 local Player = Players.LocalPlayer
-local Editor, Placement, Deletion, Transform, Pointer, AlertController
+local Editor, Placement, Deletion, Transform, Pointer, AlertController, Settings
 local Billboard: BillboardGui? = nil
 local Reticle: ScreenGui? = nil
 local TransformGui: ScreenGui? = nil
@@ -20,6 +23,7 @@ local Target: PVInstance? = nil
 local TargetConnection: RBXScriptConnection? = nil
 local Mode: string? = nil
 local Buttons: { [string]: GuiButton } = {}
+local Actions: { [string]: () -> () } = {}
 
 local MODES = {
 	Select = { "Delete", "Color", "Move", "Transform", "Close" },
@@ -29,6 +33,7 @@ local MODES = {
 }
 
 local function Clear()
+	local Previous = Mode
 	Mode, Target = nil, nil
 	RunService:UnbindFromRenderStep("RealmTransformControls")
 	if SelectionGui then
@@ -56,9 +61,36 @@ local function Clear()
 		Effects, Selection = nil, nil
 	end
 	table.clear(Buttons)
+	if Previous then
+		ModeChanged:Fire(nil)
+	end
 end
 
-function RealmMobileController:Close()
+function RealmReticleController:GetMode(): string?
+	return Mode
+end
+
+function RealmReticleController:GetTarget(): PVInstance?
+	return Target
+end
+
+function RealmReticleController:GetButton(Name: string): GuiButton?
+	return Buttons[Name]
+end
+
+-- Runs a bar button by name, as if it was tapped. Only buttons shown in the current mode run.
+function RealmReticleController:Activate(Name: string): boolean
+	local Button = Buttons[Name]
+	local Action = Actions[Name]
+	if not Button or not Button.Visible or not Action then
+		return false
+	end
+	Action()
+
+	return true
+end
+
+function RealmReticleController:Close()
 	if Mode == "Place" then
 		Placement:Cancel()
 	end
@@ -76,7 +108,7 @@ local function ShowToolSelection()
 		SelectionGui:Destroy()
 		SelectionGui = nil
 	end
-	if Mode or not Pointer:IsTouch() or not Editor:IsOpen() or (not Deletion:IsActive() and not Transform:IsActive()) then
+	if Mode or not Pointer:UsesReticle() or not Editor:IsOpen() or (not Deletion:IsActive() and not Transform:IsActive()) then
 		return
 	end
 	local Template = ReplicatedStorage.Assets.Billboards:FindFirstChild("MobileBillboard")
@@ -114,7 +146,7 @@ local function ShowToolSelection()
 	Button.Size = UDim2.fromOffset(48, 48)
 	Button.Visible = true
 	Button.Activated:Connect(function()
-		RealmMobileController:Close()
+		RealmReticleController:Close()
 	end)
 	Button.Parent = Content
 	SelectionGui.Parent = Player:WaitForChild("PlayerGui") :: PlayerGui
@@ -145,6 +177,7 @@ local function Render(NextMode: string)
 		Selection.FillColor = if NextMode == "Delete" then Color3.fromRGB(235, 55, 55) else Color3.fromRGB(65, 145, 255)
 		Selection.OutlineColor = Selection.FillColor
 	end
+	ModeChanged:Fire(NextMode)
 end
 
 local function OnApply()
@@ -168,6 +201,35 @@ local function OnMove()
 
 	local Object = Target
 	Placement:StartMoving(Object, nil)
+end
+
+Actions.Delete = function()
+	if Mode == "Select" and not Deletion:IsPending() and Deletion:Start() then
+		Render("Delete")
+	end
+end
+Actions.Color = function()
+	AlertController:Alert("Color editing is coming later.", "Warn")
+end
+Actions.Move = OnMove
+Actions.Transform = function()
+	if Mode == "Select" and Target then
+		local Object = Target
+		Transform:Toggle()
+		Transform:Start(Object)
+	end
+end
+Actions.Close = function()
+	RealmReticleController:Close()
+end
+Actions.Apply = OnApply
+Actions.Rotate = function()
+	if Mode == "Place" then
+		Placement:Rotate()
+	elseif Mode == "Transform" then
+		-- The rotate button alternates between rotation and scale handles.
+		Transform:SetMode(if Transform:GetMode() == "Rotate" and Transform:CanScale() then "Scale" else "Rotate")
+	end
 end
 
 local function CreateBillboard(Anchor: BasePart): boolean
@@ -200,33 +262,14 @@ local function CreateBillboard(Anchor: BasePart): boolean
 			Buttons[Button.Name] = Button
 		end
 	end
-	Buttons.Delete.Activated:Connect(function()
-		if Mode == "Select" and not Deletion:IsPending() and Deletion:Start() then
-			Render("Delete")
-		end
-	end)
-	Buttons.Color.Activated:Connect(function()
-		AlertController:Alert("Color editing is coming later.", "Warn")
-	end)
-	Buttons.Move.Activated:Connect(OnMove)
-	Buttons.Transform.Activated:Connect(function()
-		if Mode == "Select" and Target then
-			local Object = Target
-			Transform:Toggle()
-			Transform:Start(Object)
-		end
-	end)
-	Buttons.Close.Activated:Connect(function()
-		RealmMobileController:Close()
-	end)
-	Buttons.Apply.Activated:Connect(OnApply)
-	Buttons.Rotate.Activated:Connect(function()
-		if Mode == "Place" then
-			Placement:Rotate()
-		elseif Mode == "Transform" then
-			Transform:SetMode("Rotate")
-		end
-	end)
+	for Name, Button in Buttons do
+		Button.Activated:Connect(function()
+			local Action = Actions[Name]
+			if Action then
+				Action()
+			end
+		end)
+	end
 	-- Interactive BillboardGuis must live in PlayerGui; Adornee follows the world anchor.
 	Billboard.Parent = Player:WaitForChild("PlayerGui") :: PlayerGui
 
@@ -266,6 +309,17 @@ local function ShowPlacement()
 	Stroke.Thickness = 1.5
 	Stroke.Parent = Dot
 	Reticle.Parent = Player.PlayerGui
+end
+
+local function GetTransformHint(): string
+	local TransformMode = Transform:GetMode()
+	if TransformMode == "Rotate" then
+		return string.format("Rotate · %d°", Settings:GetRotationStep())
+	elseif TransformMode == "Scale" then
+		return string.format("Scale · %.1fx", Transform:GetScale())
+	end
+
+	return "Move"
 end
 
 local function ShowTransform()
@@ -321,13 +375,13 @@ local function ShowTransform()
 			math.clamp(Point.Y + 12, 12, math.max(12, View.Y - 96)))
 		Hint.Visible = TransformControls.Visible
 		Hint.Position = TransformControls.Position + UDim2.fromOffset(0, 56)
-		Hint.Text = if Transform:GetMode() == "Move" then "Move" else "Rotate · 15°"
+		Hint.Text = GetTransformHint()
 	end)
 end
 
-function RealmMobileController:Select(Object: PVInstance): boolean
+function RealmReticleController:Select(Object: PVInstance): boolean
 	local Realm = Editor:GetRealm()
-	if not Pointer:IsTouch() or not Editor:IsOpen() or Placement:IsActive() or Deletion:IsPending() or Transform:IsActive()
+	if not Pointer:UsesReticle() or not Editor:IsOpen() or Placement:IsActive() or Deletion:IsPending() or Transform:IsActive()
 		or not Realm or not Building.IsEditableObject(Realm, Object, Player.UserId) then
 		return false
 	end
@@ -366,16 +420,37 @@ function RealmMobileController:Select(Object: PVInstance): boolean
 	return true
 end
 
-function RealmMobileController.KnitInit()
+-- Picks the object under a screen point (or the reticle when nil) to select or transform it.
+function RealmReticleController:PickAt(Position: Vector2?): boolean
+	local Realm = Editor:GetRealm()
+	if Mode == "Delete" or Mode == "Transform" or Mode == "Place" or not Pointer:UsesReticle() or not Realm
+		or not Editor:IsOpen() or Placement:IsActive() or Deletion:IsPending() or UserInputService:GetFocusedTextBox() then
+		return false
+	end
+	local Object = Pointer:GetTarget(Realm, Position)
+	if Transform:IsActive() then
+		return Object ~= nil and not Transform:GetAnchor() and Transform:Start(Object)
+	end
+	if Object then
+		return self:Select(Object)
+	end
+	Clear()
+	ShowToolSelection()
+
+	return false
+end
+
+function RealmReticleController.KnitInit()
 	Editor = Knit.GetController("RealmEditorController")
 	Placement = Knit.GetController("RealmPlacementController")
 	Deletion = Knit.GetController("RealmDeletionController")
 	Transform = Knit.GetController("RealmTransformController")
 	Pointer = Knit.GetController("RealmPointerController")
 	AlertController = Knit.GetController("AlertController")
+	Settings = Knit.GetController("RealmBuildSettingsController")
 end
 
-function RealmMobileController.KnitStart()
+function RealmReticleController.KnitStart()
 	Transform.Selected:Connect(ShowTransform)
 	Transform.Changed:Connect(OnToolsChanged)
 	Deletion.Changed:Connect(OnToolsChanged)
@@ -400,7 +475,7 @@ function RealmMobileController.KnitStart()
 		end
 	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-		RealmMobileController:Close()
+		RealmReticleController:Close()
 	end)
 	Deletion.Completed:Connect(function(Success: boolean)
 		if Success then
@@ -411,25 +486,10 @@ function RealmMobileController.KnitStart()
 		end
 	end)
 	UserInputService.TouchTapInWorld:Connect(function(Position: Vector2, Processed: boolean)
-		local Realm = Editor:GetRealm()
-		if Processed or Mode == "Delete" or not Pointer:IsTouch() or not Realm or not Editor:IsOpen() or Placement:IsActive()
-			or Deletion:IsPending() or UserInputService:GetFocusedTextBox() then
-			return
-		end
-		local Object = Pointer:GetTarget(Realm, Position)
-		if Transform:IsActive() then
-			if not Transform:GetAnchor() and Object then
-				Transform:Start(Object)
-			end
-			return
-		end
-		if Object then
-			RealmMobileController:Select(Object)
-		else
-			Clear()
-			ShowToolSelection()
+		if not Processed and Pointer:IsTouch() then
+			RealmReticleController:PickAt(Position)
 		end
 	end)
 end
 
-return RealmMobileController
+return RealmReticleController

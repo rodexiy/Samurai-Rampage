@@ -124,7 +124,13 @@ function BossController:Bind(BossToBind: Model)
 		BossController:UpdatePosture()
 	end))
 
+	local Lifes = CurrentBoss:GetAttribute("Lifes") or 0
 	Connections:Add(CurrentBoss:GetAttributeChangedSignal("Lifes"):Connect(function()
+		local Remaining = BossToBind:GetAttribute("Lifes") or 0
+		if Remaining < Lifes then
+			Knit.GetController("HapticsController"):Play("BossLifeLost")
+		end
+		Lifes = Remaining
 		BossController:UpdateLifes()
 	end))
 
@@ -133,6 +139,7 @@ function BossController:Bind(BossToBind: Model)
 	BossController:UpdatePosture()
 	BossController:UpdateLifes()
 	CutsceneUIController:SetGuiEnabled(BossUI, true)
+	Knit.GetController("HapticsController"):Play("BossAppear")
 end
 
 function BossController:CheckForBoss()

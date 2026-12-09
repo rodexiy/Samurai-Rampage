@@ -4,11 +4,15 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local RealmSelectionController = Knit.CreateController({ Name = "RealmSelectionController" })
-local Editor, Placement, Deletion, Transform, Pointer
+local Editor, Placement, Deletion, Transform, Pointer, Reticle
 local RENDER = "RealmSelectionHover"
 local Target: PVInstance? = nil
 local Effects: Folder? = nil
 local Selection: Highlight? = nil
+
+function RealmSelectionController:GetTarget(): PVInstance?
+	return if Target and Target.Parent then Target else nil
+end
 
 local function SetTarget(Object: PVInstance?)
 	if Target == Object then
@@ -24,7 +28,8 @@ end
 
 local function Step()
 	local Realm = Editor:GetRealm()
-	if Pointer:IsTouch() or not Editor:IsOpen() or not Realm or Placement:IsActive() or Deletion:IsActive() or Transform:IsActive() then
+	if Pointer:IsTouch() or not Editor:IsOpen() or not Realm or Placement:IsActive() or Deletion:IsActive() or Transform:IsActive()
+		or Reticle:GetMode() then
 		SetTarget(nil)
 		return
 	end
@@ -39,7 +44,7 @@ local function Bind(Open: boolean)
 		Effects:Destroy()
 		Effects, Selection = nil, nil
 	end
-	if not Open or not UserInputService.MouseEnabled then
+	if not Open then
 		return
 	end
 
@@ -63,6 +68,7 @@ function RealmSelectionController.KnitInit()
 	Deletion = Knit.GetController("RealmDeletionController")
 	Transform = Knit.GetController("RealmTransformController")
 	Pointer = Knit.GetController("RealmPointerController")
+	Reticle = Knit.GetController("RealmReticleController")
 end
 
 function RealmSelectionController.KnitStart()

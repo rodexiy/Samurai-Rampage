@@ -89,6 +89,7 @@ function DiedMessageController.KnitStart()
 	Temporary = PlayerGui:WaitForChild("Temporary", math.huge)
 
 	CharacterService.Died:Connect(function()
+		Knit.GetController("HapticsController"):Play("Death")
 		DiedMessageController:DiedMessage()
 	end)
 end
