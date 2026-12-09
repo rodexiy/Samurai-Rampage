@@ -99,16 +99,17 @@ function InteractionService:CreateButton(
 	Name: string?,
 	MaxActivationDistance: number?,
 	ActionText: string?
-)
+): ProximityPrompt
 	local ProximityPrompt = Instance.new("ProximityPrompt")
 	ProximityPrompt.KeyboardKeyCode = KeyboardKeycode or Enum.KeyCode.F
-	ProximityPrompt.Parent = Parent
 	ProximityPrompt.Name = Name or "ProximityPrompt"
 	ProximityPrompt.HoldDuration = 0
 	ProximityPrompt.ActionText = ActionText or "Interact"
 	ProximityPrompt.MaxActivationDistance = MaxActivationDistance or 10
 	ProximityPrompt.RequiresLineOfSight = false
 	ProximityPrompt:SetAttribute("callback", Callback)
+	ProximityPrompt.Parent = Parent
+	return ProximityPrompt
 end
 
 function InteractionService.ButtonTriggered(ProximityPrompt: ProximityPrompt, Player: Player, callback)

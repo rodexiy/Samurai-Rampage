@@ -18,6 +18,33 @@ local AlertService
 local DataService
 local InventoryService
 local ItemService
+local InteractionService
+
+type NPCDialogDefinition = {
+	DisplayName: string,
+	Trees: { [string]: any },
+}
+
+local function GetNPCKey(Name: string): string
+	local Key = Name:lower():gsub("[%s%-]", "")
+	return Key
+end
+
+local function BindNPCDialog(NPC: Model, Definition: NPCDialogDefinition)
+	Dialogs[NPC.Name] = Definition.Trees
+
+	for _, Prompt in NPC:QueryDescendants("ProximityPrompt") do
+		if Prompt:GetAttribute("callback") == "Dialog" then
+			Prompt:SetAttribute("NPC", NPC.Name)
+			Prompt.ObjectText = Definition.DisplayName
+			return
+		end
+	end
+
+	local Prompt = InteractionService:CreateButton(NPC, Enum.KeyCode.F, "Dialog", "DialogPrompt", 7, "Talk")
+	Prompt.Style = Enum.ProximityPromptStyle.Custom
+	Prompt.ObjectText = Definition.DisplayName
+end
 
 function DialogService:CanOfferStarterTool(Player: Player, ToolName: string): boolean
 	local PlayerData = DataService:GetData(Player)
@@ -179,6 +206,7 @@ function DialogService.KnitInit()
 	DataService = Knit.GetService("DataService")
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
+	InteractionService = Knit.GetService("InteractionService")
 end
 
 function DialogService.KnitStart()
@@ -186,9 +214,29 @@ function DialogService.KnitStart()
 		DialogData[Player] = nil
 	end)
 
-	for _, v in script.Dialogs:GetDescendants() do
-		if v:IsA("ModuleScript") then
-			Dialogs[v.Name] = require(v)
+	local NPCDialogs: { [string]: NPCDialogDefinition } = {}
+	for _, Module in script.Dialogs:QueryDescendants("ModuleScript") do
+		local Definition = require(Module)
+		Dialogs[Module.Name] = Definition.Trees or Definition
+		if Definition.NPCNames then
+			for _, Name in Definition.NPCNames do
+				NPCDialogs[GetNPCKey(Name)] = Definition
+			end
+		end
+	end
+
+	local NPCs = workspace:FindFirstChild("NPCs")
+	if NPCs then
+		local function BindNPC(Child: Instance)
+			local Definition = NPCDialogs[GetNPCKey(Child.Name)]
+			if Definition and Child:IsA("Model") then
+				BindNPCDialog(Child, Definition)
+			end
+		end
+
+		NPCs.ChildAdded:Connect(BindNPC)
+		for _, NPC in NPCs:GetChildren() do
+			BindNPC(NPC)
 		end
 	end
 end
