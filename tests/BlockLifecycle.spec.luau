@@ -149,7 +149,7 @@ return function(Sources: { [string]: string }): string
 			local ReplicatedStorage = { Packages = { Knit = Knit },
 				Assets = { Animations = { Combat = { Kick = { GetChildren = function() return {} end } } } }, Shared = {
 				Validate = F.Validate, CharacterShared = F.Movement or Noop, Constants = { DEFAULT_FIELD_OF_VIEW = 70 },
-				BowConfig = { DrawWalkSpeed = 6 }, CrouchConfig = { WalkSpeed = 6 },
+				BowConfig = { DrawWalkSpeed = 6 },
 				KickConfig = { StaminaCost = 10 },
 				SkillTreeConfig = { Effects = { GuardWalkSpeed = 10, BlockRecovery = 0.4, ParryRecovery = 0.15 } },
 				Utils = { GetModelMass = Noop, TeleportCharacter = Noop,
@@ -536,17 +536,6 @@ return function(Sources: { [string]: string }): string
 		Check(F.ServerCharacter:GetAttribute("TargetWalkSpeed") == 12, "Parry recovery must restore server movement")
 		Check(F.ClientCharacter:GetAttribute("TargetWalkSpeed") == 12, "Parry recovery must restore client movement")
 	end
-
-	F = Fixture(true)
-	F:Press()
-	F:Request()
-	F:Replicate("Blocking")
-	F:SetBoth("Crouching", true)
-	F:Release()
-	F:Request()
-	F:Replicate("Blocking")
-	Check(F.ServerCharacter:GetAttribute("TargetWalkSpeed") == 6, "Block release must preserve crouch speed on server")
-	Check(F.ClientCharacter:GetAttribute("TargetWalkSpeed") == 6, "Block release must preserve crouch speed on client")
 
 	return `BlockLifecycle: {Checks} checks passed`
 end

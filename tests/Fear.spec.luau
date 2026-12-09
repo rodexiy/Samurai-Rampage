@@ -94,7 +94,7 @@ return function(Sources: { [string]: string }): string
 		CreateSignal = Signal,
 	}
 	local ReplicatedStorage = { Packages = { Knit = Knit }, Shared = {
-		BowConfig = { DrawWalkSpeed = 6 }, CrouchConfig = { WalkSpeed = 6 }, SkillTreeConfig = {},
+		BowConfig = { DrawWalkSpeed = 6 }, SkillTreeConfig = {},
 		KickConfig = {}, EgoConfig = {}, StatProgression = {},
 	} }
 	local Environment = setmetatable({

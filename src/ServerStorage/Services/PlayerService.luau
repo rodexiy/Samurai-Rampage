@@ -57,6 +57,8 @@ local function EquipStarterKatana(Player: Player, PlayerData: { [string]: any })
 end
 
 function PlayerService:PlayerAdded(Player: Player)
+	Player.AutoJumpEnabled = false
+
 	if Player:HasTag("Player") then
 		return
 	end

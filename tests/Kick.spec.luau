@@ -311,7 +311,6 @@ return function(Sources: { [string]: string }): string
 		Water = { BlocksActions = function(): boolean return false end },
 		SkillTreeConfig = { Effects = { GuardWalkSpeed = 10 } },
 		BowConfig = { DrawWalkSpeed = 4 },
-		CrouchConfig = { WalkSpeed = 5 },
 		Mass = function(Subject: any): number
 			return Subject.Mass or 10
 		end,
@@ -325,7 +324,6 @@ return function(Sources: { [string]: string }): string
 			CharacterShared = "Movement",
 			SkillTreeConfig = "SkillTreeConfig",
 			BowConfig = "BowConfig",
-			CrouchConfig = "CrouchConfig",
 			Utils = { GetAssemblyMass = "Mass", Water = "Water" },
 		},
 		Assets = { Animations = { Combat = { Hit = {} } } },

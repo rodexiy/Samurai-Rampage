@@ -2,7 +2,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
-local CrouchConfig = require(ReplicatedStorage.Shared.CrouchConfig)
 local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 
 local Shared = {}
@@ -86,9 +85,6 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 
 		if Character:GetAttribute("BowDrawing") then
 			Speed = math.min(Speed, BowConfig.DrawWalkSpeed)
-		end
-		if Character:GetAttribute("Crouching") then
-			Speed = math.min(Speed, CrouchConfig.WalkSpeed)
 		end
 
 		Speed *= Character:GetAttribute("FearWalkSpeedMultiplier") or 1
@@ -203,7 +199,7 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 	if (Player and Player:GetAttribute("InIntroCutscene"))
 		or Character:GetAttribute("EgoCutscene")
 		or Character:GetAttribute("Meditating") or Character:GetAttribute("BowDrawing")
-		or Character:GetAttribute("Crouching") or Character:GetAttribute("Kicking") then
+		or Character:GetAttribute("Kicking") then
 		humanoid.Jump = false
 		humanoid.JumpPower = 0
 		return

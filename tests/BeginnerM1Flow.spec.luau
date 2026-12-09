@@ -125,7 +125,6 @@ return function(Sources: { [string]: string }): string
 			KickConfig = {},
 			EgoConfig = { BlockedActions = {} },
 			BowConfig = { DrawWalkSpeed = 6 },
-			CrouchConfig = { WalkSpeed = 6 },
 			SkillTreeConfig = { Effects = {} },
 			ClothCutConfig = { Enabled = false },
 		}

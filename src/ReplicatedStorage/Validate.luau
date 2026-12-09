@@ -108,7 +108,6 @@ function Validate:CanRun(Character: Model): boolean
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	return isFalse(Character, GeneralCantAttributes)
 		and isFalse(Character, {
-			"Crouching",
 			"BowDrawing",
 			"UsingSkillCantAttack",
 			"Blocking",

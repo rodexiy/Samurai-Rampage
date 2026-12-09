@@ -142,8 +142,6 @@ return {
 	WanderMargin = 32,
 	FleeMargin = 100,
 	ThreatMemory = 4,
-	CrouchSightMultiplier = 0.55,
-	CrouchHearingMultiplier = 0.2,
 	SightConeDot = 0.25,
 	MaxSightChecks = 3,
 	ArrowImpactRange = 32,

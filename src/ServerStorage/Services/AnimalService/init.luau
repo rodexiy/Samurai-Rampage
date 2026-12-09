@@ -40,7 +40,6 @@ type Animal = {
 type Observer = {
 	Position: Vector3,
 	Eye: Vector3,
-	Crouching: boolean,
 	Noise: number,
 }
 
@@ -202,7 +201,6 @@ local function UpdateObservers(Now: number)
 		table.insert(Excluded, Character)
 		local Position = Root.Position
 		local Key = GetCellKey(Position)
-		local Crouching = Character:GetAttribute("Crouching") == true
 		local Speed = Horizontal(Root.AssemblyLinearVelocity).Magnitude
 		local Noise = if Humanoid.FloorMaterial ~= Enum.Material.Air and Speed >= 2
 			then math.clamp(Speed / 20, 0.18, 1)
@@ -211,9 +209,8 @@ local function UpdateObservers(Now: number)
 		ObserverCells[Key] = Bucket
 		table.insert(Bucket, {
 			Position = Position,
-			Eye = Position + Vector3.yAxis * (if Crouching then 0.5 else 1.4),
-			Crouching = Crouching,
-			Noise = if Crouching then Noise * Config.CrouchHearingMultiplier else Noise,
+			Eye = Position + Vector3.yAxis * 1.4,
+			Noise = Noise,
 		})
 
 		for Zone in ZoneCells[Key] or {} do
@@ -416,12 +413,11 @@ local function Sense(Animal: Animal, Now: number)
 			continue
 		end
 
-		local SightRange = Species.SightRange * (if Observer.Crouching then Config.CrouchSightMultiplier else 1)
 		local Direction = Horizontal(Delta)
 		if Distance < Species.HearingRange * Observer.Noise then
 			Closest = Observer.Position
 			BestDistance = Distance
-		elseif Distance < SightRange
+		elseif Distance < Species.SightRange
 			and (Direction.Magnitude < 1 or Direction.Unit:Dot(DirectionFacing) >= Config.SightConeDot)
 		then
 			table.insert(Sight, { Observer = Observer, Distance = Distance })

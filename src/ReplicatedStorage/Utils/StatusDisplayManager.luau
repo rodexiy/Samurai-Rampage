@@ -16,15 +16,7 @@ function StatusDisplay:AddTopDisplay(Character: Model)
 
 	TopDisplay.PlayerToHideFrom = Player
 
-	local function UpdateBillboardVisibility()
-		TopDisplay.Enabled = not Player or not Character:GetAttribute("Crouching")
-	end
-
-	if Player then
-		Connections:Add(Character:GetAttributeChangedSignal("Crouching"):Connect(UpdateBillboardVisibility))
-	end
-	UpdateBillboardVisibility()
-
+	TopDisplay.Enabled = true
 	TopDisplay.Parent = Character.PrimaryPart
 
 	local Name = if Player then Player.DisplayName else Character.Name

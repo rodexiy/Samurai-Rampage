@@ -775,8 +775,7 @@ local function Render()
 	local Focusing = UpdateFocusZoom(Active == true)
 	CameraController:SetBowFocusZoom(Focusing)
 
-	local Crouching = Character ~= nil and Character:GetAttribute("Crouching") == true
-	FocusController:SetActive((Focusing or Crouching) and Player:GetAttribute("FovEffects") == true)
+	FocusController:SetActive(Focusing and Player:GetAttribute("FovEffects") == true)
 
 	CameraController:SetForcedShiftLock("Bow", Active == true)
 	CursorController:SetVisible(Active == true)

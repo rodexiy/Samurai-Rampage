@@ -476,7 +476,7 @@ return function(Source: string, DamageSource: string, ValidateSource: string): s
 		"Normal input stays available outside the lesson"
 	)
 	Inputs.Player:SetAttribute("InIntroCutscene", true)
-	for _, Action in { "Meditate", "Climb", "WallRun", "Vault", "Run", "StrongAttack", "Skill", "Tool", "Crouch", "Jump", "LockOn" } do
+	for _, Action in { "Meditate", "Climb", "WallRun", "Vault", "Run", "StrongAttack", "Skill", "Tool", "Jump", "LockOn" } do
 		Check(not Inputs.Validate:CanPerformIntroAction(Inputs.Character, Action), "Intro rejects unnecessary action: " .. Action)
 	end
 	Check(not Inputs.Validate:CanUseSkill(Inputs.Character, 0), "Intro blocks skill use before lesson prompts")
