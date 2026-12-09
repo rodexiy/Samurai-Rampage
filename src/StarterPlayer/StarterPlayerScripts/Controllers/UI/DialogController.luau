@@ -1,7 +1,9 @@
 local CollectionService = game:GetService("CollectionService")
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -41,6 +43,7 @@ local Player = Players.LocalPlayer
 local TalkingAnimations = ReplicatedStorage.Assets.Animations.Misc.Talk:GetChildren()
 local MAX_DIALOG_DISTANCE = 12
 local TYPEWRITER_DELAY = { [","] = 0.1, ["."] = 0.25, ["-"] = 0.1 }
+local TYPEWRITER_SOUND_ID = "rbxassetid://96949444184991"
 local WAVES_ENTRANCE = TweenInfo.new(0.68, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local TEXT_ENTRANCE = TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.08)
 local WAVES_EXIT = TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
@@ -73,6 +76,7 @@ local EndConversation: ImageButton
 local AnswerButtons: { ImageButton }
 local AnswerPositions: { [ImageButton]: UDim2 } = {}
 local ActiveDialog: DialogState?
+local TypewriterSound: Sound
 
 local function TweenPosition(State: DialogState, Object: GuiObject, Position: UDim2, Info: TweenInfo): Tween
 	local Tween = TweenService:Create(Object, Info, { Position = Position })
@@ -299,6 +303,7 @@ local function TypeDialogText(State: DialogState, Body: DialogBody)
 
 		Graphemes += 1
 		DialogText.MaxVisibleGraphemes = Graphemes
+		SoundService:PlayLocalSound(TypewriterSound)
 		task.wait(TYPEWRITER_DELAY[string.sub(Text, FirstByte, LastByte)] or 0.005)
 	end
 
@@ -529,6 +534,15 @@ function DialogController.KnitStart()
 	DialogueUI.Enabled = false
 	HideAnswers()
 	BindWaveAnimation(WavesFrame)
+
+	TypewriterSound = Instance.new("Sound")
+	TypewriterSound.Name = "DialogTypewriter"
+	TypewriterSound.SoundId = TYPEWRITER_SOUND_ID
+	TypewriterSound.Volume = 0.25
+	TypewriterSound.Parent = SoundService
+	task.spawn(function()
+		ContentProvider:PreloadAsync({ TypewriterSound })
+	end)
 
 	DialogService = Knit.GetService("DialogService")
 	HotbarController = Knit.GetController("HotbarController")
