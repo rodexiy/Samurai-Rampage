@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
 local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
@@ -32,6 +33,7 @@ local InventoryDeleteController
 local InventoryDropController
 local InventoryModalController
 local RealmStorageController
+local ControlHintsController
 local InventoryLayout: ItemData?
 local RenderedItems: { [string]: RenderedItem } = {}
 local VisibleEntries: { ItemData } = {}
@@ -1384,6 +1386,7 @@ function InventoryController.KnitInit()
 	InventoryDropController = Knit.GetController("InventoryDropController")
 	InventoryModalController = Knit.GetController("InventoryModalController")
 	RealmStorageController = Knit.GetController("RealmStorageController")
+	ControlHintsController = Knit.GetController("ControlHintsController")
 end
 
 function InventoryController.KnitStart()
@@ -1503,6 +1506,10 @@ function InventoryController.KnitStart()
 		CloseButton.Modal = MainMenu.Enabled
 
 		if MainMenu.Enabled then
+			local Hints = ControlBindings.Menus
+			ControlHintsController:Set("Inventory", {
+				Hints.Details, Hints.Drag, Hints.RotateItem, Hints.Tabs, Hints.Close,
+			}, { Priority = 10 })
 			CurrentTab = "Items"
 			InventoryController:Unselect()
 			HotbarController:CancelSlotSelection()
@@ -1510,6 +1517,7 @@ function InventoryController.KnitStart()
 			HotbarController:UpdateVisibility()
 			InventoryController:UpdateContent()
 		else
+			ControlHintsController:Clear("Inventory")
 			InventoryDragController:Cancel()
 			InventoryController:Unselect()
 

@@ -4,6 +4,7 @@ local Knit = require(game.ReplicatedStorage.Packages.Knit)
 local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
 local CameraController = Knit.GetController("CameraController")
+local HapticsController = Knit.GetController("HapticsController")
 
 local ShakeScreen = {}
 
@@ -17,10 +18,12 @@ function easeOutExpo(x: number): number
 end
 
 function ShakeScreen.Explosion(RenderData)
-	local position: CFrame = RenderData.Position
+	local position: Vector3 = RenderData.Position
 	local size: Vector3 = RenderData.Size or 0.1
 	local MaxDistance = RenderData.MaxDistance or 80
 	local Duration = RenderData.Duration or 0.1
+
+	HapticsController:PlayAt("Explosion", position, MaxDistance, { Duration = math.max(Duration, 0.6) })
 
 	local function Shake()
 		local Distance = (Player.Character:GetPivot().Position - position).Magnitude

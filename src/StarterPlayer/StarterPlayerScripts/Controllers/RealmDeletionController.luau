@@ -92,7 +92,7 @@ local function Step()
 		return
 	end
 
-	if Pending or Pointer:IsTouch() then
+	if Pending or Pointer:UsesReticle() then
 		SetTarget(nil)
 		return
 	end
@@ -103,7 +103,7 @@ function RealmDeletionController:Start(): boolean
 	if Active then
 		return true
 	end
-	if not Editor:IsOpen() or (not Pointer:IsTouch() and not UserInputService.MouseEnabled) then
+	if not Editor:IsOpen() or (not Pointer:UsesReticle() and not UserInputService.MouseEnabled) then
 		return false
 	end
 	Placement:Cancel()

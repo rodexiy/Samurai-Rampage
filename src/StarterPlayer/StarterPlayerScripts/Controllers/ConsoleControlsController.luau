@@ -6,24 +6,28 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local ConsoleControlsController = Knit.CreateController({ Name = "ConsoleControlsController" })
 local Player = Players.LocalPlayer
 local PRIORITY = Enum.ContextActionPriority.High.Value + 10
 local SHOULDER_HOLD_TIME = 0.4
-local Keys = {
-	[Enum.KeyCode.ButtonL2] = "Block",
-	[Enum.KeyCode.ButtonR2] = "Attack",
-	[Enum.KeyCode.ButtonY] = "StrongAttack",
-	[Enum.KeyCode.ButtonB] = "Roll",
-	[Enum.KeyCode.ButtonA] = "Jump",
-	[Enum.KeyCode.ButtonX] = "KickClimb",
-	[Enum.KeyCode.DPadUp] = "EquipWeapon",
-	[Enum.KeyCode.DPadRight] = "ShiftLock",
-	[Enum.KeyCode.DPadDown] = "LockOn",
-	[Enum.KeyCode.DPadLeft] = "Ranged",
-	[Enum.KeyCode.ButtonL3] = "Run",
+-- Gamepad actions whose intro validation goes by another name.
+local INTRO_ACTIONS = { KickClimb = "Kick" }
+local ACTIONS = {
+	"Block", "Attack", "StrongAttack", "Roll", "Jump", "KickClimb", "EquipWeapon", "ShiftLock", "LockOn", "Ranged", "Run",
 }
+
+-- Gamepad buttons come from ControlBindings so control hints always show the real binds.
+local Keys: { [Enum.KeyCode]: string } = {}
+for _, Action in ACTIONS do
+	for _, Input in ControlBindings.Combat[Action].Gamepad or {} do
+		if typeof(Input) == "EnumItem" and Input.EnumType == Enum.KeyCode then
+			Keys[Input :: Enum.KeyCode] = Action
+		end
+	end
+end
 
 type HeldAction = { Action: string, Input: InputObject }
 local Held: { [Enum.KeyCode]: HeldAction } = {}
@@ -86,7 +90,7 @@ local function CanPlay(): boolean
 		and not Character:GetAttribute("RealmTeleporting") and not Character:GetAttribute("CameraCutscene")
 		and not workspace:GetAttribute("InMainMenu") and not GuiService.MenuIsOpen
 		and not UserInputService:GetFocusedTextBox() and not Player:GetAttribute("InDialog")
-		and not Player:GetAttribute("InIntroCutscene") and not Player:GetAttribute("EditingMobileControls")
+		and not Player:GetAttribute("EditingMobileControls")
 		and not Player:GetAttribute("ActionWheelOpen") and not Player:GetAttribute("ConsoleHotbarOpen")
 		and not HasMenu() and GetInputController() ~= nil
 end
@@ -208,6 +212,10 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 	end
 
 	local Character = Player.Character :: Model
+	-- The intro only allows what its current lesson teaches, the same check the keyboard goes through.
+	if not Validate:CanPerformIntroAction(Character, INTRO_ACTIONS[Action] or Action) then
+		return Enum.ContextActionResult.Pass
+	end
 	if (Action == "Jump" or Action == "Roll" or Action == "Run")
 		and (Character:GetAttribute("Mounted") or Character:GetAttribute("InHorse")) then
 		return Enum.ContextActionResult.Pass

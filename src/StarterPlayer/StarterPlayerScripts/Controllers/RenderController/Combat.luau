@@ -17,10 +17,12 @@ local ScreenParticleController = Knit.GetController("ScreenParticleController")
 local AnimationController = Knit.GetController("AnimationController")
 
 local CameraController = Knit.GetController("CameraController")
+local HapticsController = Knit.GetController("HapticsController")
 
 local CombatVFX = ReplicatedStorage.Assets.VFX.Combat
 local Player = Players.LocalPlayer
 local GROUND_BLOOD_INTERVAL = 0.25
+local POSTURE_BREAK_RANGE = 25
 
 local LastGroundBlood: { [Model]: number } = setmetatable({}, { __mode = "k" })
 local AnimalHitSounds: { [number]: Sound } = {}
@@ -162,8 +164,15 @@ function Combat.Blood(Data)
 		end)
 	end
 
+	RenderController:ExecuteForCharacter(CharacterToRender, function()
+		HapticsController:Play(if Data.Ranged then "RangedHitTaken" else "HitTaken", {
+			Side = HapticsController:GetSide(Attacker:GetPivot().Position),
+		})
+	end)
+
 	RenderController:ExecuteForCharacter(Data.Attacker, function()
 		CameraController:ShakeOnce(1.5, 12, 0.03, 0.15)
+		HapticsController:Play("HitDealt")
 	end)
 
 	local Template = CombatVFX.Hit
@@ -217,10 +226,12 @@ function Combat.Deflect(Data)
 
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		CameraController:ShakeOnce(4, 18, 0.02, 0.3)
+		HapticsController:Play("Parry")
 	end)
 	if not Data.Ranged then
 		RenderController:ExecuteForCharacter(Data.Attacker, function()
 			CameraController:ShakeOnce(4, 18, 0.02, 0.3)
+			HapticsController:Play("Deflected")
 		end)
 	end
 
@@ -293,6 +304,7 @@ function Combat.HeavyDeflect(Data)
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		CameraController:ShakeOnce(2.5, 12, 0.02, 0.3)
 		CameraController:PulseFieldOfView(-4, 0.12)
+		HapticsController:Play("HeavyDeflect")
 	end)
 end
 
@@ -305,11 +317,13 @@ function Combat.Block(Data)
 
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		CameraController:ShakeOnce(1.5, 14, 0.03, 0.18)
+		HapticsController:Play("Block")
 	end)
 
 	if not Data.Ranged then
 		RenderController:ExecuteForCharacter(Data.Attacker, function()
 			CameraController:ShakeOnce(0.75, 12, 0.03, 0.15)
+			HapticsController:Play("BlockAttacker")
 		end)
 	end
 
@@ -446,6 +460,7 @@ end
 
 function Combat.IncomingHit(Data)
 	local CharacterToRender = Data.Character
+	HapticsController:Play("IncomingHit")
 	SoundEffectController:PlaySoundEffect("Kanji", true)
 	local Exclamation = CombatVFX.IncomingHit:Clone()
 	Exclamation.Anchored = true
@@ -481,6 +496,8 @@ end
 function Combat.Dodge(Data)
 	local CharacterToRender = Data.Character
 
+	HapticsController:PlayForCharacter(CharacterToRender, "Dodge")
+
 	local VFX = CombatVFX.Dodge:Clone()
 	VFX.Anchored = true
 	--RenderController:WeldConstraint(VFX, CharacterToRender.PrimaryPart)
@@ -515,6 +532,12 @@ function Combat.PostureBreak(Data)
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		AnimationController:StopAnimationFind(CharacterToRender, "Block")
 	end)
+
+	if CharacterToRender == Player.Character then
+		HapticsController:Play("PostureBroken")
+	else
+		HapticsController:PlayAt("PostureBreakEnemy", CharacterToRender:GetPivot().Position, POSTURE_BREAK_RANGE)
+	end
 
 	local VFX = CombatVFX.PostureBreak:Clone()
 	Debris:AddItem(VFX.PointLight, 0.15)

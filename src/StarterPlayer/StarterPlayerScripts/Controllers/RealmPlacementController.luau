@@ -189,26 +189,6 @@ local function CreateHint(): BasePart
 	Part.Size = Vector3.one * 0.1
 	Part.Parent = workspace
 
-	if TouchPlacement then
-		return Part
-	end
-
-	local Billboard = Instance.new("BillboardGui")
-	Billboard.Name = "Controls"
-	Billboard.AlwaysOnTop = true
-	Billboard.Size = UDim2.fromOffset(260, 80)
-	Billboard.Adornee = Part
-	Billboard.Parent = Part
-	local Label = Instance.new("TextLabel")
-	Label.BackgroundTransparency = 1
-	Label.Size = UDim2.fromScale(1, 1)
-	Label.FontFace = Font.fromId(12187366657, Enum.FontWeight.Bold)
-	Label.TextSize = 20
-	Label.TextColor3 = Color3.new(1, 1, 1)
-	Label.TextStrokeTransparency = 0.3
-	Label.Text = "X: Cancel   R: Rotate\nG: Grid   T: Rotation step\nF: Duplicate"
-	Label.Parent = Billboard
-
 	return Part
 end
 
@@ -253,7 +233,7 @@ local function StartPreview(Asset: PVInstance, Key: Building.AssetKey?, Object: 
 	Moving = Object
 	MoveOrientation = if Object and typeof(Object:GetAttribute("PlacementAngle")) ~= "number" then Object:GetPivot().Rotation else nil
 	PreviewCost = if Object then {} else Resources.GetCost(Asset)
-	TouchPlacement = Pointer:IsTouch()
+	TouchPlacement = Pointer:UsesReticle()
 	Preview = RealmPlacementController:CreatePreview(Asset)
 	Bounds = Building.GetBounds(Asset)
 	Preview.Name = "RealmPlacementPreview"
@@ -334,6 +314,7 @@ function RealmPlacementController:Rotate()
 	if Preview and not Pending then
 		Angle = (Angle + Settings:GetRotationStep()) % 360
 		Step(0)
+		Knit.GetController("HapticsController"):Play("RealmStep")
 	end
 end
 
@@ -343,6 +324,7 @@ function RealmPlacementController:Apply(): boolean
 	end
 	Step(0)
 	if not Valid or not Hit then
+		Knit.GetController("HapticsController"):Play("RealmError")
 		return false
 	end
 	Pending = true

@@ -1,3 +1,4 @@
+local GamepadService = game:GetService("GamepadService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,9 +18,37 @@ function RealmPointerController:IsTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
 end
 
+function RealmPointerController:IsGamepad(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+end
+
+-- Touch and gamepad aim with a reticle in the middle of the screen instead of a mouse cursor.
+function RealmPointerController:UsesReticle(): boolean
+	return self:IsTouch() or self:IsGamepad()
+end
+
+-- The gamepad aims at the screen center unless the virtual cursor is out, for menus.
+-- The gamepad is driving a menu instead of the editor: the virtual cursor or the UI selection mode.
+function RealmPointerController:IsNavigatingUi(): boolean
+	return GamepadService.GamepadCursorEnabled or GuiService.SelectedObject ~= nil
+end
+
+function RealmPointerController:IsAimingCenter(): boolean
+	return self:IsGamepad() and not self:IsNavigatingUi()
+end
+
+function RealmPointerController:GetScreenPoint(): Vector2
+	local Camera = workspace.CurrentCamera
+	if Camera and self:IsAimingCenter() then
+		return Camera.ViewportSize / 2
+	end
+
+	return UserInputService:GetMouseLocation()
+end
+
 function RealmPointerController:GetRay(Position: Vector2?, Centered: boolean?): Ray?
 	local Camera = workspace.CurrentCamera
-	local Point = Position or UserInputService:GetMouseLocation()
+	local Point = Position or self:GetScreenPoint()
 	if Camera and Centered then
 		Point = Camera.ViewportSize / 2
 	end
@@ -28,6 +57,9 @@ function RealmPointerController:GetRay(Position: Vector2?, Centered: boolean?): 
 end
 
 function RealmPointerController:IsOverUI(Position: Vector2?): boolean
+	if not Position and self:IsAimingCenter() then
+		return false
+	end
 	local Mouse = (Position or UserInputService:GetMouseLocation()) - GuiService:GetGuiInset()
 	for _, Gui in Player.PlayerGui:GetGuiObjectsAtPosition(Mouse.X, Mouse.Y) do
 		if Gui.Visible and Gui.Active then

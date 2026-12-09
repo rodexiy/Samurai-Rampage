@@ -9,7 +9,9 @@ local RealmTransformController = Knit.CreateController({ Name = "RealmTransformC
 local Changed = Instance.new("BindableEvent")
 local Selected = Instance.new("BindableEvent")
 local Deselected = Instance.new("BindableEvent")
+local ModeChanged = Instance.new("BindableEvent")
 RealmTransformController.Changed = Changed.Event
+RealmTransformController.ModeChanged = ModeChanged.Event
 RealmTransformController.Selected = Selected.Event
 RealmTransformController.Deselected = Deselected.Event
 
@@ -196,6 +198,7 @@ function RealmTransformController:SetMode(NextMode: string)
 	Mode = NextMode
 	Gizmo:Show(Mode)
 	Step()
+	ModeChanged:Fire(Mode)
 end
 
 function RealmTransformController:CycleMode()
@@ -205,6 +208,43 @@ function RealmTransformController:CycleMode()
 		NextMode = MODES[1]
 	end
 	self:SetMode(NextMode)
+end
+
+-- Step edits for inputs without a drag gizmo (gamepad). Free placement moves one stud per step.
+function RealmTransformController:Nudge(Direction: Vector3)
+	if not Preview or Pending then
+		return
+	end
+	local Size = Settings:GetGrid()
+	Position += Direction * (if Size > 0 then Size else 1)
+	Refresh()
+	Knit.GetController("HapticsController"):Play("RealmStep")
+end
+
+function RealmTransformController:Turn(Steps: number)
+	if not Preview or Pending then
+		return
+	end
+	-- Turn about the world's up axis, so the result does not depend on the object's tilt.
+	local Spin = CFrame.Angles(0, math.rad(Settings:GetRotationStep() * Steps), 0)
+	Rotation = Origin.Rotation:Inverse() * Spin * Origin.Rotation * Rotation
+	Refresh()
+	Knit.GetController("HapticsController"):Play("RealmStep")
+end
+
+function RealmTransformController:Resize(Steps: number)
+	if not Preview or not Bounds or Pending or not self:CanScale() then
+		return
+	end
+	local Previous = Scale
+	Scale = Building.SnapScale(Scale + Building.ScaleStep * Steps)
+	if Scale == Previous then
+		return
+	end
+	-- Keep the base on its surface, like the scale handles do.
+	Position += Vector3.yAxis * GetBottom(Preview:GetPivot(), Bounds) * (1 - Scale / Previous)
+	Refresh()
+	Knit.GetController("HapticsController"):Play("RealmStep")
 end
 
 function RealmTransformController:Start(ObjectToEdit: PVInstance): boolean

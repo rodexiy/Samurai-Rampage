@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local HorseBalanceController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseBalanceController)
 local HorseTerrainPredictionController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseTerrainPredictionController)
@@ -17,6 +18,11 @@ local Running = Settings.Running
 local MinimumSupportNormal = math.cos(HorseConfig.Grounding.MaximumSupportSlope)
 local GALLOP_EFFECT_WEIGHT = 0.5
 local HorseRigController = {}
+
+local function IsLocalMount(Model: Model): boolean
+	local UserId = Players.LocalPlayer.UserId
+	return Model:GetAttribute("RiderUserId") == UserId or Model:GetAttribute("PassengerUserId") == UserId
+end
 
 local function Blend(From: number, To: number, Weight: number): number
 	return From + (To - From) * Weight
@@ -1186,6 +1192,9 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 			PoseShoulder(Rig, Foot, DeltaTime)
 		end
 		local Hit = HorseHoofSoundController.Update(Foot.Sound, Foot, Rig.Root, Rig.Params, Rig.Speed, Rig.Sprint, DeltaTime)
+		if Galloping and Hit and IsLocalMount(Rig.Model) then
+			Knit.GetController("HapticsController"):Play("Hoof")
+		end
 		if Galloping and Hit and Foot.ShoeEffect and HorseConfig.HoofSounds.SoftMaterials[Hit.Material] then
 			local Position = if Foot.SolverEnabled then Foot.LastTarget else Hit.Position
 			local Normal = if Foot.SolverEnabled then Foot.Normal else Hit.Normal

@@ -98,6 +98,7 @@ function AlertController:Alert(Message: string, MessageType: string?, Options: A
 	local Color = Options and Options.Color or Style.Color
 	local Duration = math.clamp(Options and Options.Duration or DEFAULT_DURATION, 1, 15)
 	local Title = Options and Options.Title or Style.Title
+	Knit.GetController("HapticsController"):Play("Alert")
 
 	NextLayoutOrder += 1
 	local Root = AlertTemplate:Clone()

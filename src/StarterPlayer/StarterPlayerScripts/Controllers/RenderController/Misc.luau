@@ -19,6 +19,7 @@ function Misc.LevelUp(RenderData)
 	RenderController:EmitParticles(LevelUp)
 
 	SoundEffectController:PlaySoundEffect("LevelUp", true, CharacterToRender.PrimaryPart)
+	Knit.GetController("HapticsController"):PlayForCharacter(CharacterToRender, "LevelUp")
 
 	Debris:AddItem(LevelUp, 3)
 end

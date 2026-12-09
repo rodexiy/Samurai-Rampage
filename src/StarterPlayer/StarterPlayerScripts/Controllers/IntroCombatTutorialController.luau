@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local Config = IntroCutsceneConfig.CombatTutorial
 local IntroCombatTutorialController = Knit.CreateController({ Name = "IntroCombatTutorialController" })
 
@@ -20,13 +21,33 @@ type Scene = {
 	Animation: Animation?,
 }
 
+type Instruction = { Binding: ControlBindings.Binding, Text: string, Touch: string }
+
 local Player = Players.LocalPlayer
+local Combat = ControlBindings.Combat
+-- Keyboard and gamepad read the bind from the highlighted callout; touch keeps naming its buttons.
+local INSTRUCTIONS: { Instruction } = {
+	{ Binding = Combat.Parry, Text = "Parry the attack.", Touch = "Tap Block to parry." },
+	{ Binding = Combat.Attack, Text = "Attack.", Touch = "Tap Attack." },
+	{ Binding = Combat.Dodge, Text = "Move sideways and dodge.", Touch = "Move sideways and tap Roll." },
+	{
+		Binding = Combat.KickClimb,
+		Text = "Move close and kick your opponent away.",
+		Touch = "Move close and tap Kick to push your opponent away.",
+	},
+}
 local Active: Scene?
 local Service
 local AnimationController
 local CutsceneController
 local IntroScenePauseController
-local DeviceController
+local InputGlyphController
+local ControlHintsController
+
+local function HideInstruction()
+	ControlHintsController:HideCallout()
+	CutsceneController:HideInstruction()
+end
 
 local function IsActive(Scene: Scene): boolean
 	return Active == Scene
@@ -52,7 +73,7 @@ local function Cancel()
 	Active = nil
 	IntroScenePauseController:Resume()
 	ClearSwing(Scene)
-	CutsceneController:HideInstruction()
+	HideInstruction()
 end
 
 local function CaptureTrack(Scene: Scene)
@@ -77,13 +98,15 @@ local function CaptureTrack(Scene: Scene)
 end
 
 local function ShowAction(Scene: Scene)
-	local Mobile = DeviceController:IsMobile()
-	local Message = if Scene.Step == 1
-		then (if Mobile then "Tap Block to parry." else "Press F to parry.")
-		elseif Scene.Step == 2 then (if Mobile then "Tap Attack." else "Left click to attack.")
-		elseif Scene.Step == 3 then (if Mobile then "Move sideways and tap Roll." else "Press A or D + Q to dodge.")
-		else (if Mobile then "Move close and tap Kick to push your opponent away." else "Move close and press G to kick your opponent away.")
-	CutsceneController:ShowInstruction("", Message)
+	local Instruction = INSTRUCTIONS[Scene.Step] or INSTRUCTIONS[#INSTRUCTIONS]
+	if InputGlyphController:GetDevice() == "Touch" then
+		CutsceneController:ShowInstruction("", Instruction.Touch)
+		ControlHintsController:HideCallout()
+		return
+	end
+
+	CutsceneController:ShowInstruction("", Instruction.Text)
+	ControlHintsController:ShowCallout(Instruction.Binding)
 end
 
 function IntroCombatTutorialController:Update(
@@ -133,7 +156,7 @@ function IntroCombatTutorialController:Update(
 	end
 	Scene.Attempt, Scene.Step, Scene.Stage, Scene.Animation = Attempt, Step, Stage, Animation
 	if Stage == "Incoming" then
-		CutsceneController:HideInstruction()
+		HideInstruction()
 		CaptureTrack(Scene)
 	elseif Stage == "Explain" then
 		if Step == 1 or Step == 3 then
@@ -149,7 +172,7 @@ function IntroCombatTutorialController:Update(
 		ShowAction(Scene)
 	else
 		IntroScenePauseController:Resume()
-		CutsceneController:HideInstruction()
+		HideInstruction()
 		if Stage == "Practice" and Scene.Attack then
 			Scene.Attack:AdjustSpeed(Config.PauseBeforeHit / Config.ReactionReleaseTime)
 		elseif Stage == "Result" then
@@ -167,7 +190,8 @@ function IntroCombatTutorialController.KnitInit()
 	AnimationController = Knit.GetController("AnimationController")
 	CutsceneController = Knit.GetController("CutsceneController")
 	IntroScenePauseController = Knit.GetController("IntroScenePauseController")
-	DeviceController = Knit.GetController("DeviceController")
+	InputGlyphController = Knit.GetController("InputGlyphController")
+	ControlHintsController = Knit.GetController("ControlHintsController")
 end
 
 function IntroCombatTutorialController.KnitStart()

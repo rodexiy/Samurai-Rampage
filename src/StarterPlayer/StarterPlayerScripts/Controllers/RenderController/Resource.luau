@@ -7,11 +7,12 @@ local ResourceVFX = {}
 
 local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
+local HapticsController = Knit.GetController("HapticsController")
 local ActiveShakes = setmetatable({}, { __mode = "k" })
 
 local Assets = ReplicatedStorage.Assets.VFX.Misc
 
-type ImpactData = { ImpactCFrame: CFrame }
+type ImpactData = { Character: Model?, ImpactCFrame: CFrame }
 
 local function EmitImpact(Template: BasePart, Frame: CFrame): BasePart
 	local VFX = Template:Clone()
@@ -29,11 +30,13 @@ local function EmitImpact(Template: BasePart, Frame: CFrame): BasePart
 end
 
 function ResourceVFX.Pick(RenderData: ImpactData)
+	HapticsController:PlayForCharacter(RenderData.Character, "ToolImpact")
 	local VFX = EmitImpact(Assets.Pick, RenderData.ImpactCFrame)
 	SoundEffectController:PlayRandomFromFolder("PickaxeHit", true, VFX)
 end
 
 function ResourceVFX.Axe(RenderData: ImpactData)
+	HapticsController:PlayForCharacter(RenderData.Character, "ToolImpact")
 	local Template = Assets:FindFirstChild("Axe")
 	if Template and Template:IsA("BasePart") then
 		EmitImpact(Template, RenderData.ImpactCFrame)

@@ -34,6 +34,7 @@ function RealmHistoryController:Request(Direction: string)
 	RequestId += 1
 	local Id = RequestId
 	Changed:Fire()
+	Knit.GetController("HapticsController"):Play("RealmStep")
 	Service.HistoryAction:Fire({ Id = Id, Direction = Direction })
 	task.delay(8, function()
 		if Pending and RequestId == Id then

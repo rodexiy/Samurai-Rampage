@@ -10,7 +10,7 @@ local Items = require(ReplicatedStorage.Shared.Index.Items)
 
 local RealmBuildMenuController = Knit.CreateController({ Name = "RealmBuildMenuController" })
 local Player = Players.LocalPlayer
-local Editor, Placement, Deletion, Transform, History, Pointer, Mobile, ResourceController, InventoryService, AlertController
+local Editor, Placement, Deletion, Transform, History, Pointer, Reticle, ResourceController, InventoryService, AlertController
 local MenuController
 local Gui: ScreenGui
 local List: Frame
@@ -65,7 +65,7 @@ local function RenderTools()
 	if not Tools or not ToolsContent then
 		return
 	end
-	Tools.Visible = UserInputService.MouseEnabled and not Pointer:IsTouch()
+	Tools.Visible = not Pointer:IsTouch()
 	for _, Tool in ToolsContent:GetChildren() do
 		if Tool:IsA("GuiButton") then
 			Tool.Visible = VISIBLE_TOOLS[Tool.Name] == true
@@ -301,7 +301,7 @@ local function Render()
 			end)
 			Button.Activated:Connect(function()
 				Deletion:Stop()
-				Mobile:Close()
+				Reticle:Close()
 				if Placement:Start(Entry.Key) then
 					Placing = true
 					List.Visible = false
@@ -419,7 +419,7 @@ local function BindGui(Screen: ScreenGui)
 			end
 
 			Deletion:Stop()
-			Mobile:Close()
+			Reticle:Close()
 			Placement:Cancel()
 			Transform:Cancel()
 			SelectedTab = TabName
@@ -451,7 +451,7 @@ function RealmBuildMenuController.KnitInit()
 	Transform = Knit.GetController("RealmTransformController")
 	History = Knit.GetController("RealmHistoryController")
 	Pointer = Knit.GetController("RealmPointerController")
-	Mobile = Knit.GetController("RealmMobileController")
+	Reticle = Knit.GetController("RealmReticleController")
 	ResourceController = Knit.GetController("RealmResourceController")
 	InventoryService = Knit.GetService("InventoryService")
 	AlertController = Knit.GetController("AlertController")

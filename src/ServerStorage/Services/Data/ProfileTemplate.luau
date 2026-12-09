@@ -91,6 +91,7 @@ return {
 		LowGraphics = false,
 		AnimationsInfluence = true,
 		CameraShake = true,
+		Vibration = true,
 		CameraTilt = true,
 		Waves = true,
 		FovEffects = true,

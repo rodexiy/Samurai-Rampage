@@ -23,6 +23,7 @@ local MouseDelta = Vector2.zero
 local MoveStick, LookStick = Vector2.zero, Vector2.zero
 local TriggerUp, TriggerDown = 0, 0
 local Looking = false
+local Pointer
 
 type CameraState = {
 	Realm: Model,
@@ -132,7 +133,10 @@ local function Step(DeltaTime: number)
 	end
 
 	local Focused = UserInputService:GetFocusedTextBox() ~= nil
-	local Delta = MouseDelta * 0.003 + LookStick * math.min(DeltaTime, 0.1) * Vector2.new(2, -2)
+	-- While the gamepad drives a menu (virtual cursor or UI selection), its sticks and triggers leave the camera alone.
+	local NavigatingUi = Pointer:IsNavigatingUi()
+	local Look = if NavigatingUi then Vector2.zero else LookStick
+	local Delta = MouseDelta * 0.003 + Look * math.min(DeltaTime, 0.1) * Vector2.new(2, -2)
 	MouseDelta = Vector2.zero
 	if not Focused then
 		Current.Pitch = math.clamp(Current.Pitch - Delta.Y, math.rad(-85), math.rad(85))
@@ -141,10 +145,12 @@ local function Step(DeltaTime: number)
 
 	local Frame = CFrame.fromOrientation(Current.Pitch, Current.Yaw, 0)
 	local Movement = Vector3.zero
+	local Stick = if NavigatingUi then Vector2.zero else MoveStick
+	local Triggers = if NavigatingUi then 0 else TriggerUp - TriggerDown
 	if not Focused then
-		Movement = Vector3.new(Axis(Enum.KeyCode.D, Enum.KeyCode.A) + MoveStick.X,
-			Axis(Enum.KeyCode.E, Enum.KeyCode.Q) + TriggerUp - TriggerDown,
-			Axis(Enum.KeyCode.S, Enum.KeyCode.W) - MoveStick.Y)
+		Movement = Vector3.new(Axis(Enum.KeyCode.D, Enum.KeyCode.A) + Stick.X,
+			Axis(Enum.KeyCode.E, Enum.KeyCode.Q) + Triggers,
+			Axis(Enum.KeyCode.S, Enum.KeyCode.W) - Stick.Y)
 	end
 	if Movement.Magnitude > 1 then
 		Movement = Movement.Unit
@@ -220,6 +226,10 @@ function RealmFreecamController:Start(Realm: Model): boolean
 	RunService:BindToRenderStep(RENDER, Enum.RenderPriority.Last.Value + 1, Step)
 
 	return true
+end
+
+function RealmFreecamController.KnitInit()
+	Pointer = Knit.GetController("RealmPointerController")
 end
 
 function RealmFreecamController.KnitStart()
