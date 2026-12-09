@@ -38,6 +38,13 @@ local OnSelected: (string) -> ()
 local Nodes: { [string]: NodeVisual } = {}
 local Connections: { ConnectionVisual } = {}
 local NodeParts: { [Instance]: string } = {}
+local BackdropParts: { Part } = {}
+local BackdropColor: Color3Value
+local BackdropTween: Tween?
+local DEFAULT_BACKDROP_COLOR = Color3.new(0, 0, 0)
+local BACKDROP_COLOR_STRENGTH = 0.42
+local BACKDROP_TWEEN_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+local BackdropTarget = DEFAULT_BACKDROP_COLOR
 local PickParams = RaycastParams.new()
 PickParams.FilterType = Enum.RaycastFilterType.Include
 PickParams.IgnoreWater = true
@@ -146,6 +153,25 @@ local function MakePart(Name: string, Size: Vector3, Transform: CFrame, Color: C
 	Part.Parent = World
 
 	return Part
+end
+
+local function SetBackdropColor(Color: Color3)
+	if Screen.Enabled and Color == BackdropTarget then
+		return
+	end
+
+	if BackdropTween then
+		BackdropTween:Cancel()
+		BackdropTween = nil
+	end
+	BackdropTarget = Color
+
+	if Screen.Enabled then
+		BackdropTween = TweenService:Create(BackdropColor, BACKDROP_TWEEN_INFO, { Value = Color })
+		BackdropTween:Play()
+	else
+		BackdropColor.Value = Color
+	end
 end
 
 function SkillTreeSceneController:Project(Position: Vector3): (Vector2, number)
@@ -547,6 +573,8 @@ function SkillTreeSceneController:OpenScene()
 		MouseIconEnabled = UserInputService.MouseIconEnabled,
 		GamepadCursorEnabled = GamepadService.GamepadCursorEnabled,
 	}
+
+	Knit.GetController("WeatherController"):SetPrecipitationHidden(true)
 	if GamepadService.GamepadCursorEnabled then
 		GamepadService:DisableGamepadCursor()
 	end
@@ -588,6 +616,7 @@ end
 
 function SkillTreeSceneController:CloseScene()
 	PreviousView = nil
+	SetBackdropColor(DEFAULT_BACKDROP_COLOR)
 	local SceneLighting = Lighting :: any
 	self:StopInput()
 	ContextActionService:UnbindAction(GAMEPAD_BINDING)
@@ -627,6 +656,8 @@ function SkillTreeSceneController:CloseScene()
 	table.clear(LightingState)
 	table.clear(Effects)
 	table.clear(Atmospheres)
+
+	Knit.GetController("WeatherController"):SetPrecipitationHidden(false)
 end
 
 function SkillTreeSceneController:Create(Gui: ScreenGui, Callback: (string) -> ())
@@ -638,6 +669,15 @@ function SkillTreeSceneController:Create(Gui: ScreenGui, Callback: (string) -> (
 	World.Name = "LocalSkillTreeScene"
 	PickParams.FilterDescendantsInstances = { World }
 	World:SetAttribute("SceneOrigin", SCENE_ORIGIN)
+
+	BackdropColor = Instance.new("Color3Value")
+	BackdropColor.Value = DEFAULT_BACKDROP_COLOR
+	BackdropColor.Changed:Connect(function()
+		local Color = BackdropColor.Value
+		for _, Part in BackdropParts do
+			Part.Color = Color
+		end
+	end)
 
 	InputSurface = Instance.new("Frame")
 	InputSurface.Name = "SkillTreeInput"
@@ -701,6 +741,7 @@ function SkillTreeSceneController:Clear()
 	table.clear(Nodes)
 	table.clear(NodeParts)
 	table.clear(Connections)
+	table.clear(BackdropParts)
 	Selected = nil
 	Minimum = Vector2.zero
 	Maximum = Vector2.zero
@@ -902,6 +943,13 @@ function SkillTreeSceneController:Select(Name: string?)
 	for NodeName, Node in Nodes do
 		Node.Stroke.Thickness = if NodeName == Name then 3 else 1
 	end
+
+	local SelectedNode = Name and Nodes[Name]
+	local Color = if SelectedNode
+		then DEFAULT_BACKDROP_COLOR:Lerp(SelectedNode.Color, BACKDROP_COLOR_STRENGTH)
+		else DEFAULT_BACKDROP_COLOR
+	SetBackdropColor(Color)
+
 	self:Render()
 end
 
@@ -959,7 +1007,8 @@ function SkillTreeSceneController:Finish()
 			for _, First in { -1, 1 } do
 				for _, Second in { -1, 1 } do
 					local Position = Normal * Sign * 2000 + TangentA * First * 1000 + TangentB * Second * 1000
-					MakePart("BlackBackdrop", Size, CFrame.new(Position), Color3.new(0, 0, 0))
+					local Part = MakePart("BlackBackdrop", Size, CFrame.new(Position), BackdropColor.Value)
+					table.insert(BackdropParts, Part)
 				end
 			end
 		end

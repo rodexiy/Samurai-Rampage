@@ -15,7 +15,9 @@ local WeatherService
 
 local serverHumidity: number?
 local serverWeatherOverride: string?
-local currentWeather: string?
+local CurrentWeather = "Clear"
+local ActivePrecipitation = "Clear"
+local PrecipitationHidden = false
 
 local Effect: Model?
 local StopRain: (() -> ())?
@@ -196,12 +198,13 @@ function WeatherController:RemoveWinterEffect()
 	end
 end
 
-local function bindWeather(Weather: string)
-	if currentWeather == Weather then
+local function updatePrecipitation()
+	local Weather = if PrecipitationHidden then "Clear" else CurrentWeather
+	if ActivePrecipitation == Weather then
 		return
 	end
 
-	currentWeather = Weather
+	ActivePrecipitation = Weather
 	RunService:UnbindFromRenderStep("RainEffect")
 
 	if StopRain then
@@ -239,6 +242,11 @@ local function bindWeather(Weather: string)
 	end)
 end
 
+function WeatherController:SetPrecipitationHidden(Hidden: boolean)
+	PrecipitationHidden = Hidden
+	updatePrecipitation()
+end
+
 local Cloud: Clouds = workspace.Terrain.Clouds
 local CoverTweenInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local CoverTween: Tween?
@@ -258,7 +266,8 @@ function WeatherController:UpdateWeather()
 	if not Weather then
 		Weather = if Humidity <= 0.8 then "Clear" elseif workspace:GetAttribute("Season") == "Winter" then "Snow" else "Rain"
 	end
-	bindWeather(Weather)
+	CurrentWeather = Weather
+	updatePrecipitation()
 	workspace:SetAttribute("Weather", if Weather == "Clear" then "Clear" else "Rain")
 
 	if CoverTween then
