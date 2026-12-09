@@ -217,6 +217,7 @@ function MobileControlsController.KnitStart()
 	local Cancel = ResetButtons:WaitForChild("Cancel") :: ImageButton
 	local ConfirmTitle = Confirm:WaitForChild("Title") :: TextLabel
 	ConfirmTitle.Text = "RESET"
+	Confirm.Active = true
 	Confirm:SetAttribute("callback", nil)
 	Cancel:SetAttribute("callback", nil)
 	Confirm.Activated:Connect(ConfirmReset)
