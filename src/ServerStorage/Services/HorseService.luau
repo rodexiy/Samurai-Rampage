@@ -54,8 +54,10 @@ local LastSpawn: { [Player]: number } = {}
 local HorseFolder: Folder
 local LookEvent: UnreliableRemoteEvent
 local DataService
+local HorseCallService
 local KnockbackService
 local WeaponService
+local CallSettings = HorseConfig.Call
 
 local function GetGroundParams(Character: Model): RaycastParams
 	local Params = RaycastParams.new()
@@ -114,6 +116,11 @@ local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrie
 	Root.CustomPhysicalProperties = PhysicalProperties.new(1, 0.2, 0, 1, 1)
 	Root.Parent = Model
 
+	-- Paths for a called horse start inside its own collider.
+	local PathModifier = Instance.new("PathfindingModifier")
+	PathModifier.PassThrough = true
+	PathModifier.Parent = Root
+
 	if RigRoot then
 		WeldParts(Root, RigRoot)
 	else
@@ -168,6 +175,64 @@ local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrie
 	Orientation.Parent = Root
 
 	return Root, Velocity, Orientation, Size
+end
+
+-- Drops the horse onto dry, walkable ground at Position, facing Direction, if its box fits there.
+local function TryPlace(Model: Model, Size: Vector3, Character: Model, Position: Vector3, Direction: Vector3,
+	ProbeHeight: number, ProbeDepth: number): boolean
+	local Params = GetGroundParams(Character)
+	local Ground = workspace:Raycast(Position + Vector3.yAxis * ProbeHeight, -Vector3.yAxis * (ProbeHeight + ProbeDepth), Params)
+	if not Ground or Ground.Material == Enum.Material.Water or not HorseGrounding.IsWalkable(Ground.Normal)
+		or Water.GetWaveSurfaceY(Ground.Position, WATER_CONTACT_DEPTH, Ground) then
+		return false
+	end
+
+	local Center = Ground.Position + Vector3.yAxis * (Size.Y * 0.5 + 0.25)
+	Model:PivotTo(CFrame.lookAt(Center, Center + Direction))
+
+	local Overlap = OverlapParams.new()
+	Overlap.FilterType = Enum.RaycastFilterType.Exclude
+	Overlap.FilterDescendantsInstances = { Character, HorseFolder, Model }
+	Overlap.RespectCanCollide = true
+	return #workspace:GetPartBoundsInBox((Model.PrimaryPart :: BasePart).CFrame, Size - Vector3.one * 0.2, Overlap) == 0
+end
+
+local function PlaceInFront(Model: Model, Size: Vector3, Character: Model): boolean
+	local CharacterRoot = Character.PrimaryPart :: BasePart
+	local Direction = CharacterRoot.CFrame.LookVector * Vector3.new(1, 0, 1)
+	Direction = if Direction.Magnitude > 0.01 then Direction.Unit else -Vector3.zAxis
+	if workspace:Raycast(CharacterRoot.Position, Direction * HorseConfig.SpawnDistance, GetGroundParams(Character)) then
+		return false
+	end
+
+	return TryPlace(Model, Size, Character, CharacterRoot.Position + Direction * HorseConfig.SpawnDistance, Direction,
+		HorseConfig.GroundProbeHeight, HorseConfig.GroundProbeDepth)
+end
+
+-- Tries random spots around the player until one has a path back to them; returns that path.
+local function PlaceDistant(Model: Model, Size: Vector3, Character: Model): { Vector3 }?
+	local Root = Model.PrimaryPart :: BasePart
+	for _ = 1, CallSettings.SpawnAttempts do
+		local CharacterRoot = Character.PrimaryPart
+		if not CharacterRoot or not Character.Parent then
+			return nil
+		end
+
+		local Angle = math.random() * math.pi * 2
+		local Distance = CallSettings.SpawnMinimumDistance
+			+ math.random() * (CallSettings.SpawnMaximumDistance - CallSettings.SpawnMinimumDistance)
+		local Position = CharacterRoot.Position + Vector3.new(math.cos(Angle), 0, math.sin(Angle)) * Distance
+		local Direction = ((CharacterRoot.Position - Position) * Vector3.new(1, 0, 1)).Unit
+		if TryPlace(Model, Size, Character, Position, Direction, CallSettings.SpawnProbeHeight, CallSettings.SpawnProbeDepth) then
+			local Goal = HorseCallService:GetGoal(Root.Position, CharacterRoot.Position)
+			local Waypoints = HorseCallService:ComputePath(Root.Size, Root.Position, Goal)
+			if Waypoints then
+				return Waypoints
+			end
+		end
+	end
+
+	return nil
 end
 
 local function UpdateMountPrompt(State: HorseState)
@@ -310,6 +375,9 @@ function HorseService:Mount(Player: Player, Model: Model)
 	if GetOccupant(State, Player) or not State.Prompt.Enabled or not HorseConfig.CanMount(Character) then
 		return
 	end
+	if IsDriver then
+		HorseCallService:Cancel(Model)
+	end
 
 	local Root = Character.PrimaryPart
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
@@ -388,6 +456,7 @@ function HorseService:Despawn(Player: Player)
 	end
 	Horses[Player] = nil
 	HorsesByModel[State.Model] = nil
+	HorseCallService:Cancel(State.Model)
 	State.Model:Destroy()
 	Player:SetAttribute("HorseSpawned", false)
 end
@@ -442,42 +511,24 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	end
 
 	local Template = ReplicatedStorage.Assets.Models.Horses:FindFirstChild(Stats.ModelName) :: Model?
-	local CharacterRoot = Character.PrimaryPart
-	if not Template or not Template:IsA("Model") or not CharacterRoot then
-		return
-	end
-
-	local Direction = CharacterRoot.CFrame.LookVector * Vector3.new(1, 0, 1)
-	Direction = if Direction.Magnitude > 0.01 then Direction.Unit else -Vector3.zAxis
-	local Position = CharacterRoot.Position + Direction * HorseConfig.SpawnDistance
-	local Params = GetGroundParams(Character)
-	if workspace:Raycast(CharacterRoot.Position, Direction * HorseConfig.SpawnDistance, Params) then
-		return
-	end
-
-	local Ground = workspace:Raycast(
-		Position + Vector3.yAxis * HorseConfig.GroundProbeHeight,
-		-Vector3.yAxis * (HorseConfig.GroundProbeHeight + HorseConfig.GroundProbeDepth), Params
-	)
-	if not Ground or Ground.Material == Enum.Material.Water or not HorseGrounding.IsWalkable(Ground.Normal)
-		or Water.GetWaveSurfaceY(Ground.Position, WATER_CONTACT_DEPTH, Ground) then
+	if not Template or not Template:IsA("Model") or not Character.PrimaryPart then
 		return
 	end
 
 	local Model = Template:Clone()
 	local Root, Velocity, Orientation, Size = CreatePhysics(Model)
-	Position = Ground.Position + Vector3.yAxis * (Size.Y * 0.5 + 0.25)
-	Model:PivotTo(CFrame.lookAt(Position, Position + Direction))
-	Orientation.CFrame = Root.CFrame.Rotation
-
-	local Overlap = OverlapParams.new()
-	Overlap.FilterType = Enum.RaycastFilterType.Exclude
-	Overlap.FilterDescendantsInstances = { Character, HorseFolder }
-	Overlap.RespectCanCollide = true
-	if #workspace:GetPartBoundsInBox(Root.CFrame, Size - Vector3.one * 0.2, Overlap) > 0 then
+	local Waypoints = PlaceDistant(Model, Size, Character)
+	if not Waypoints and not PlaceInFront(Model, Size, Character) then
 		Model:Destroy()
 		return
 	end
+
+	-- Finding a path yields; the player may have left, respawned or mounted in the meantime.
+	if not Player.Parent or Player.Character ~= Character or MountedHorses[Player] then
+		Model:Destroy()
+		return
+	end
+	Orientation.CFrame = Root.CFrame.Rotation
 
 	self:Despawn(Player)
 	Model.Name = "Horse_" .. Player.UserId
@@ -510,6 +561,33 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	HorseGrounding.Update(Grounding, 0)
 	CollectionService:AddTag(Model, HorseConfig.Tag)
 	Player:SetAttribute("HorseSpawned", true)
+	HorseCallService:Call(Player, Model, Waypoints)
+end
+
+-- Action wheel: bring the horse over, spawning a new one out of the way when there is none nearby.
+function HorseService:Summon(Player: Player)
+	local State = Horses[Player]
+	local Character = Player.Character
+	local CharacterRoot = Character and Character.PrimaryPart
+	if not State or not CharacterRoot then
+		self:Spawn(Player)
+		return
+	end
+
+	if MountedHorses[Player] or State.Rider then
+		self:Despawn(Player)
+		return
+	end
+
+	local Distance = ((State.Root.Position - CharacterRoot.Position) * Vector3.new(1, 0, 1)).Magnitude
+	if Distance <= CallSettings.DismissDistance then
+		self:Despawn(Player)
+	elseif Distance <= CallSettings.CallRange then
+		State.CoastingVelocity = nil
+		HorseCallService:Call(Player, State.Model)
+	else
+		self:Spawn(Player)
+	end
 end
 
 local function IsInWater(State: HorseState): boolean
@@ -601,6 +679,7 @@ end
 
 function HorseService.KnitInit()
 	DataService = Knit.GetService("DataService")
+	HorseCallService = Knit.GetService("HorseCallService")
 	KnockbackService = Knit.GetService("KnockbackService")
 	WeaponService = Knit.GetService("WeaponService")
 
@@ -636,11 +715,7 @@ function HorseService.KnitStart()
 
 	HorseService.Client.Request:Connect(function(Player: Player, Action: string)
 		if Action == "Toggle" then
-			if Horses[Player] then
-				HorseService:Despawn(Player)
-			else
-				HorseService:Spawn(Player)
-			end
+			HorseService:Summon(Player)
 		elseif Action == "Spawn" then
 			HorseService:Spawn(Player)
 		elseif Action == "Dismount" then
@@ -679,6 +754,18 @@ function HorseService.KnitStart()
 	RunService.PreSimulation:Connect(function(DeltaTime: number)
 		for _, State in Horses do
 			if not State.Rider and State.Root:IsDescendantOf(workspace) then
+				local Stats = HorseConfig.GetTier(State.Tier)
+				local CallVelocity, CallDirection = HorseCallService:Step(State.Model, State.Grounding.Heading,
+					if Stats then Stats.Speed else HorseConfig.Gaits.TrotSpeed)
+				if CallVelocity then
+					local Velocity = HorseGrounding.ConstrainMovement(State.Grounding, CallVelocity, DeltaTime)
+					State.CoastingVelocity = nil
+					State.Velocity.Enabled = true
+					State.Velocity.PlaneVelocity = Vector2.new(Velocity.X, Velocity.Z)
+					HorseGrounding.Update(State.Grounding, DeltaTime, CallDirection, if Stats then Stats.TurnSpeed else nil)
+					continue
+				end
+
 				local Velocity = State.CoastingVelocity
 				if Velocity then
 					local Speed = math.max(0, Velocity.Magnitude - HorseConfig.HitDismount.CoastingDeceleration * DeltaTime)

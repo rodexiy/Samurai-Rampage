@@ -15,6 +15,7 @@ local ShouldFaceAim = require(ReplicatedStorage.Shared.Utils.ShouldFaceAim)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local FirstPersonController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FirstPersonController)
+local HorseCameraFollowController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseCameraFollowController)
 local CameraUtils = require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")
 	:WaitForChild("CameraModule"):WaitForChild("CameraUtils") :: ModuleScript)
 
@@ -107,6 +108,7 @@ local DialogBlend = 0
 local DialogFovCamera: Camera?
 local DialogFovBase: number?
 local DialogFovPresented: number?
+local PresentationOffset = Vector3.zero
 
 local function IsMenuMouseUnlocked(): boolean
 	if Player:GetAttribute("InDialog") or (MenuController and MenuController:IsCursorMenuOpen()) then
@@ -428,6 +430,11 @@ local function ApplyForcedShiftLock()
 	end
 end
 
+-- How far last frame's displayed camera sat from the native camera (shoulder offset, bob, collision).
+function CameraController:GetPresentationOffset(): Vector3
+	return PresentationOffset
+end
+
 function CameraController:GetShoulderSide(): number
 	return SmoothedShoulderSide
 end
@@ -742,6 +749,22 @@ local function ConstrainMountedCamera()
 	end
 end
 
+-- Runs on the native camera result so the swing persists into the next frame's orbit.
+local function FollowMountedCamera(DeltaTime: number)
+	if not Camera or not Character or not RootPart or not IsGameplayCamera()
+		or Camera.CameraType ~= Enum.CameraType.Custom or not HorseConfig.IsMounted(Character)
+		or MountedAim.IsActive(Character) or Character:GetAttribute("LockedOnEnemy") or DialogTarget
+		or FirstPersonController.IsFirstPerson(Camera, Character)
+	then
+		HorseCameraFollowController.Reset()
+		return
+	end
+
+	-- Only forward travel swings the camera: while backing up it holds still, so the stick keeps its direction.
+	local Speed = math.max(0, RootPart.AssemblyLinearVelocity:Dot(RootPart.CFrame.LookVector))
+	Camera.CFrame = HorseCameraFollowController.Apply(Camera.CFrame, Camera.Focus.Position, RootPart.CFrame, Speed, DeltaTime)
+end
+
 local function UpdateShoulderCamera(DeltaTime: number)
 	ApplyForcedShiftLock()
 	SmoothedShoulderSide += (ShoulderSide - SmoothedShoulderSide) * SmoothingAlpha(SHOULDER_RESPONSE, DeltaTime)
@@ -830,6 +853,7 @@ local function UpdateShoulderCamera(DeltaTime: number)
 	AppliedCamera = Camera
 	NativeCFrame = BaseCFrame
 	NativeFocus = Camera.Focus
+	PresentationOffset = Pose.Position - BaseCFrame.Position
 	Camera.Focus = CFrame.new(Focus)
 	Camera.CFrame = Pose
 	PresentedCFrame = Pose
@@ -908,12 +932,14 @@ function CameraController:BindShiftLock()
 
 	RunService:BindToRenderStep("CameraUpdateFirst", Enum.RenderPriority.Camera.Value - 2, PrepareNativeCamera)
 	RunService:BindToRenderStep("MountedAimCamera", Enum.RenderPriority.Camera.Value + 1, ConstrainMountedCamera)
+	RunService:BindToRenderStep("MountedFollowCamera", Enum.RenderPriority.Camera.Value + 1, FollowMountedCamera)
 	RunService:BindToRenderStep("CameraLockUpdate", Enum.RenderPriority.Camera.Value + 2, UpdateCharacterRotation)
 	RunService:BindToRenderStep("CinematicShoulderCamera", Enum.RenderPriority.Camera.Value + 3, UpdateShoulderCamera)
 end
 
 function CameraController:UnbindShiftLock()
 	RunService:UnbindFromRenderStep("MountedAimCamera")
+	RunService:UnbindFromRenderStep("MountedFollowCamera")
 	RunService:UnbindFromRenderStep("CameraLockUpdate")
 	RunService:UnbindFromRenderStep("CameraUpdateFirst")
 	RunService:UnbindFromRenderStep("CinematicShoulderCamera")
@@ -975,6 +1001,7 @@ local function ResetCharacter()
 	CustomOffsetCFrame = nil
 	ShoulderBlend = 0
 	CameraRoll = 0
+	PresentationOffset = Vector3.zero
 	CharacterRotation = nil
 	WasMeleeAttacking = false
 	AttackFacingUntil = 0

@@ -752,6 +752,11 @@ local function InputAction(Action: string, State: Enum.UserInputState, Input: In
 	return if IsBlocked() then Enum.ContextActionResult.Pass else Enum.ContextActionResult.Sink
 end
 
+-- True while drawing a bow or aiming a firearm.
+function BowController:IsAiming(): boolean
+	return Holding and Character ~= nil and Character:GetAttribute("BowEquipped") == true
+end
+
 function BowController:HandleConsoleInput(Action: string, State: Enum.UserInputState)
 	InputAction(Action, State)
 end

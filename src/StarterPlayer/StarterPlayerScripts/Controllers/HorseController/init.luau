@@ -13,6 +13,7 @@ local HorseSteeringController = require(Players.LocalPlayer.PlayerScripts.Client
 local HorseGaitController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseGaitController)
 local HorseAvoidanceController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseAvoidanceController)
 local HorseMountedAnimationController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseMountedAnimationController)
+local HorseReinController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseReinController)
 
 local HorseController = Knit.CreateController({ Name = "HorseController" })
 local LocalPlayer = Players.LocalPlayer
@@ -161,6 +162,23 @@ local function TrackHorse(Instance: Instance)
 	Update()
 end
 
+-- Pulling back reins the horse in and then backs it up, instead of turning it around.
+-- Returns the steering direction and how hard the reins are pulled.
+local function ApplyReins(Root: BasePart, Direction: Vector3): (Vector3, number)
+	local Pull = HorseReinController.GetPull()
+	if Pull <= 0 then
+		return Direction, 0
+	end
+
+	if Gait then
+		HorseGaitController.Cancel(Gait)
+		table.clear(ShiftKeys)
+	end
+	local Heading = if Steering then Steering.Heading else HorseGrounding.HorizontalDirection(Root.CFrame.LookVector)
+
+	return HorseReinController.GetDirection(Heading, if Steering then Steering.Speed else 0), Pull
+end
+
 local function Simulate(DeltaTime: number)
 	local Model = ControlledHorse
 	local Character = LocalPlayer.Character
@@ -189,6 +207,11 @@ local function Simulate(DeltaTime: number)
 	if Direction.Magnitude > 1 then
 		Direction = Direction.Unit
 	end
+	if Direction.Magnitude < 0.01 and Gait and HorseGaitController.IsUrging(Gait, os.clock()) then
+		Direction = if Steering then Steering.Heading else HorseGrounding.HorizontalDirection(Root.CFrame.LookVector)
+	end
+	local Reverse
+	Direction, Reverse = ApplyReins(Root, Direction)
 
 	-- Ground support is raycast-driven; gravity remains free while airborne.
 	Velocity.Enabled = true
@@ -202,12 +225,14 @@ local function Simulate(DeltaTime: number)
 		local SpeedMultiplier = if Gait then HorseGaitController.Update(Gait, DeltaTime, os.clock(), Direction.Magnitude > 0.01)
 			else HorseConfig.Gaits.TrotSpeed / Stats.Speed
 		local AvoidanceMultiplier = 1
-		if Avoidance then
+		-- Avoidance looks ahead of the horse, which is the wrong way while backing up.
+		if Avoidance and Reverse <= 0 then
 			Direction, AvoidanceMultiplier = HorseAvoidanceController.Update(Avoidance, Grounding, Direction,
 				math.max(Steering.Speed, Stats.Speed * SpeedMultiplier), DeltaTime)
 		end
 		local Movement = HorseSteeringController.Update(Steering, Root.CFrame, Root.AssemblyLinearVelocity,
-			Direction, Stats, DeltaTime, Grounding.Grounded, Root.AssemblyAngularVelocity, SpeedMultiplier * AvoidanceMultiplier)
+			Direction, Stats, DeltaTime, Grounding.Grounded, Root.AssemblyAngularVelocity, SpeedMultiplier * AvoidanceMultiplier,
+			Reverse)
 		local Travel = HorseGrounding.ConstrainMovement(Grounding, Movement, DeltaTime)
 		Velocity.PlaneVelocity = Vector2.new(Travel.X, Travel.Z)
 		Grounding.Heading = Steering.Heading
@@ -226,6 +251,7 @@ function HorseController.KnitStart()
 	HorseService = Knit.GetService("HorseService")
 	DeviceController:RegisterAction("DismountHorse", "Dismount", UDim2.fromScale(0.925, 0.9))
 	DeviceController:RegisterAction("HorseGait", "Galopar", UDim2.fromScale(0.625, 0.9))
+	HorseReinController.Start()
 
 	CollectionService:GetInstanceAddedSignal(HorseConfig.Tag):Connect(TrackHorse)
 	CollectionService:GetInstanceRemovedSignal(HorseConfig.Tag):Connect(function(Instance: Instance)

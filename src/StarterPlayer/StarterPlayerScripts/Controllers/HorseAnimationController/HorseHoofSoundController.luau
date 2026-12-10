@@ -110,8 +110,10 @@ end
 function HorseHoofSoundController.Update(State: State, Foot: Contact, Root: BasePart, Params: RaycastParams,
 	Speed: number, Sprint: number, DeltaTime: number): RaycastResult?
 	State.Elapsed += DeltaTime
+	-- The cycle wraps once per stride, either way round: a backing horse plays its stride in reverse.
 	local Landed = if Foot.SolverEnabled then State.WasSwing and not Foot.InSwing and Foot.Grounded
-		else State.PreviousCycle ~= nil and Foot.Cycle < State.PreviousCycle and Speed > HorseConfig.Animation.MoveThreshold
+		else State.PreviousCycle ~= nil and math.abs(Foot.Cycle - State.PreviousCycle) > 0.5
+			and Speed > HorseConfig.Animation.MoveThreshold
 	State.PreviousCycle = Foot.Cycle
 	State.WasSwing = Foot.InSwing
 	if not Landed or State.Elapsed - State.LastStep < Settings.MinimumInterval then
