@@ -41,6 +41,17 @@ local BowConfig = {
 	SwayGrowth = 1.2,
 	CameraSwayScale = 0.22,
 	CameraSwayResponse = 8,
+	-- Light gamepad/touch assist: eases the camera towards a target already near the crosshair while aiming.
+	-- Other ranged weapons copy this table; override it in their config to tune them apart.
+	AimAssist = {
+		MaxDistance = 250,
+		MinimumAngle = math.rad(4),
+		TargetRadius = 3.5,
+		StickyMultiplier = 1.5,
+		Response = 5,
+		MaximumTurnRate = math.rad(35),
+		MaximumPitch = math.rad(80),
+	},
 	AimPose = {
 		MaximumPitch = math.rad(85),
 		TorsoPitchFraction = 0.25,

@@ -108,6 +108,7 @@ local DialogBlend = 0
 local DialogFovCamera: Camera?
 local DialogFovBase: number?
 local DialogFovPresented: number?
+local PresentationOffset = Vector3.zero
 
 local function IsMenuMouseUnlocked(): boolean
 	if Player:GetAttribute("InDialog") or (MenuController and MenuController:IsCursorMenuOpen()) then
@@ -427,6 +428,11 @@ local function ApplyForcedShiftLock()
 	else
 		ReleaseForcedMouse()
 	end
+end
+
+-- How far last frame's displayed camera sat from the native camera (shoulder offset, bob, collision).
+function CameraController:GetPresentationOffset(): Vector3
+	return PresentationOffset
 end
 
 function CameraController:GetShoulderSide(): number
@@ -846,6 +852,7 @@ local function UpdateShoulderCamera(DeltaTime: number)
 	AppliedCamera = Camera
 	NativeCFrame = BaseCFrame
 	NativeFocus = Camera.Focus
+	PresentationOffset = Pose.Position - BaseCFrame.Position
 	Camera.Focus = CFrame.new(Focus)
 	Camera.CFrame = Pose
 	PresentedCFrame = Pose
@@ -993,6 +1000,7 @@ local function ResetCharacter()
 	CustomOffsetCFrame = nil
 	ShoulderBlend = 0
 	CameraRoll = 0
+	PresentationOffset = Vector3.zero
 	CharacterRotation = nil
 	WasMeleeAttacking = false
 	AttackFacingUntil = 0
