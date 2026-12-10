@@ -40,12 +40,14 @@ local Nodes: { [string]: NodeVisual } = {}
 local Connections: { ConnectionVisual } = {}
 local NodeParts: { [Instance]: string } = {}
 local BackdropParts: { Part } = {}
-local BackdropColor: Color3Value
-local BackdropTween: Tween?
-local DEFAULT_BACKDROP_COLOR = Color3.new(0, 0, 0)
+local BackgroundEmitters: { ParticleEmitter } = {}
+local SceneColor: Color3Value
+local SceneColorTween: Tween?
+local DEFAULT_SCENE_COLOR = Color3.new(0, 0, 0)
 local BACKDROP_COLOR_STRENGTH = 0.42
-local BACKDROP_TWEEN_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-local BackdropTarget = DEFAULT_BACKDROP_COLOR
+local BACKGROUND_LIGHTEN_AMOUNT = 0.3
+local SCENE_COLOR_TWEEN_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+local SceneColorTarget = DEFAULT_SCENE_COLOR
 local PickParams = RaycastParams.new()
 PickParams.FilterType = Enum.RaycastFilterType.Include
 PickParams.IgnoreWater = true
@@ -156,22 +158,58 @@ local function MakePart(Name: string, Size: Vector3, Transform: CFrame, Color: C
 	return Part
 end
 
-local function SetBackdropColor(Color: Color3)
-	if Screen.Enabled and Color == BackdropTarget then
+local function GetBackgroundParticleColor(Color: Color3): ColorSequence
+	return ColorSequence.new(Color:Lerp(Color3.new(1, 1, 1), BACKGROUND_LIGHTEN_AMOUNT))
+end
+
+local function MakeBackgroundEffect()
+	local SkillTreeEffects = ReplicatedStorage.Assets.VFX:FindFirstChild("SkillTree")
+	local Template = SkillTreeEffects and SkillTreeEffects:FindFirstChild("Background")
+	if not Template or not Template:IsA("BasePart") then
 		return
 	end
 
-	if BackdropTween then
-		BackdropTween:Cancel()
-		BackdropTween = nil
+	local Effect = Template:Clone()
+	local Center = (Minimum + Maximum) / 2
+	local Span = Maximum - Minimum
+	local Padding = 4 * SPACING
+	Effect.Size = Vector3.new(
+		math.max(Effect.Size.X, Span.X + Padding),
+		math.max(Effect.Size.Y, Padding),
+		math.max(Effect.Size.Z, Span.Y + Padding)
+	)
+	Effect.CFrame = CFrame.new(SCENE_ORIGIN + Vector3.new(Center.X, 0, Center.Y))
+	Effect.Anchored = true
+	Effect.CanCollide = false
+	Effect.CanTouch = false
+	Effect.CanQuery = false
+	Effect.CastShadow = false
+
+	local Color = GetBackgroundParticleColor(SceneColor.Value)
+	for _, Emitter in Effect:QueryDescendants("ParticleEmitter") :: { ParticleEmitter } do
+		Emitter.Color = Color
+		table.insert(BackgroundEmitters, Emitter)
 	end
-	BackdropTarget = Color
+
+	Effect.Parent = World
+end
+
+local function SetSceneColor(Color: Color3)
+	if Screen.Enabled and Color == SceneColorTarget then
+		return
+	end
+
+	if SceneColorTween then
+		SceneColorTween:Cancel()
+		SceneColorTween = nil
+	end
+	SceneColorTarget = Color
 
 	if Screen.Enabled then
-		BackdropTween = TweenService:Create(BackdropColor, BACKDROP_TWEEN_INFO, { Value = Color })
-		BackdropTween:Play()
+		SceneColorTween = TweenService:Create(SceneColor, SCENE_COLOR_TWEEN_INFO, { Value = Color })
+		SceneColorTween:Play()
 	else
-		BackdropColor.Value = Color
+		SceneColor.Value = Color
 	end
 end
 
@@ -621,7 +659,7 @@ end
 
 function SkillTreeSceneController:CloseScene()
 	PreviousView = nil
-	SetBackdropColor(DEFAULT_BACKDROP_COLOR)
+	SetSceneColor(DEFAULT_SCENE_COLOR)
 	local SceneLighting = Lighting :: any
 	self:StopInput()
 	ContextActionService:UnbindAction(GAMEPAD_BINDING)
@@ -676,12 +714,17 @@ function SkillTreeSceneController:Create(Gui: ScreenGui, Callback: (string) -> (
 	PickParams.FilterDescendantsInstances = { World }
 	World:SetAttribute("SceneOrigin", SCENE_ORIGIN)
 
-	BackdropColor = Instance.new("Color3Value")
-	BackdropColor.Value = DEFAULT_BACKDROP_COLOR
-	BackdropColor.Changed:Connect(function()
-		local Color = BackdropColor.Value
+	SceneColor = Instance.new("Color3Value")
+	SceneColor.Value = DEFAULT_SCENE_COLOR
+	SceneColor.Changed:Connect(function(Color: Color3)
+		local BackdropColor = DEFAULT_SCENE_COLOR:Lerp(Color, BACKDROP_COLOR_STRENGTH)
 		for _, Part in BackdropParts do
-			Part.Color = Color
+			Part.Color = BackdropColor
+		end
+
+		local ParticleColor = GetBackgroundParticleColor(Color)
+		for _, Emitter in BackgroundEmitters do
+			Emitter.Color = ParticleColor
 		end
 	end)
 
@@ -748,6 +791,7 @@ function SkillTreeSceneController:Clear()
 	table.clear(NodeParts)
 	table.clear(Connections)
 	table.clear(BackdropParts)
+	table.clear(BackgroundEmitters)
 	Selected = nil
 	Minimum = Vector2.zero
 	Maximum = Vector2.zero
@@ -951,10 +995,7 @@ function SkillTreeSceneController:Select(Name: string?)
 	end
 
 	local SelectedNode = Name and Nodes[Name]
-	local Color = if SelectedNode
-		then DEFAULT_BACKDROP_COLOR:Lerp(SelectedNode.Color, BACKDROP_COLOR_STRENGTH)
-		else DEFAULT_BACKDROP_COLOR
-	SetBackdropColor(Color)
+	SetSceneColor(if SelectedNode then SelectedNode.Color else DEFAULT_SCENE_COLOR)
 
 	self:Render()
 end
@@ -1005,6 +1046,7 @@ end
 function SkillTreeSceneController:Finish()
 	-- Tile the enclosure because Roblox clamps a BasePart dimension to 2048 studs.
 	local Axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
+	local BackdropColor = DEFAULT_SCENE_COLOR:Lerp(SceneColor.Value, BACKDROP_COLOR_STRENGTH)
 	for Index, Normal in Axes do
 		local TangentA = Axes[Index % 3 + 1]
 		local TangentB = Axes[(Index + 1) % 3 + 1]
@@ -1013,21 +1055,14 @@ function SkillTreeSceneController:Finish()
 			for _, First in { -1, 1 } do
 				for _, Second in { -1, 1 } do
 					local Position = Normal * Sign * 2000 + TangentA * First * 1000 + TangentB * Second * 1000
-					local Part = MakePart("BlackBackdrop", Size, CFrame.new(Position), BackdropColor.Value)
+					local Part = MakePart("BlackBackdrop", Size, CFrame.new(Position), BackdropColor)
 					table.insert(BackdropParts, Part)
 				end
 			end
 		end
 	end
-	local Center = (Minimum + Maximum) / 2
-	local Span = Maximum - Minimum + Vector2.new(2000, 2000)
 
-	for X = math.floor((Minimum.X - 36) / SPACING) * SPACING, Maximum.X + 36, SPACING do
-		MakePart("Grid", Vector3.new(0.035, 0.035, Span.Y), CFrame.new(X, -0.15, Center.Y), Color3.fromRGB(9, 9, 20))
-	end
-	for Z = math.floor((Minimum.Y - 36) / SPACING) * SPACING, Maximum.Y + 36, SPACING do
-		MakePart("Grid", Vector3.new(Span.X, 0.035, 0.035), CFrame.new(Center.X, -0.15, Z), Color3.fromRGB(9, 9, 20))
-	end
+	MakeBackgroundEffect()
 	self:ResetView()
 end
 

@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,17 +19,30 @@ local FALL_DISTANCE = 120
 local DROP_SPEED = 180
 local DROP_CLEARANCE = 0.75
 local AUDIO_SAMPLE_INTERVAL = 0.25
-local INDOOR_VOLUME = 0.4
-local INDOOR_HIGH_GAIN = -16
-local INDOOR_MID_GAIN = -6
+local COVERED_HIGH_GAIN = -7
+local COVERED_MID_GAIN = -1
+local INDOOR_HIGH_GAIN = -18
+local INDOOR_MID_GAIN = -4
+local RAIN_INTERIOR_TAG = "RainInterior"
 local MIX_TRANSITION = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local ROOF_RAY = Vector3.yAxis * 64
+local WALL_RAY_LENGTH = 24
 local COVER_SAMPLE_OFFSETS = {
 	Vector3.zero,
 	Vector3.xAxis * 6,
 	-Vector3.xAxis * 6,
 	Vector3.zAxis * 6,
 	-Vector3.zAxis * 6,
+}
+local WALL_DIRECTIONS = {
+	Vector3.xAxis,
+	-Vector3.xAxis,
+	Vector3.zAxis,
+	-Vector3.zAxis,
+	(Vector3.xAxis + Vector3.zAxis).Unit,
+	(Vector3.xAxis - Vector3.zAxis).Unit,
+	(-Vector3.xAxis + Vector3.zAxis).Unit,
+	(-Vector3.xAxis - Vector3.zAxis).Unit,
 }
 
 type Sample = {
@@ -70,6 +84,45 @@ local function getCoverage(Position: Vector3, Params: RaycastParams): number
 	return Covered / #COVER_SAMPLE_OFFSETS
 end
 
+local function isInRainInterior(Position: Vector3): boolean
+	for _, Volume in CollectionService:GetTagged(RAIN_INTERIOR_TAG) do
+		if Volume:IsA("BasePart") and Volume:IsDescendantOf(workspace) then
+			local Offset = Volume.CFrame:PointToObjectSpace(Position)
+			local HalfSize = Volume.Size / 2
+			if math.abs(Offset.X) <= HalfSize.X and math.abs(Offset.Y) <= HalfSize.Y and math.abs(Offset.Z) <= HalfSize.Z then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+local function getAudioMix(Position: Vector3?, Params: RaycastParams): (number, number)
+	if not Position then
+		return 0, 0
+	end
+	if isInRainInterior(Position) then
+		return INDOOR_HIGH_GAIN, INDOOR_MID_GAIN
+	end
+
+	local Coverage = getCoverage(Position, Params)
+	if Coverage == 0 then
+		return 0, 0
+	end
+
+	local Walls = 0
+	for _, Direction in WALL_DIRECTIONS do
+		if workspace:Raycast(Position, Direction * WALL_RAY_LENGTH, Params) then
+			Walls += 1
+		end
+	end
+
+	local Enclosure = math.max(0, 2 * Walls / #WALL_DIRECTIONS - 1)
+	return (COVERED_HIGH_GAIN + (INDOOR_HIGH_GAIN - COVERED_HIGH_GAIN) * Enclosure) * Coverage,
+		(COVERED_MID_GAIN + (INDOOR_MID_GAIN - COVERED_MID_GAIN) * Enclosure) * Coverage
+end
+
 local function startAudio(
 	Template: Sound,
 	Position: Vector3?,
@@ -81,47 +134,32 @@ local function startAudio(
 	Equalizer.LowGain = 0
 	Equalizer.Parent = Sound
 
-	local OutdoorVolume = Sound.Volume
-	local Coverage = if Position then getCoverage(Position, Params) else 0
-	local VolumeTween: Tween?
+	local HighGain, MidGain = getAudioMix(Position, Params)
 	local EqualizerTween: Tween?
 
-	local function volumeFor(Cover: number): number
-		return OutdoorVolume * (1 + (INDOOR_VOLUME - 1) * Cover)
-	end
-
-	Sound.Volume = volumeFor(Coverage)
-	Equalizer.HighGain = INDOOR_HIGH_GAIN * Coverage
-	Equalizer.MidGain = INDOOR_MID_GAIN * Coverage
+	Equalizer.HighGain = HighGain
+	Equalizer.MidGain = MidGain
 	Sound.Parent = SoundService
 	Sound:Play()
 
 	local function update(Listener: Vector3)
-		local Target = getCoverage(Listener, Params)
-		if Target == Coverage then
+		local TargetHigh, TargetMid = getAudioMix(Listener, Params)
+		if TargetHigh == HighGain and TargetMid == MidGain then
 			return
 		end
-		Coverage = Target
+		HighGain, MidGain = TargetHigh, TargetMid
 
-		if VolumeTween then
-			VolumeTween:Cancel()
-		end
 		if EqualizerTween then
 			EqualizerTween:Cancel()
 		end
-		VolumeTween = TweenService:Create(Sound, MIX_TRANSITION, { Volume = volumeFor(Target) })
 		EqualizerTween = TweenService:Create(Equalizer, MIX_TRANSITION, {
-			HighGain = INDOOR_HIGH_GAIN * Target,
-			MidGain = INDOOR_MID_GAIN * Target,
+			HighGain = TargetHigh,
+			MidGain = TargetMid,
 		})
-		VolumeTween:Play()
 		EqualizerTween:Play()
 	end
 
 	local function stop()
-		if VolumeTween then
-			VolumeTween:Cancel()
-		end
 		if EqualizerTween then
 			EqualizerTween:Cancel()
 		end

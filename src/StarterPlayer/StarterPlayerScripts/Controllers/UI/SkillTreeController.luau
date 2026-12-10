@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.SkillTreeConfig)
@@ -12,6 +13,7 @@ local SkillTreeService
 local HotbarController
 local SceneController
 local MenuController
+local SoundEffectController
 local SkillTree: ScreenGui
 local Description: Frame
 local DescriptionText: TextLabel
@@ -25,6 +27,10 @@ local UnlockedFolder: Folder?
 local Unlocking = false
 local ROOT_RADIUS = 42
 local RING_SPACING = 32
+
+local UnlockSound = Instance.new("Sound")
+UnlockSound.Name = "SkillTreeUnlock"
+UnlockSound.SoundId = "rbxassetid://71363438207323"
 
 function SkillTreeController:IsSkillUnlocked(SkillName: string): boolean
 	if SkillName == "No Run Stamina Drain" or SkillName == "No Climb Stamina Drain" then
@@ -311,6 +317,7 @@ function SkillTreeController:UnlockSkillButton()
 		local Success = SkillTreeService:UnlockNode(SelectedNodeName)
 		Unlocking = false
 		if Success then
+			SoundEffectController:PlaySoundEffect(UnlockSound, true, SoundService)
 			self:RefreshNodes()
 		end
 	end
@@ -333,6 +340,7 @@ function SkillTreeController.KnitInit()
 	HotbarController = Knit.GetController("HotbarController")
 	SceneController = Knit.GetController("SkillTreeSceneController")
 	MenuController = Knit.GetController("MenuController")
+	SoundEffectController = Knit.GetController("SoundEffectController")
 end
 
 function SkillTreeController.KnitStart()

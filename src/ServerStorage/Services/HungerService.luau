@@ -12,6 +12,7 @@ local ItemService
 local DialogService
 local DebounceService
 local ValuesService
+local RenderService
 
 local FOOD_COOLDOWN = 1
 local ActiveSeconds: { [Player]: number } = {}
@@ -153,6 +154,7 @@ function HungerService:Eat(Player: Player, Character: Model)
 	InventoryService:RemoveItemFromPlayer(Player, Stack.Name, 1, false, StackId)
 	ActiveSeconds[Player] = nil
 	ApplyHunger(Player, Data, math.min(Hunger + Item.HungerRestore, HungerConfig.MaxHunger))
+	RenderService:RenderForPlayer(Player, "Misc", "Eat", { Character = Character })
 end
 
 function HungerService.KnitInit()
@@ -162,6 +164,7 @@ function HungerService.KnitInit()
 	DialogService = Knit.GetService("DialogService")
 	DebounceService = Knit.GetService("DebounceService")
 	ValuesService = Knit.GetService("ValuesService")
+	RenderService = Knit.GetService("RenderService")
 end
 
 function HungerService.KnitStart()

@@ -280,7 +280,12 @@ function MenuController:CloseActiveInterface(IgnoredGui: ScreenGui?): boolean
 		end
 	end
 
-	if Selected then
+	local Character = Player.Character
+	if (SelectedGui and SelectedGui.Name == "Meditate")
+		or (not SelectedGui and Character and Character:GetAttribute("Meditating"))
+	then
+		self:CloseMenu("Meditate")
+	elseif Selected then
 		Selected.Callback()
 	elseif SelectedGui then
 		HotbarController:CancelSlotSelection()

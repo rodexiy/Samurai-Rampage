@@ -1,13 +1,55 @@
 local Debris = game:GetService("Debris")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
+local AnimationController = Knit.GetController("AnimationController")
 local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
 
 local Misc = {}
-local NumberIndicator = require(game.ReplicatedStorage.Shared.Utils.NumberIndicator)
+local NumberIndicator = require(ReplicatedStorage.Shared.Utils.NumberIndicator)
 
-local MiscVFX = game.ReplicatedStorage.Assets.VFX.Misc
+local MiscVFX = ReplicatedStorage.Assets.VFX.Misc
+local EatAnimation = Instance.new("Animation")
+EatAnimation.Name = "Eat"
+EatAnimation.AnimationId = "rbxassetid://137359406756044"
+
+local EatSounds = Instance.new("Folder")
+for _, SoundId in { "rbxassetid://118931857756437", "rbxassetid://97093811897939" } do
+	local Sound = Instance.new("Sound")
+	Sound.SoundId = SoundId
+	Sound.Volume = 1
+	Sound.Parent = EatSounds
+end
+
+function Misc.Eat(RenderData: { Character: Model })
+	local Character = RenderData.Character
+	if Character ~= Players.LocalPlayer.Character then
+		return
+	end
+
+	SoundEffectController:PlayRandomFromFolder(EatSounds, true, Character)
+
+	local Animator = AnimationController:GetAnimator(Character) :: Animator?
+	if not Animator then
+		return
+	end
+
+	local Track = Animator:GetTrackByAnimationId(EatAnimation.AnimationId)
+	if not Track then
+		Track = Animator:LoadAnimation(EatAnimation)
+		Track.Priority = Enum.AnimationPriority.Action
+		Track.Looped = false
+	end
+
+	if Track.IsPlaying then
+		Track.TimePosition = 0
+	else
+		Track:Play()
+	end
+end
+
 function Misc.LevelUp(RenderData)
 	local CharacterToRender = RenderData.Character
 
