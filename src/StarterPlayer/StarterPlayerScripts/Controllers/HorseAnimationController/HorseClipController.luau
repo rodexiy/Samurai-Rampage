@@ -95,8 +95,14 @@ local function WantsGrazing(State: State, Root: BasePart, Params: RaycastParams,
 	return false
 end
 
+-- A negative speed means the horse is backing up, so the stride plays in reverse.
 local function GetPlaybackSpeed(Name: Clip, Speed: number, Scale: number): number
-	return if Name == "Grazing" then 1 else math.clamp(Speed / (Settings[Name].Speed * Scale), 0.3, 1.85)
+	if Name == "Grazing" then
+		return 1
+	end
+
+	local Rate = math.clamp(math.abs(Speed) / (Settings[Name].Speed * Scale), 0.3, 1.85)
+	return if Speed < 0 then -Rate else Rate
 end
 
 function HorseClipController.Update(State: State, Root: BasePart, Params: RaycastParams, Now: number, Locomotion: Locomotion?,

@@ -760,7 +760,8 @@ local function FollowMountedCamera(DeltaTime: number)
 		return
 	end
 
-	local Speed = (RootPart.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
+	-- Only forward travel swings the camera: while backing up it holds still, so the stick keeps its direction.
+	local Speed = math.max(0, RootPart.AssemblyLinearVelocity:Dot(RootPart.CFrame.LookVector))
 	Camera.CFrame = HorseCameraFollowController.Apply(Camera.CFrame, Camera.Focus.Position, RootPart.CFrame, Speed, DeltaTime)
 end
 

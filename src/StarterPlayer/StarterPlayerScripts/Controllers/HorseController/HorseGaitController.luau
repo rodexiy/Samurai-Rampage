@@ -36,6 +36,11 @@ function HorseGaitController.SetHeld(State: State, Held: boolean, Now: number)
 	State.LastTap = Now
 end
 
+-- Pressing the gallop button urges the horse on by itself, without any stick input.
+function HorseGaitController.IsUrging(State: State, Now: number): boolean
+	return State.Held or State.Boost > 0 or Now - State.LastTap <= Settings.UrgeDuration
+end
+
 function HorseGaitController.Cancel(State: State)
 	State.Held = false
 	State.Boost = 0

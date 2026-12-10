@@ -126,6 +126,8 @@ export type Rig = {
 	Scale: number,
 	Phase: number,
 	Speed: number,
+	-- 1 while walking forward, -1 while backing up.
+	Direction: number,
 	Gallop: number,
 	Sprint: number,
 	Frequency: number,
@@ -385,7 +387,7 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		Motion = HorseMotionController.Create(), MotionTime = 0,
 		Poses = Poses, Original = Original, Feet = {}, Targets = Targets, Params = Params, Scale = Scale,
 		SpeedEffect = HorseMovementEffectsController.CreateSpeed(Targets, Scale),
-		Phase = 0, Speed = 0, Gallop = 0, Sprint = 0, Frequency = Settings.MinimumFrequency,
+		Phase = 0, Speed = 0, Direction = 1, Gallop = 0, Sprint = 0, Frequency = Settings.MinimumFrequency,
 		Velocity = Vector3.zero, Quality = -1, Elapsed = 0, ProbeElapsed = 0,
 		LastFrame = Root.CFrame, Normal = Vector3.yAxis, BodyOffset = 0, GaitBounce = 0, BalanceOffset = 0,
 		Balance = HorseBalanceController.Create(),
@@ -580,7 +582,8 @@ local function GetSwingPosition(Rig: Rig, Foot: Foot): Vector3
 		end
 		local Distance = if Foot.Front then Blend(Settings.FrontLeg.SwingReach, Running.FrontSwingReach, Rig.Sprint)
 			else Running.BackSwingReach * Rig.Sprint
-		Position -= Vector3.zAxis * Reach * Distance * Rig.Scale
+		-- The stride reaches toward the direction of travel, behind the body while backing up.
+		Position -= Vector3.zAxis * Reach * Distance * Rig.Scale * Rig.Direction
 	end
 	-- Preserve the contact endpoints on slopes; only constrain overshoot between them.
 	local ForwardLimit = if Foot.Front then Settings.FrontLeg.MaximumForwardReach else Settings.MaximumForwardReach
@@ -1081,6 +1084,11 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 	Rig.Velocity = Rig.Velocity:Lerp(Measured, Response)
 	local HorizontalSpeed = (Measured * Vector3.new(1, 0, 1)).Magnitude
 	Rig.Speed += (HorizontalSpeed - Rig.Speed) * Response
+	-- Keep the last travel direction while nearly stopped, so the stride does not flicker.
+	local ForwardSpeed = Measured:Dot(Frame.LookVector)
+	if math.abs(ForwardSpeed) > Settings.MoveThreshold then
+		Rig.Direction = if ForwardSpeed < 0 then -1 else 1
+	end
 	local WasResting = Rig.Resting
 	Rig.Resting = HorizontalSpeed < Settings.MoveThreshold and Rig.Speed < Settings.Idle.BlendSpeed
 	if WasResting and not Rig.Resting then
@@ -1102,7 +1110,8 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 		Locomotion = if Galloping then "Run" else "Walk"
 	end
 	local PreviousClip = Rig.Clips.Active
-	local UsingClip = HorseClipController.Update(Rig.Clips, Rig.Root, Rig.Params, Now, Locomotion, Rig.Resting, Rig.Speed, Rig.Scale)
+	local UsingClip = HorseClipController.Update(Rig.Clips, Rig.Root, Rig.Params, Now, Locomotion, Rig.Resting,
+		Rig.Speed * Rig.Direction, Rig.Scale)
 	local ClipChanged = PreviousClip ~= Rig.Clips.Active
 	if UsingClip ~= Rig.UsingClip then
 		Rig.UsingClip = UsingClip

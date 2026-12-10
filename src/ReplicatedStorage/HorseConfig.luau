@@ -31,6 +31,8 @@ local HorseConfig = {
 		BoostDecay = 0.3,
 		TransitionUp = 1.2,
 		TransitionDown = 0.18,
+		-- Without stick input, the horse keeps going forward this long after the gallop button was pressed.
+		UrgeDuration = 1.5,
 		AnimationStartRatio = 0.44,
 		AnimationFullRatio = 0.7,
 	},
@@ -68,6 +70,46 @@ local HorseConfig = {
 	MountedAim = {
 		MaximumYaw = math.rad(75),
 		TorsoResponse = 14,
+	},
+	-- Reins: pulling the left stick back (or holding S) slows the horse down, then backs it up once it stops.
+	Rein = {
+		Deadzone = 0.3,
+		BackRatio = 0.7,
+		-- A light pull still brakes this hard (fraction of HorseConfig.Braking).
+		MinimumBrake = 0.35,
+		SteerAngle = math.rad(60),
+		-- Back input within this angle of straight back reads as straight back.
+		StraightAngle = math.rad(25),
+		ReverseSpeed = 5,
+		ReverseAcceleration = 10,
+		-- Below this forward speed, sideways input steers as if backing up.
+		ReverseStartSpeed = 0.5,
+		BackKeys = { Enum.KeyCode.S, Enum.KeyCode.Down },
+		LeftKeys = { Enum.KeyCode.A, Enum.KeyCode.Left },
+		RightKeys = { Enum.KeyCode.D, Enum.KeyCode.Right },
+	},
+	-- Calling the horse from the action wheel: it appears out of the way and runs to the owner.
+	Call = {
+		SpawnMinimumDistance = 45,
+		SpawnMaximumDistance = 70,
+		SpawnAttempts = 8,
+		SpawnProbeHeight = 60,
+		SpawnProbeDepth = 160,
+		CallRange = 300,
+		DismissDistance = 12,
+		ArriveDistance = 7,
+		WaypointReach = 5,
+		WaypointSpacing = 6,
+		RepathDistance = 12,
+		RepathInterval = 1,
+		StuckTime = 2,
+		StuckDistance = 2,
+		MaximumFailures = 3,
+		Timeout = 40,
+		SpeedRatio = 0.85,
+		SlowdownDistance = 18,
+		MinimumSpeed = 8,
+		MinimumAlignment = 0.25,
 	},
 	-- Camera that swings back behind the horse while riding.
 	CameraFollow = {
