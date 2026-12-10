@@ -15,6 +15,7 @@ local ShouldFaceAim = require(ReplicatedStorage.Shared.Utils.ShouldFaceAim)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local FirstPersonController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FirstPersonController)
+local HorseCameraFollowController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseCameraFollowController)
 local CameraUtils = require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")
 	:WaitForChild("CameraModule"):WaitForChild("CameraUtils") :: ModuleScript)
 
@@ -742,6 +743,21 @@ local function ConstrainMountedCamera()
 	end
 end
 
+-- Runs on the native camera result so the swing persists into the next frame's orbit.
+local function FollowMountedCamera(DeltaTime: number)
+	if not Camera or not Character or not RootPart or not IsGameplayCamera()
+		or Camera.CameraType ~= Enum.CameraType.Custom or not HorseConfig.IsMounted(Character)
+		or MountedAim.IsActive(Character) or Character:GetAttribute("LockedOnEnemy") or DialogTarget
+		or FirstPersonController.IsFirstPerson(Camera, Character)
+	then
+		HorseCameraFollowController.Reset()
+		return
+	end
+
+	local Speed = (RootPart.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
+	Camera.CFrame = HorseCameraFollowController.Apply(Camera.CFrame, Camera.Focus.Position, RootPart.CFrame, Speed, DeltaTime)
+end
+
 local function UpdateShoulderCamera(DeltaTime: number)
 	ApplyForcedShiftLock()
 	SmoothedShoulderSide += (ShoulderSide - SmoothedShoulderSide) * SmoothingAlpha(SHOULDER_RESPONSE, DeltaTime)
@@ -908,12 +924,14 @@ function CameraController:BindShiftLock()
 
 	RunService:BindToRenderStep("CameraUpdateFirst", Enum.RenderPriority.Camera.Value - 2, PrepareNativeCamera)
 	RunService:BindToRenderStep("MountedAimCamera", Enum.RenderPriority.Camera.Value + 1, ConstrainMountedCamera)
+	RunService:BindToRenderStep("MountedFollowCamera", Enum.RenderPriority.Camera.Value + 1, FollowMountedCamera)
 	RunService:BindToRenderStep("CameraLockUpdate", Enum.RenderPriority.Camera.Value + 2, UpdateCharacterRotation)
 	RunService:BindToRenderStep("CinematicShoulderCamera", Enum.RenderPriority.Camera.Value + 3, UpdateShoulderCamera)
 end
 
 function CameraController:UnbindShiftLock()
 	RunService:UnbindFromRenderStep("MountedAimCamera")
+	RunService:UnbindFromRenderStep("MountedFollowCamera")
 	RunService:UnbindFromRenderStep("CameraLockUpdate")
 	RunService:UnbindFromRenderStep("CameraUpdateFirst")
 	RunService:UnbindFromRenderStep("CinematicShoulderCamera")

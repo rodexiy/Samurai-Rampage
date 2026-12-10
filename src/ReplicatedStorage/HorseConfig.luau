@@ -69,6 +69,14 @@ local HorseConfig = {
 		MaximumYaw = math.rad(75),
 		TorsoResponse = 14,
 	},
+	-- Camera that swings back behind the horse while riding.
+	CameraFollow = {
+		MinimumSpeed = 4,
+		FullSpeed = 28,
+		Response = 3,
+		ManualDelay = 1.5,
+		ManualThreshold = math.rad(0.05),
+	},
 	RiderAnimations = {
 		Idle = "rbxassetid://73693905277613",
 		Running = "rbxassetid://116448018213404",
