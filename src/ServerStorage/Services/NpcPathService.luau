@@ -533,9 +533,19 @@ function NpcPathService:Cancel(Character: Model)
 	end
 end
 
+function NpcPathService:GetPathsFolder(): Folder?
+	local WorkspacePaths = workspace:FindFirstChild("NPCPaths")
+	if WorkspacePaths and WorkspacePaths:IsA("Folder") then
+		return WorkspacePaths
+	end
+
+	local ReplicatedPaths = ReplicatedStorage:FindFirstChild("NPCPaths")
+	return if ReplicatedPaths and ReplicatedPaths:IsA("Folder") then ReplicatedPaths else nil
+end
+
 function NpcPathService.KnitInit()
-	local Folder = workspace:FindFirstChild("NPCPaths")
-	if not Folder or not Folder:IsA("Folder") then
+	local Folder = NpcPathService:GetPathsFolder()
+	if not Folder or Folder.Parent ~= workspace then
 		return
 	end
 
