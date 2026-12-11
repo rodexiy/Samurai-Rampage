@@ -13,9 +13,11 @@ type HotbarSlot = {
 	Index: TextLabel,
 	Amount: TextLabel,
 	Cooldown: Frame,
+	Trim: ImageLabel?,
 	Stroke: UIStroke?,
 	TextColor: Color3,
 	IndexColor: Color3,
+	TrimColor: Color3?,
 	StrokeColor: Color3?,
 	Tool: Tool?,
 	Character: Model?,
@@ -70,7 +72,7 @@ local KeysDisplay = {
 	[Enum.KeyCode.Zero] = 0,
 }
 
-local EquippedTextColor = Color3.fromRGB(255, 183, 0)
+local EquippedColor = Color3.fromRGB(242, 196, 119)
 
 local function IsQuickSkill(Tool: Tool): boolean
 	return Tool:GetAttribute("Class") == "Skill" and Tool:GetAttribute("EquipBeforeUse") ~= true
@@ -277,6 +279,7 @@ function HotbarController:CreateSlots()
 		local IndexLabel = Button:WaitForChild("HotbarIndex") :: TextLabel
 		local AmountLabel = Button:WaitForChild("ItemAmount") :: TextLabel
 		local Cooldown = Button:WaitForChild("Cooldown") :: Frame
+		local Trim = Button:FindFirstChild("Trim") :: ImageLabel?
 		local Stroke = Button:FindFirstChildWhichIsA("UIStroke")
 		Cooldown.Visible = false
 		Cooldown.Size = UDim2.fromScale(1, 0)
@@ -290,9 +293,11 @@ function HotbarController:CreateSlots()
 			Index = IndexLabel,
 			Amount = AmountLabel,
 			Cooldown = Cooldown,
+			Trim = Trim,
 			Stroke = Stroke,
 			TextColor = NameLabel.TextColor3,
 			IndexColor = IndexLabel.TextColor3,
+			TrimColor = if Trim then Trim.ImageColor3 else nil,
 			StrokeColor = if Stroke then Stroke.Color else nil,
 			Connections = {},
 		}
@@ -331,6 +336,9 @@ function HotbarController:ClearHotbar()
 		Slot.Amount.Visible = false
 		Slot.Index.TextColor3 = Slot.IndexColor
 		Slot.ItemName.TextColor3 = Slot.TextColor
+		if Slot.Trim and Slot.TrimColor then
+			Slot.Trim.ImageColor3 = Slot.TrimColor
+		end
 		if Slot.Stroke and Slot.StrokeColor then
 			Slot.Stroke.Color = Slot.StrokeColor
 		end
@@ -431,8 +439,9 @@ function HotbarController:UpdateSlot(Index: number, Tool: Tool?)
 	local AmountVisible = typeof(Amount) == "number" and Amount > 1
 	local AmountText = if AmountVisible then "x" .. tostring(Amount) else ""
 	local Equipped = Tool ~= nil and Tool.Parent == Character
-	local TextColor = if Equipped then EquippedTextColor else Slot.TextColor
-	local IndexColor = if Equipped or SelectionHighlight then EquippedTextColor else Slot.IndexColor
+	local TextColor = if Equipped then EquippedColor else Slot.TextColor
+	local IndexColor = if Equipped or SelectionHighlight then EquippedColor else Slot.IndexColor
+	local TrimColor = if Equipped then EquippedColor else Slot.TrimColor
 	if Slot.Button.Visible ~= Visible then
 		Slot.Button.Visible = Visible
 	end
@@ -454,8 +463,11 @@ function HotbarController:UpdateSlot(Index: number, Tool: Tool?)
 	if Slot.Index.TextColor3 ~= IndexColor then
 		Slot.Index.TextColor3 = IndexColor
 	end
+	if Slot.Trim and TrimColor and Slot.Trim.ImageColor3 ~= TrimColor then
+		Slot.Trim.ImageColor3 = TrimColor
+	end
 	if Slot.Stroke and Slot.StrokeColor then
-		local Color = if Equipped then EquippedTextColor else Slot.StrokeColor
+		local Color = if Equipped then EquippedColor else Slot.StrokeColor
 		if Slot.Stroke.Color ~= Color then
 			InventoryDragController:SetSlotStrokeColor(Slot.Button, Color)
 		end

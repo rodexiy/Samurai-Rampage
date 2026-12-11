@@ -310,9 +310,9 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 		return false, "NPC needs a Humanoid and its root in Workspace"
 	end
 
-	local Paths = workspace:FindFirstChild("NPCPaths")
+	local Paths = NpcPathService:GetPathsFolder()
 	local Markers = Paths and Paths:FindFirstChild(Definition.MarkerFolder)
-	if not Paths or not Paths:IsA("Folder") or not Markers then
+	if not Paths or not Markers then
 		return false, string.format("Missing NPCPaths/%s", Definition.MarkerFolder)
 	end
 

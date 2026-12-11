@@ -21,6 +21,7 @@ local AlertService
 local MissionBoardService
 local CarryService
 local DuelService
+local RoninService
 local PickableService
 local DoorService
 
@@ -92,6 +93,10 @@ local callbacks = {
 		local Mob = Prompt.Parent
 		DuelService:Challenge(Player, Mob)
 	end,
+
+	RoninDialog = function(Player: Player, Prompt: ProximityPrompt)
+		RoninService:Talk(Player, Prompt)
+	end,
 }
 
 function InteractionService:CreateButton(
@@ -152,6 +157,7 @@ function InteractionService.KnitInit()
 	MissionBoardService = Knit.GetService("MissionBoardService")
 	CarryService = Knit.GetService("CarryService")
 	DuelService = Knit.GetService("DuelService")
+	RoninService = Knit.GetService("RoninService")
 	PickableService = Knit.GetService("PickableService")
 	DoorService = Knit.GetService("DoorService")
 end

@@ -20,6 +20,8 @@ local KillStreakService
 function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boolean?): boolean
 	if Attacker == Character or not Attacker.Parent or not Character.Parent
 		or (Attacker:GetAttribute("IsAI") and Character:GetAttribute("IsAI"))
+		or Attacker:GetAttribute("RoninDueling") or Attacker:GetAttribute("RoninDuelFinished")
+		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninDuelFinished")
 		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed") then
 		return false
 	end

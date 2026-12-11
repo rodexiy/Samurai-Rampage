@@ -12,6 +12,7 @@ local EdgeClearance = 1
 local MaxHeightGap = 2
 local FreeMoveEntranceMargin = 2
 local WaypointSpacing = 10
+local LaneTransitionDistance = 6
 local MinDistance = 0.05
 
 type Guide = {
@@ -236,6 +237,16 @@ local function ShiftPortalLeft(Position: Vector3, Direction: Vector3, Guide: Gui
 	return Position + Side * math.min(Width * 0.5, Available * 0.8)
 end
 
+local function GetLaneCoordinate(Coordinate: number, Side: number, HalfWidth: number, HalfLength: number): number
+	if HalfWidth <= HalfLength then
+		return Side * HalfWidth * 0.5
+	end
+
+	-- Crossing the short side of a long guide should stay near the entry and exit.
+	local Offset = math.min(HalfLength * 0.5, LaneTransitionDistance)
+	return math.clamp(Coordinate + Side * Offset, -HalfWidth, HalfWidth)
+end
+
 local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3): Vector3
 	if Guide.FreeMove then
 		return Position
@@ -247,11 +258,19 @@ local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3):
 		return Position
 	end
 
-	-- Measure each lane from the center of the corridor, even when its portals are off-center.
 	if math.abs(Heading.Z) >= math.abs(Heading.X) then
-		return Guide.Frame * Vector3.new(math.sign(Heading.Z) * Guide.HalfSize.X * 0.5, Local.Y, Local.Z)
+		local Lane = GetLaneCoordinate(Local.X, math.sign(Heading.Z), Guide.HalfSize.X, Guide.HalfSize.Z)
+		return Guide.Frame * Vector3.new(Lane, Local.Y, Local.Z)
 	end
-	return Guide.Frame * Vector3.new(Local.X, Local.Y, -math.sign(Heading.X) * Guide.HalfSize.Z * 0.5)
+	local Lane = GetLaneCoordinate(Local.Z, -math.sign(Heading.X), Guide.HalfSize.Z, Guide.HalfSize.X)
+	return Guide.Frame * Vector3.new(Local.X, Local.Y, Lane)
+end
+
+local function FindGround(Position: Vector3, Guide: Guide, Probe: RaycastParams): RaycastResult?
+	local Top = Guide.Frame.Y + Guide.HalfSize.Y + 5
+	local Origin = Vector3.new(Position.X, Top, Position.Z)
+	local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (2 * Guide.HalfSize.Y + 14), Probe)
+	return if Hit and Hit.Material ~= Enum.Material.Water and Hit.Normal.Y >= 0.3 then Hit else nil
 end
 
 local function AppendGroundPoints(
@@ -267,12 +286,16 @@ local function AppendGroundPoints(
 	end
 
 	local Samples = math.ceil(Length / WaypointSpacing)
+	local Tolerance = math.min(2, Length / Samples / 3)
+	local Tangent = Flat(To - From).Unit * Tolerance
 	for Index = 1, Samples do
 		local Position = From:Lerp(To, Index / Samples)
-		local Top = Guide.Frame.Y + Guide.HalfSize.Y + 5
-		local Origin = Vector3.new(Position.X, Top, Position.Z)
-		local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (2 * Guide.HalfSize.Y + 14), Probe)
-		if not Hit or Hit.Material == Enum.Material.Water or Hit.Normal.Y < 0.3 then
+		local Hit = FindGround(Position, Guide, Probe)
+		if not Hit and Index < Samples then
+			-- A probe can land between the planks of an otherwise walkable surface.
+			Hit = FindGround(Position - Tangent, Guide, Probe) or FindGround(Position + Tangent, Guide, Probe)
+		end
+		if not Hit then
 			return false, Position
 		end
 		table.insert(Waypoints, Hit.Position)
@@ -311,7 +334,7 @@ local function BuildWaypoints(
 		local Guide = Guides[GuideIndex]
 		local Entry, Exit = Centers[Index], Centers[Index + 1]
 		local Direction = Exit - Entry
-		local Taper = math.min(0.33, 6 / math.max(MinDistance, Flat(Direction).Magnitude))
+		local Taper = math.min(0.33, LaneTransitionDistance / math.max(MinDistance, Flat(Direction).Magnitude))
 		local Finish = Goal
 		local Following = Centers[Index + 2]
 		if Following then
@@ -372,7 +395,7 @@ function NpcPathService:GetRoute(Folder: Folder, StartName: string?, EndName: st
 	return Route
 end
 
-local function FindDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
+function NpcPathService:GetDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
 	local Path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = false, WaypointSpacing = 6 })
 	local Success = pcall(function()
 		Path:ComputeAsync(Origin, Goal + Vector3.yAxis)
@@ -422,7 +445,7 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 	for Index, Point in Points do
 		local Reached = Move(Point)
 		if not Reached and not State.Cancelled and Detours and (Root.Position - Point).Magnitude <= 24 then
-			local Detour = FindDetour(Root.Position, Point)
+			local Detour = NpcPathService:GetDetour(Root.Position, Point)
 			if Detour and #Detour > 0 then
 				Reached = true
 				for _, DetourPoint in Detour do
@@ -494,6 +517,26 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3):
 	return Follow(Character, Points, nil, true)
 end
 
+function NpcPathService:CanWalkBetween(Folder: Folder, Start: Vector3, Goal: Vector3): boolean
+	return FindWaypoints(Folder, GetNetwork(Folder), Start, Goal) ~= nil
+end
+
+function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?): boolean
+	local Root = Character.PrimaryPart
+	if not Root then
+		return false
+	end
+
+	local Points = self:GetDetour(Root.Position, Goal)
+	if not Points or #Points == 0 or (CanContinue and not CanContinue())
+		or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
+		return false
+	end
+
+	local Reached = Follow(Character, Points, nil, false)
+	return Reached
+end
+
 function NpcPathService:Cancel(Character: Model)
 	local State = ActiveWalks[Character]
 	if not State then
@@ -510,9 +553,19 @@ function NpcPathService:Cancel(Character: Model)
 	end
 end
 
+function NpcPathService:GetPathsFolder(): Folder?
+	local WorkspacePaths = workspace:FindFirstChild("NPCPaths")
+	if WorkspacePaths and WorkspacePaths:IsA("Folder") then
+		return WorkspacePaths
+	end
+
+	local ReplicatedPaths = ReplicatedStorage:FindFirstChild("NPCPaths")
+	return if ReplicatedPaths and ReplicatedPaths:IsA("Folder") then ReplicatedPaths else nil
+end
+
 function NpcPathService.KnitInit()
-	local Folder = workspace:FindFirstChild("NPCPaths")
-	if not Folder or not Folder:IsA("Folder") then
+	local Folder = NpcPathService:GetPathsFolder()
+	if not Folder or Folder.Parent ~= workspace then
 		return
 	end
 

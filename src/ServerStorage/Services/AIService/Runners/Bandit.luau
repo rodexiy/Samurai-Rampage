@@ -21,15 +21,62 @@ local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
+local NpcPathService
+local AssignedTarget: ObjectValue?
+local LastChasePosition: Vector3?
+local NextPathCheck = 0
+local ChasePoints: { Vector3 }? = nil
+local PathPending = false
 
 
 local TimeOffset = math.random(1, 10000)
 
-local Target: Model = nil
-local BindedTarget: Model = nil
+local Target: Model? = nil
+local BindedTarget: Model? = nil
 local TargetConnections = {}
 
 local UpdateWait = 0.5
+
+local function GetAssignedTarget(): Model?
+	local Candidate = AssignedTarget and AssignedTarget.Value
+	if Candidate and Candidate:IsA("Model") and Candidate.PrimaryPart and Candidate:IsDescendantOf(workspace)
+		and not Candidate:GetAttribute("Died") and not Candidate:GetAttribute("Downed") then
+		return Candidate
+	end
+	return nil
+end
+
+local function MoveToAssignedTarget(Enemy: Model)
+	local Position = RootPart.Position
+	local Goal = Enemy:GetPivot().Position
+	if (Goal - Position).Magnitude <= Config.AttackDistance - 1 then
+		ChasePoints = nil
+		Humanoid:Move(Vector3.zero)
+		return
+	end
+
+	local Now = os.clock()
+	if Now >= NextPathCheck and not PathPending then
+		local Stuck = LastChasePosition and (Position - LastChasePosition).Magnitude < 3
+		LastChasePosition = Position
+		NextPathCheck = Now + 1.5
+		if Stuck then
+			PathPending = true
+			task.spawn(function()
+				local Points = NpcPathService:GetDetour(Position, Goal)
+				PathPending = false
+				if GetAssignedTarget() == Enemy and (Enemy:GetPivot().Position - Goal).Magnitude <= 35 then
+					ChasePoints = Points
+				end
+			end)
+		end
+	end
+
+	while ChasePoints and ChasePoints[1] and (Position - ChasePoints[1]).Magnitude < 4 do
+		table.remove(ChasePoints, 1)
+	end
+	Humanoid:MoveTo((ChasePoints and ChasePoints[1]) or Goal)
+end
 
 local function TryDodge()
 	if not table.find(Config.Actions or {}, "Roll") or math.random(0, 100) >= (Config.RollChance or 0) then
@@ -102,7 +149,7 @@ function Bandit:BindTarget()
 	Bandit:LookAtTarget()
 
 	Align.Enabled = true
-	UpdateWait = 0
+	UpdateWait = if AssignedTarget then 0.15 else 0
 end
 
 function Bandit:Block()
@@ -181,7 +228,14 @@ function Bandit:LookAtTarget()
 	Character:SetAttribute("MousePosition", Target:GetPivot().Position)
 	local Pivot = Target:GetPivot()
 	local PositionToLook = Vector3.new(Pivot.Position.X, RootPart.CFrame.Position.Y, Pivot.Position.Z)
-	Align.LookAtPosition = PositionToLook
+	if AssignedTarget then
+		local Direction = PositionToLook - RootPart.Position
+		if Direction.Magnitude > 0.1 then
+			Align.CFrame = CFrame.lookAlong(Vector3.zero, Direction) * Align.Attachment0.CFrame.Rotation
+		end
+	else
+		Align.LookAtPosition = PositionToLook
+	end
 end
 
 function Bandit:RunToTarget()
@@ -233,7 +287,11 @@ function Bandit:TryAttack()
 					WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 					return
 				end
+				local AttackTarget = Target
 				task.wait(math.random(10, 40) / 100)
+				if AssignedTarget and (not Character.Parent or GetAssignedTarget() ~= AttackTarget) then
+					return
+				end
 				WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 			else
 				if Config.Skills and math.random(0, 100) <= Config.SkillChance then
@@ -253,6 +311,29 @@ function Bandit:TryAttack()
 end
 
 function Bandit:Run()
+	if AssignedTarget then
+		local Enemy = GetAssignedTarget()
+		if Enemy ~= Target then
+			Target = Enemy
+			ChasePoints = nil
+			LastChasePosition = nil
+			self:UnbindTarget()
+		end
+		if not Enemy or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Downed") then
+			return
+		end
+
+		self:BindTarget()
+		if not Character:GetAttribute("WeaponEquipped") then
+			WeaponService:Equip(Character, true)
+		end
+		self:LookAtTarget()
+		MoveToAssignedTarget(Enemy)
+		self:RunToTarget()
+		self:TryAttack()
+		return
+	end
+
 	if Character:GetPivot().Y < 0 then
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return
@@ -335,8 +416,10 @@ function Bandit.Start(_Config)
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	NpcPathService = Knit.GetService("NpcPathService")
 
 	Character = script.Parent
+	AssignedTarget = Character:FindFirstChild("RoninTarget") :: ObjectValue?
 
 	local function Configure()
 		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
@@ -376,18 +459,30 @@ function Bandit.Start(_Config)
 	RootPart = Character.PrimaryPart
 
 	Align = RootPart:FindFirstChildWhichIsA("AlignOrientation", true)
+	if AssignedTarget then
+		Align.AlignType = Enum.AlignType.AllAxes
+	end
 
 	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
 
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll")
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and (not AssignedTarget or BindedTarget ~= nil)
+	end)
+	Character.Destroying:Connect(function()
+		for _, Connection in TargetConnections do
+			Connection:Disconnect()
+		end
 	end)
 
 	local HitboxDetected = Character:FindFirstChild("HitboxDetected") :: BindableEvent?
 
 	if HitboxDetected then
 		HitboxDetected.Event:Connect(function(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
-			if not Target then
+			if AssignedTarget then
+				if GetAssignedTarget() ~= Attacker then
+					return
+				end
+			elseif not Target then
 				Target = Attacker
 			end
 
@@ -412,7 +507,7 @@ function Bandit.Start(_Config)
 			return
 		end
 
-		while script:GetAttribute("Enabled") do
+		while Character.Parent and script:GetAttribute("Enabled") do
 			Bandit:Run()
 			task.wait(UpdateWait)
 		end

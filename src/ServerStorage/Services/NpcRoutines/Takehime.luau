@@ -61,7 +61,12 @@ local Definition: Types.Definition = {
 			MarkerAliases = { "Preparing remedies" },
 		},
 		{
-			Minute = 12 * 60,
+			Minute = 11 * 60,
+			Activity = "TalkWithFisherman",
+			Marker = "TalkWithFisherman",
+		},
+		{
+			Minute = 13 * 60,
 			Activity = "Idle",
 			Marker = "PreparingRemedies",
 			MarkerAliases = { "Preparing remedies" },

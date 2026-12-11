@@ -47,7 +47,7 @@ function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: nu
 end
 
 local function PrepareFling(Character: Model, ShouldRagdoll: boolean?): boolean
-	if not Character.PrimaryPart or Character.PrimaryPart.Anchored then
+	if not Character.PrimaryPart or Character.PrimaryPart.Anchored or Character:GetAttribute("RoninYielding") then
 		return false
 	end
 

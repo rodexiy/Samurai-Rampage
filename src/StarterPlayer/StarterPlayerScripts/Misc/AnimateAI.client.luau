@@ -1,16 +1,19 @@
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local UNBIND_DISTANCE = 450
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
+local CharacterLookController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.CharacterLookController)
 local AIConnections = {}
 type Binding = {
 	RootPart: BasePart,
 	Animator: Animator,
 	State: string?,
 	RoutineId: string?,
+	RoutineStartedAt: number?,
 	RigChanged: boolean?,
 	Update: (string, number?) -> (),
 	CurrentAnim: AnimationTrack?,
@@ -18,7 +21,6 @@ type Binding = {
 
 local TrackedAIs: { [Instance]: Binding } = {}
 
-local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local PlayerCharacter = player.Character
 
@@ -49,41 +51,36 @@ local function GetRoutineClip(Character: Model): Animation?
 	return Clip
 end
 
-local function SyncRoutineTrack(Character: Model, Track: AnimationTrack, IsCurrent: () -> boolean)
-	local function Seek()
-		if not Track.IsPlaying then
-			Track:Play(0.1)
-		end
-		local StartedAt = Character:GetAttribute("RoutineAnimationStartedAt")
-		if typeof(StartedAt) == "number" then
-			Track.TimePosition = math.max(0, workspace:GetServerTimeNow() - StartedAt) % Track.Length
-		end
-	end
-
-	if Track.Length > 0 then
-		Seek()
+local function SyncRoutineTrack(Character: Model, Tracked: Binding)
+	local Track = Tracked.CurrentAnim
+	if not Track or Character:GetAttribute("Ragdoll") then
 		return
 	end
 
-	-- A newly loaded track can have zero length until its clip is ready on this client.
-	local Deadline = os.clock() + 5
-	local Ready: RBXScriptConnection
-	Ready = RunService.Heartbeat:Connect(function()
-		if not IsCurrent() or os.clock() >= Deadline then
-			Ready:Disconnect()
-		elseif Track.Length > 0 then
-			Ready:Disconnect()
-			Seek()
-		end
-	end)
+	local Length = Track.Length
+	if Length <= 0 then
+		return
+	end
+
+	local WasPlaying = Track.IsPlaying
+	if not WasPlaying then
+		Track:Play(0.1)
+	end
+
+	local StartedAt = Character:GetAttribute("RoutineAnimationStartedAt")
+	if typeof(StartedAt) == "number" and (not WasPlaying or Tracked.RoutineStartedAt ~= StartedAt) then
+		Track.TimePosition = math.max(0, workspace:GetServerTimeNow() - StartedAt) % Length
+		Tracked.RoutineStartedAt = StartedAt
+	end
 end
 
-local function UnbindAI(Character: Instance)
+local function UnbindAI(Character: Model)
 	local Tracked = TrackedAIs[Character]
 	if not Tracked then
 		return
 	end
 	TrackedAIs[Character] = nil
+	CharacterLookController.StopNpcGlance(Character)
 
 	local Connections = AIConnections[Character]
 	if Connections then
@@ -187,24 +184,8 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 			if Character:HasTag("Npc") then
 				currentTrack.Looped = true
 			end
-			currentTrack:Play(transitionTime)
-			if RoutineClip then
-				local Track = currentTrack
-				local function IsCurrent(): boolean
-					return AIConnections[Character] == Connections and currentTrack == Track
-						and Character:GetAttribute("RoutineAnimation") == RoutineClip.AnimationId
-						and Animator:IsDescendantOf(Character) and not Character:GetAttribute("Ragdoll")
-				end
-				SyncRoutineTrack(Character, Track, IsCurrent)
-				Track.Stopped:Connect(function()
-					task.defer(function()
-						if not IsCurrent() or Track.IsPlaying or Track.Length == 0 then
-							return
-						end
-
-						SyncRoutineTrack(Character, Track, IsCurrent)
-					end)
-				end)
+			if not RoutineClip then
+				currentTrack:Play(transitionTime)
 			end
 
 			currentState = animName
@@ -213,6 +194,7 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 			if TrackedAIs[Character] then
 				TrackedAIs[Character].State = currentState
 				TrackedAIs[Character].RoutineId = RoutineClip and RoutineClip.AnimationId
+				TrackedAIs[Character].RoutineStartedAt = nil
 				TrackedAIs[Character].CurrentAnim = currentTrack
 			end
 		end
@@ -283,7 +265,8 @@ local function ReconcileAI(Character: Model)
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Humanoid and (Humanoid.RootPart or Character.PrimaryPart)
 	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
-	if not Root or not Animator or not ShouldBind(Root) then
+	local IsRoutineNpc = IsNpc and Character:GetAttribute("RoutineActivity") ~= nil
+	if not Root or not Animator or (not IsRoutineNpc and not ShouldBind(Root)) then
 		UnbindAI(Character)
 		return
 	end
@@ -297,12 +280,22 @@ local function ReconcileAI(Character: Model)
 
 	local RoutineId = if IsNpc then Character:GetAttribute("RoutineAnimation") else nil
 	local Velocity = Root.AssemblyLinearVelocity
+	local HorizontalSpeed = Vector2.new(Velocity.X, Velocity.Z).Magnitude
 	local Moving = if IsNpc
-		then not Root.Anchored and not RoutineId and Vector2.new(Velocity.X, Velocity.Z).Magnitude > 0.5
+		then not Root.Anchored and not RoutineId and HorizontalSpeed > 0.5
 		else Velocity.Magnitude > 0
 	local State = if Moving then "walk" else "idle"
 	if State ~= Tracked.State or RoutineId ~= Tracked.RoutineId or not Tracked.CurrentAnim then
 		Tracked.Update(State, 0.1)
+	end
+	if RoutineId and Tracked.RoutineId == RoutineId then
+		SyncRoutineTrack(Character, Tracked)
+	end
+
+	if IsNpc or Character:GetAttribute("WanderingNpc") then
+		local Target = PlayerCharacter and not PlayerCharacter:GetAttribute("Died") and PlayerCharacter:FindFirstChild("Head")
+		local Walking = Moving and not Root.Anchored and HorizontalSpeed > 0.5
+		CharacterLookController.UpdateNpcGlance(Character, Walking, if Target and Target:IsA("BasePart") then Target else nil)
 	end
 end
 

@@ -1,0 +1,35 @@
+return {
+	Lifes = {
+		["1"] = {
+			Health = 120,
+			AttackDistance = 6,
+			TargetOffset = 3,
+			RunDistance = 10,
+			RunSpeed = 20,
+			ActionDistance = 11,
+			ActionChance = 55,
+			DeflectChance = 70,
+			RollChance = 30,
+			Actions = { "Roll", "Run" },
+		},
+	},
+	Duel = {
+		ScaledStats = { "Strength", "Resistance", "Agility" },
+		StatScale = 0.8,
+		MinHealth = 90,
+		MaxHealth = 220,
+	},
+	Surrender = {
+		HealthFraction = 0.15,
+		YieldDuration = 1.5,
+		RetreatDistance = 45,
+		RetreatDuration = 25,
+		ExecutionWindow = 15,
+	},
+	Equipment = {
+		Weapon = { "BasicKatana", "Origin" },
+		Head = { "RoninKasa" },
+		Torso = { "Kimono", "VillagerShirt" },
+		Legs = { "VillagerPants", "NoblePants" },
+	},
+}

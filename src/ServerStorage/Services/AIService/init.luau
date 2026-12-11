@@ -13,7 +13,8 @@ local MobService
 function AIService:ManageActivity()
 	while true do
 		for _, Entity in workspace.Entity:GetChildren() do
-			if Entity:GetAttribute("IsAI") and not Entity:GetAttribute("WanderingNpc") then
+			if Entity:GetAttribute("IsAI") and not Entity:GetAttribute("WanderingNpc")
+				and not Entity:GetAttribute("AssignedTargetAI") then
 				local InRange = false
 				if Entity:GetAttribute("WisdomWorldMob") then
 					local Owner = Players:GetPlayerByUserId(Entity:GetAttribute("WisdomWorldOwnerId") or 0)

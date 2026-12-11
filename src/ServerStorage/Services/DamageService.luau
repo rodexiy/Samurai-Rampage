@@ -7,6 +7,8 @@ local DamageService = Knit.CreateService({
 	Client = {},
 })
 
+local DamageApplied: BindableEvent?
+
 local PartyService
 local EquipmentService
 local ItemService
@@ -19,7 +21,30 @@ local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local SkillTreeService
 local TalentService
 
-function DamageService:CanDamage(Character: Model, _Attacker: Model?): boolean
+function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
+	local Event = DamageApplied or Instance.new("BindableEvent")
+	DamageApplied = Event
+	return Event.Event:Connect(Callback)
+end
+
+function DamageService:CanDamage(Character: Model, Attacker: Model?): boolean
+	if Attacker and Attacker:GetAttribute("AssignedTargetAI") then
+		local Target = Attacker:FindFirstChild("RoninTarget") :: ObjectValue?
+		if not Target or Target.Value ~= Character or Attacker:GetAttribute("Downed")
+			or Attacker:GetAttribute("Died") or Character:GetAttribute("Downed") then
+			return false
+		end
+	end
+	if Character:GetAttribute("RoninDuelFinished") or Character:GetAttribute("RoninYielding") then
+		return false
+	end
+	if Attacker and Character:GetAttribute("RoninDueling") then
+		local Target = Character:FindFirstChild("RoninTarget") :: ObjectValue?
+		if not Target or Target.Value ~= Attacker then
+			return false
+		end
+	end
+
 	return not Character:GetAttribute("Died") and not Character:GetAttribute("ForceField")
 		and not Character:GetAttribute("IntroOpening")
 		and not Character:GetAttribute("IntroWakeUp")
@@ -152,10 +177,20 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		NextHealth = math.max(NextHealth, math.min(HealthFloor, Character:GetAttribute("MaxHealth")))
 		Amount = math.max(0, PreviousHealth - NextHealth)
 	end
+	if Character:GetAttribute("RoninCanSurrender") then
+		local SurrenderHealth = Knit.GetService("RoninService"):TrySurrender(Character, AttackerPlayer, NextHealth)
+		if SurrenderHealth then
+			NextHealth = math.min(PreviousHealth, SurrenderHealth)
+			Amount = PreviousHealth - NextHealth
+		end
+	end
 	if NextHealth < PreviousHealth and Character:FindFirstChild("ShapeshiftAppearance") then
 		Knit.GetService("ShapeshiftService"):Clear(Character)
 	end
 	Character:SetAttribute("Health", NextHealth)
+	if DamageApplied and NextHealth < PreviousHealth then
+		DamageApplied:Fire(Character, Attacker)
+	end
 
 	DamageService:IncrementDamage(Character, Amount, Attacker)
 	StatService:RecordDamage(Character, Attacker, math.min(Amount, PreviousHealth))

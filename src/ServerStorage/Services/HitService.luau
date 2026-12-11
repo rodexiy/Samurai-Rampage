@@ -153,11 +153,19 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 		KnockedOff = HorseService:KnockOff(Character, Attacker, Direction)
 	end
 
-	if Data.FlingOnLast and not KnockedOff then
+	local Fling = Data.FlingOnLast and not KnockedOff
+	local CanSurrender = Fling and Character:GetAttribute("RoninCanSurrender")
+	if Fling and not CanSurrender then
 		WeaponService:TryFling(Character, Attacker)
 	end
 
 	DamageService:DealDamage(Character, Damage, Attacker)
+	if Character:GetAttribute("RoninYielding") then
+		return "Hit"
+	end
+	if CanSurrender then
+		WeaponService:TryFling(Character, Attacker)
+	end
 	if Data.TalentPosture and Data.TalentPosture > 0 then
 		PostureService:DealPostureDamage(Character, Data.TalentPosture, false, Attacker)
 	end
