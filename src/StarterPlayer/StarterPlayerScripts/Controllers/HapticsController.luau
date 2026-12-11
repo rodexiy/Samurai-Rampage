@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local HapticConfig = require(ReplicatedStorage.Shared.HapticConfig)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 -- Plays the vibrations listed in HapticConfig on the player's gamepad.
 local HapticsController = Knit.CreateController({ Name = "HapticsController" })
@@ -88,7 +89,8 @@ function HapticsController:Play(Name: string, Options: PlayOptions?)
 		return
 	end
 
-	local Scale = if Options and Options.Scale then Options.Scale else 1
+	local Strength = (SettingsConfig.Read(Player, "VibrationStrength") :: number) / 100
+	local Scale = (if Options and Options.Scale then Options.Scale else 1) * Strength
 	if Scale < MIN_SCALE then
 		return
 	end

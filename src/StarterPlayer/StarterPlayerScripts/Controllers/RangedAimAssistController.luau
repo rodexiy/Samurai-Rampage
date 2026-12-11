@@ -9,6 +9,7 @@ local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowRaycast = require(ReplicatedStorage.Shared.Utils.BowRaycast)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 local RangedAimAssistController = Knit.CreateController({ Name = "RangedAimAssistController" })
 
@@ -22,6 +23,9 @@ export type Settings = {
 	MaximumPitch: number,
 }
 type Target = { Instance: Instance, Part: BasePart }
+
+-- How much the player's Aim Assist setting scales the pull and the target size. Off turns it off.
+local STRENGTHS: { [string]: number } = { Low = 0.5, Normal = 1, High = 1.5 }
 
 local Player = Players.LocalPlayer
 local BowController
@@ -155,11 +159,29 @@ local function CanAssist(Camera: Camera, Character: Model): boolean
 		and not Character:GetAttribute("RealmTeleporting") and not Player:GetAttribute("InDialog")
 end
 
+local function ApplyStrength(Settings: Settings): Settings?
+	local Strength = STRENGTHS[SettingsConfig.Read(Player, "AimAssist") :: string]
+	if not Strength then
+		return nil
+	end
+	if Strength == 1 then
+		return Settings
+	end
+
+	local Scaled = table.clone(Settings)
+	Scaled.Response *= Strength
+	Scaled.TargetRadius *= Strength
+	Scaled.MinimumAngle *= Strength
+
+	return Scaled
+end
+
 -- Runs on the native camera result so the turn persists into the next frame's orbit.
 local function Update(DeltaTime: number)
 	local Camera = workspace.CurrentCamera
 	local Character = Player.Character
-	local Settings = Character and RangedWeaponConfig.GetForCharacter(Character).AimAssist :: Settings?
+	local BaseSettings = Character and RangedWeaponConfig.GetForCharacter(Character).AimAssist :: Settings?
+	local Settings = BaseSettings and ApplyStrength(BaseSettings)
 	if not Camera or not Character or not Settings or not CanAssist(Camera, Character) then
 		CurrentTarget = nil
 		return

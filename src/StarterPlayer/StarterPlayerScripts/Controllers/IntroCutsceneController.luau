@@ -4,7 +4,6 @@ local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
-local Constants = require(ReplicatedStorage.Shared.Constants)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local IntroCutsceneController = Knit.CreateController({
@@ -97,7 +96,7 @@ function IntroCutsceneController:PlayOpening(Token: string, Character: Model, Sh
 
 	CutsceneUIController:ClearDialogue()
 	local CombatView, CombatFocus = GetLockOnView(Character, Boss)
-	if not CutsceneController:MoveTo(CombatView, CombatFocus, Constants.DEFAULT_FIELD_OF_VIEW, Opening.TransitionTime) or not IsActive() then
+	if not CutsceneController:MoveTo(CombatView, CombatFocus, CameraController:GetDefaultFieldOfView(), Opening.TransitionTime) or not IsActive() then
 		return
 	end
 	IntroCutsceneService.OpeningFinished:Fire(Token)

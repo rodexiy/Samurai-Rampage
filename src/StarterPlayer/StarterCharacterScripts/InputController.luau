@@ -9,6 +9,8 @@ local InputController = {}
 InputController.Ready = false
 local Actions = {}
 local MappedActions = {}
+local MappedRevision = -1
+local KeybindController
 
 local Player = Players.LocalPlayer
 local Mouse = Player:GetMouse()
@@ -37,6 +39,29 @@ function InputController.Caller(actionName: string, inputState: Enum.UserInputSt
 	end
 end
 
+-- Maps each input to the actions it runs. Actions with a keybind use the player's input instead of
+-- their own keys, unless they have no keys on this device (such as Attack on touch screens).
+local function MapKeys()
+	table.clear(MappedActions)
+	MappedRevision = KeybindController.Revision
+
+	for name, action in Actions do
+		local keys = action.keys
+		local bound = KeybindController:GetModuleInput(name)
+		if bound and #keys > 0 then
+			keys = { bound }
+		end
+
+		for _, key in keys do
+			if not MappedActions[key.Name] then
+				MappedActions[key.Name] = {}
+			end
+
+			MappedActions[key.Name][name] = action
+		end
+	end
+end
+
 function InputController:FireAction(input, state, gameProcessedEvent)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 		and (input == Enum.UserInputType.MouseButton1 or input == Enum.UserInputType.MouseButton2) then
@@ -52,7 +77,12 @@ function InputController:FireAction(input, state, gameProcessedEvent)
 		return
 	end
 
-	if value == Enum.KeyCode.G.Name then
+	if KeybindController.Revision ~= MappedRevision then
+		MapKeys()
+	end
+
+	local KickInput = KeybindController:Get("KickClimb", "Keyboard")
+	if KickInput and value == KickInput.Name then
 		if gameProcessedEvent or state ~= Enum.UserInputState.Begin then
 			return
 		end
@@ -92,15 +122,7 @@ function InputController:FireAction(input, state, gameProcessedEvent)
 end
 
 function BindKeys()
-	for name, action in Actions do
-		for _, key in action.keys do
-			if not MappedActions[key.Name] then
-				MappedActions[key.Name] = {}
-			end
-
-			MappedActions[key.Name][name] = action
-		end
-	end
+	MapKeys()
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessedEvent)
 		InputController:FireAction(input, Enum.UserInputState.Begin, gameProcessedEvent)
@@ -128,6 +150,7 @@ function BindKeys()
 end
 
 function InputController.Start()
+	KeybindController = Knit.GetController("KeybindController")
 	for _, module in ipairs(script.Parent.Actions:GetChildren()) do
 		if module:IsA("ModuleScript") then
 			Actions[module.Name] = require(module)

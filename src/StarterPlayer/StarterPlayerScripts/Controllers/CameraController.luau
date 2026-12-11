@@ -6,7 +6,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local SharedConstants = require(ReplicatedStorage.Shared.Constants)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local CameraShaker = require(ReplicatedStorage.Assets.Libraries.CameraShaker)
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
@@ -23,6 +23,8 @@ local CameraController = Knit.CreateController({ Name = "CameraController" })
 
 local COMBAT_MIN_ZOOM = 4
 local COMBAT_MAX_ZOOM = 12
+local GAMEPAD_ZOOM = 12
+local GAMEPAD_STICK_THRESHOLD = 0.5
 local RANGED_MIN_ZOOM = 0.5
 local SHOULDER_OFFSET = Vector2.new(2.15, 0.25)
 local SHOULDER_RESPONSE = 10
@@ -67,6 +69,7 @@ local TransitionWeight = 0
 local SavedZoomBounds: Vector2? = nil
 local ZoomRestoreBounds: Vector2? = nil
 local PendingZoomDistance: number? = nil
+local UsingGamepad = false
 local AppliedCamera: Camera? = nil
 local NativeCFrame: CFrame? = nil
 local NativeFocus: CFrame? = nil
@@ -83,6 +86,7 @@ local MenuMouseApplied = false
 local SavedMenuMouseIcon: boolean? = nil
 local HotbarController
 local MenuController
+local KeybindController
 local IntroCutsceneController
 local HorseAnimationController
 local BowDrawStarted: number? = nil
@@ -247,6 +251,11 @@ local function IsGameplayCamera(): boolean
 	end
 
 	return Camera.CameraType == Enum.CameraType.Custom or Character:GetAttribute("LockedOnEnemy") == true
+end
+
+-- The resting field of view, chosen by the player in the Field of View setting.
+function CameraController:GetDefaultFieldOfView(): number
+	return SettingsConfig.Read(Player, "FieldOfView") :: number
 end
 
 function CameraController:GetBaseFieldOfView(Target: Camera): number
@@ -570,6 +579,50 @@ function CameraController:SetCombatZoomDistance(Distance: number)
 	self:SetZoomDistance(math.clamp(Distance, Minimum, Maximum))
 end
 
+-- Gamepads have no zoom input, so switching to one resets the camera to a fixed distance.
+-- Only deliberate gamepad input counts: a drifting stick must not undo mouse-wheel zoom.
+local function SetUsingGamepad(Value: boolean)
+	if UsingGamepad == Value then
+		return
+	end
+
+	UsingGamepad = Value
+	if Value then
+		CameraController:SetZoomDistance(GAMEPAD_ZOOM)
+	end
+end
+
+local function IsGamepadType(InputType: Enum.UserInputType): boolean
+	return string.find(InputType.Name, "Gamepad", 1, true) ~= nil
+end
+
+local function IsStick(Input: InputObject): boolean
+	return Input.KeyCode == Enum.KeyCode.Thumbstick1 or Input.KeyCode == Enum.KeyCode.Thumbstick2
+end
+
+local function DetectInputBegan(Input: InputObject)
+	if IsGamepadType(Input.UserInputType) then
+		if not IsStick(Input) then
+			SetUsingGamepad(true)
+		end
+	elseif Input.UserInputType == Enum.UserInputType.Keyboard
+		or Input.UserInputType == Enum.UserInputType.MouseButton1
+		or Input.UserInputType == Enum.UserInputType.MouseButton2 then
+		SetUsingGamepad(false)
+	end
+end
+
+local function DetectInputChanged(Input: InputObject)
+	if IsGamepadType(Input.UserInputType) then
+		if IsStick(Input) and Input.Position.Magnitude > GAMEPAD_STICK_THRESHOLD then
+			SetUsingGamepad(true)
+		end
+	elseif Input.UserInputType == Enum.UserInputType.MouseMovement
+		or Input.UserInputType == Enum.UserInputType.MouseWheel then
+		SetUsingGamepad(false)
+	end
+end
+
 local function UpdateCombatZoom()
 	if ZoomRestoreBounds then
 		SetZoomBounds(ZoomRestoreBounds.X, ZoomRestoreBounds.Y)
@@ -679,7 +732,7 @@ function CameraController:PulseFieldOfView(Offset: number, Duration: number)
 	FovPulse = TweenService:Create(
 		PulseCamera,
 		TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ FieldOfView = math.clamp(SharedConstants.DEFAULT_FIELD_OF_VIEW + Offset, 1, 120) }
+		{ FieldOfView = math.clamp(CameraController:GetDefaultFieldOfView() + Offset, 1, 120) }
 	)
 	FovPulse.Completed:Once(function(State: Enum.PlaybackState)
 		if State ~= Enum.PlaybackState.Completed or Revision ~= FovPulseRevision or Camera ~= PulseCamera then
@@ -690,7 +743,7 @@ function CameraController:PulseFieldOfView(Offset: number, Duration: number)
 		FovPulse = TweenService:Create(
 			PulseCamera,
 			TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-			{ FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW }
+			{ FieldOfView = CameraController:GetDefaultFieldOfView() }
 		)
 		FovPulse:Play()
 	end)
@@ -1059,15 +1112,33 @@ end
 function CameraController.KnitInit()
 	HotbarController = Knit.GetController("HotbarController")
 	MenuController = Knit.GetController("MenuController")
+	KeybindController = Knit.GetController("KeybindController")
 	IntroCutsceneController = Knit.GetController("IntroCutsceneController")
 	HorseAnimationController = Knit.GetController("HorseAnimationController")
+end
+
+-- Moves a camera resting at the old default to the new one; effects in progress settle on it by themselves.
+local function BindFieldOfViewSetting()
+	local Applied = CameraController:GetDefaultFieldOfView()
+	Player:GetAttributeChangedSignal("FieldOfView"):Connect(function()
+		local Default = CameraController:GetDefaultFieldOfView()
+		if math.abs(Camera.FieldOfView - Applied) < 0.5 then
+			Camera.FieldOfView = Default
+		end
+		Applied = Default
+	end)
 end
 
 function CameraController.KnitStart()
 	-- Run after native camera and lock-on code so the open menu owns the cursor.
 	RunService:BindToRenderStep("MenuMouseUnlock", Enum.RenderPriority.Last.Value, UpdateMenuMouse)
-	Camera.FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW
+	Camera.FieldOfView = CameraController:GetDefaultFieldOfView()
+	BindFieldOfViewSetting()
 	Player.CharacterAdded:Connect(UpdateCharacter)
+	UserInputService.InputBegan:Connect(DetectInputBegan)
+	UserInputService.InputChanged:Connect(DetectInputChanged)
+	SetUsingGamepad(UserInputService.PreferredInput == Enum.PreferredInput.Gamepad)
+
 	Player.CharacterRemoving:Connect(function(RemovingCharacter: Model)
 		if Character == RemovingCharacter then
 			ResetCharacter()
@@ -1091,7 +1162,7 @@ function CameraController.KnitStart()
 	Player:GetAttributeChangedSignal("AnimationsInfluence"):Connect(UpdateSubject)
 	Player:GetAttributeChangedSignal("FovEffects"):Connect(UpdateBowFieldOfView)
 
-	ContextActionService:BindAction("SwapCameraShoulder", function(_Action: string, State: Enum.UserInputState): Enum.ContextActionResult
+	local function SwapShoulderInput(_Action: string, State: Enum.UserInputState): Enum.ContextActionResult
 		if State == Enum.UserInputState.Begin and IsGameplayCamera()
 			and (IsShiftLocked() or (Character and Character:GetAttribute("LockedOnEnemy")))
 			and not UserInputService:GetFocusedTextBox()
@@ -1101,7 +1172,16 @@ function CameraController.KnitStart()
 		end
 
 		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.V)
+	end
+	local function BindSwapShoulder()
+		ContextActionService:UnbindAction("SwapCameraShoulder")
+		local Input = KeybindController:Get("SwapShoulder", "Keyboard")
+		if Input then
+			ContextActionService:BindAction("SwapCameraShoulder", SwapShoulderInput, false, Input)
+		end
+	end
+	BindSwapShoulder()
+	KeybindController.Changed:Connect(BindSwapShoulder)
 
 	camShake = CameraShaker.new(Enum.RenderPriority.Camera.Value + 5, function(ShakeCFrame: CFrame)
 		local Now = os.clock()

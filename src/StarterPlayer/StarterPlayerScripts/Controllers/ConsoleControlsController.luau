@@ -19,15 +19,7 @@ local ACTIONS = {
 	"Block", "Attack", "StrongAttack", "Roll", "Jump", "KickClimb", "EquipWeapon", "ShiftLock", "LockOn", "Ranged", "Run",
 }
 
--- Gamepad buttons come from ControlBindings so control hints always show the real binds.
 local Keys: { [Enum.KeyCode]: string } = {}
-for _, Action in ACTIONS do
-	for _, Input in ControlBindings.Combat[Action].Gamepad or {} do
-		if typeof(Input) == "EnumItem" and Input.EnumType == Enum.KeyCode then
-			Keys[Input :: Enum.KeyCode] = Action
-		end
-	end
-end
 
 type HeldAction = { Action: string, Input: InputObject }
 local Held: { [Enum.KeyCode]: HeldAction } = {}
@@ -38,6 +30,7 @@ local CameraController
 local FeintController
 local KickController
 local MenuController
+local KeybindController
 local ShiftLocked = false
 local ShoulderSwapped = false
 local ShiftRevision = 0
@@ -220,7 +213,8 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 		and (Character:GetAttribute("Mounted") or Character:GetAttribute("InHorse")) then
 		return Enum.ContextActionResult.Pass
 	end
-	if Action == "KickClimb" then
+	-- A nearby prompt on the same button wins, so the button opens the door instead of kicking it.
+	if Action ~= "Jump" then
 		for Prompt in Prompts do
 			if Prompt.Parent and Prompt.Enabled and Prompt.GamepadKeyCode == Key then
 				return Enum.ContextActionResult.Pass
@@ -238,6 +232,32 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 	return if Action == "Jump" then Enum.ContextActionResult.Pass else Enum.ContextActionResult.Sink
 end
 
+-- Gamepad buttons come from the player's keybinds; Jump keeps its ControlBindings button.
+local function BuildKeys()
+	table.clear(Keys)
+	for _, Action in ACTIONS do
+		local Bound = KeybindController:Get(Action, "Gamepad")
+		local Inputs = if Bound then { Bound } else ControlBindings.Combat[Action].Gamepad or {}
+		for _, Input in Inputs do
+			if typeof(Input) == "EnumItem" and Input.EnumType == Enum.KeyCode then
+				Keys[Input :: Enum.KeyCode] = Action
+			end
+		end
+	end
+end
+
+local function BindGameplay()
+	ReleaseInputs()
+	BuildKeys()
+
+	local BoundKeys: { Enum.KeyCode } = {}
+	for Key in Keys do
+		table.insert(BoundKeys, Key)
+	end
+	ContextActionService:UnbindAction("ConsoleGameplay")
+	ContextActionService:BindActionAtPriority("ConsoleGameplay", GameplayInput, false, PRIORITY, table.unpack(BoundKeys))
+end
+
 function ConsoleControlsController.KnitInit()
 	BlockController = Knit.GetController("BlockController")
 	BowController = Knit.GetController("BowController")
@@ -245,14 +265,12 @@ function ConsoleControlsController.KnitInit()
 	FeintController = Knit.GetController("FeintController")
 	KickController = Knit.GetController("KickController")
 	MenuController = Knit.GetController("MenuController")
+	KeybindController = Knit.GetController("KeybindController")
 end
 
 function ConsoleControlsController.KnitStart()
-	local BoundKeys: { Enum.KeyCode } = {}
-	for Key in Keys do
-		table.insert(BoundKeys, Key)
-	end
-	ContextActionService:BindActionAtPriority("ConsoleGameplay", GameplayInput, false, PRIORITY, table.unpack(BoundKeys))
+	BindGameplay()
+	KeybindController.Changed:Connect(BindGameplay)
 	UserInputService.WindowFocusReleased:Connect(ReleaseInputs)
 	UserInputService.TextBoxFocused:Connect(ReleaseInputs)
 	UserInputService.GamepadDisconnected:Connect(ReleaseInputs)

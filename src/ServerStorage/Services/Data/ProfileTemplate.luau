@@ -2,7 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
-local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local HungerConfig = require(ReplicatedStorage.Shared.HungerConfig)
 
 return {
@@ -80,26 +80,8 @@ return {
 
 	MobileControlPositions = {},
 
-	Settings = {
-		Shadows = true,
-		LowGraphics = false,
-		AnimationsInfluence = true,
-		CameraShake = true,
-		Vibration = true,
-		CameraTilt = true,
-		Waves = true,
-		FovEffects = true,
-		ScreenParticles = true,
-		FollowCamera = true,
-		LagCompensation = true,
-		BloodFX = true,
-		Birds = true,
-		ClothCut = if ClothCutConfig.Enabled then true else nil,
-		SmartBone = true,
-
-		Ambience = true,
-		OST = true,
-	},
+	Settings = SettingsConfig.GetDefaults(),
+	Keybinds = { Keyboard = {}, Gamepad = {} },
 
 	Realm = {
 		RemovedRocks = {},
