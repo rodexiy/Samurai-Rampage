@@ -1,0 +1,535 @@
+local PathfindingService = game:GetService("PathfindingService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+
+local NpcPathService = Knit.CreateService({
+	Name = "NpcPathService",
+	Client = {},
+})
+
+local EdgeClearance = 1
+local MaxHeightGap = 2
+local FreeMoveEntranceMargin = 2
+local WaypointSpacing = 10
+local MinDistance = 0.05
+
+type Guide = {
+	Frame: CFrame,
+	HalfSize: Vector3,
+	Links: { [number]: Vector3 },
+	FreeMove: boolean,
+}
+
+export type Route = {
+	Start: CFrame,
+	Waypoints: { Vector3 },
+}
+
+type Network = {
+	Guides: { Guide },
+	Routes: { [string]: { [string]: Route } },
+}
+
+type Walk = {
+	Cancelled: boolean,
+	Interrupt: (() -> ())?,
+}
+
+local Networks: { [Folder]: Network } = {}
+local ActiveWalks: { [Model]: Walk } = {}
+
+local function Flat(Offset: Vector3): Vector3
+	return Vector3.new(Offset.X, 0, Offset.Z)
+end
+
+local function ReadMarker(Marker: Instance?): CFrame?
+	if not Marker then
+		return nil
+	elseif Marker:IsA("Attachment") then
+		return Marker.WorldCFrame
+	elseif Marker:IsA("PVInstance") then
+		return Marker:GetPivot()
+	end
+
+	return nil
+end
+
+local function ReadGuide(Part: BasePart, FreeMove: boolean): Guide
+	local Right = Flat(Part.CFrame.RightVector)
+	local Size = Part.Size * 0.5
+	return {
+		Frame = CFrame.fromMatrix(Part.Position, if Right.Magnitude > MinDistance then Right.Unit else Vector3.xAxis, Vector3.yAxis),
+		HalfSize = Vector3.new(math.max(0, Size.X - EdgeClearance), Size.Y, math.max(0, Size.Z - EdgeClearance)),
+		Links = {},
+		FreeMove = FreeMove,
+	}
+end
+
+local function ClipPolygon(Polygon: { Vector3 }, Origin: Vector3, Normal: Vector3, Limit: number): { Vector3 }
+	local Clipped = {}
+	for Index, Point in Polygon do
+		local NextPoint = Polygon[Index % #Polygon + 1]
+		local Distance = (Point - Origin):Dot(Normal) - Limit
+		local NextDistance = (NextPoint - Origin):Dot(Normal) - Limit
+		if Distance <= 0 then
+			table.insert(Clipped, Point)
+		end
+		if (Distance <= 0) ~= (NextDistance <= 0) then
+			table.insert(Clipped, Point:Lerp(NextPoint, Distance / (Distance - NextDistance)))
+		end
+	end
+
+	return Clipped
+end
+
+local function FindPortal(A: Guide, B: Guide): Vector3?
+	local Bottom = math.max(A.Frame.Y - A.HalfSize.Y, B.Frame.Y - B.HalfSize.Y)
+	local Top = math.min(A.Frame.Y + A.HalfSize.Y, B.Frame.Y + B.HalfSize.Y)
+	if Bottom > Top + MaxHeightGap then
+		return nil
+	end
+
+	-- Free-movement areas can meet a lane at an edge, outside its walking inset.
+	local Margin = if A.FreeMove or B.FreeMove then FreeMoveEntranceMargin else 0
+	local X, Z = A.HalfSize.X + Margin, A.HalfSize.Z + Margin
+	local Polygon = {
+		A.Frame * Vector3.new(-X, 0, -Z),
+		A.Frame * Vector3.new(X, 0, -Z),
+		A.Frame * Vector3.new(X, 0, Z),
+		A.Frame * Vector3.new(-X, 0, Z),
+	}
+	Polygon = ClipPolygon(Polygon, B.Frame.Position, B.Frame.RightVector, B.HalfSize.X + Margin)
+	Polygon = ClipPolygon(Polygon, B.Frame.Position, -B.Frame.RightVector, B.HalfSize.X + Margin)
+	Polygon = ClipPolygon(Polygon, B.Frame.Position, B.Frame.LookVector, B.HalfSize.Z + Margin)
+	Polygon = ClipPolygon(Polygon, B.Frame.Position, -B.Frame.LookVector, B.HalfSize.Z + Margin)
+	if #Polygon == 0 then
+		return nil
+	end
+
+	local Center = Vector3.zero
+	for _, Point in Polygon do
+		Center += Point
+	end
+	Center /= #Polygon
+	return Vector3.new(Center.X, (Bottom + Top) * 0.5, Center.Z)
+end
+
+local function BuildNetwork(Folder: Folder): Network
+	local Guides: { Guide } = {}
+	for _, Child in Folder:GetChildren() do
+		if Child:IsA("BasePart") and Child.Name ~= "Start" and Child.Name ~= "End" then
+			table.insert(Guides, ReadGuide(Child, Child.Name == "FreeMove"))
+		elseif Child:IsA("Folder") and Child.Name == "FreeMove" then
+			for _, Area in Child:QueryDescendants("BasePart") do
+				table.insert(Guides, ReadGuide(Area, true))
+			end
+		end
+	end
+
+	for Index, Guide in Guides do
+		for OtherIndex = Index + 1, #Guides do
+			local Other = Guides[OtherIndex]
+			local Portal = FindPortal(Guide, Other)
+			if Portal then
+				Guide.Links[OtherIndex] = Portal
+				Other.Links[Index] = Portal
+			end
+		end
+	end
+
+	return { Guides = Guides, Routes = {} }
+end
+
+local function GetNetwork(Folder: Folder): Network
+	local Network = Networks[Folder]
+	if not Network then
+		Network = BuildNetwork(Folder)
+		Networks[Folder] = Network
+	end
+	return Network
+end
+
+local function ClampToGuide(Guide: Guide, Position: Vector3): Vector3
+	local Local = Guide.Frame:PointToObjectSpace(Position)
+	return Guide.Frame * Vector3.new(
+		math.clamp(Local.X, -Guide.HalfSize.X, Guide.HalfSize.X),
+		Local.Y,
+		math.clamp(Local.Z, -Guide.HalfSize.Z, Guide.HalfSize.Z)
+	)
+end
+
+local function FindClosestGuide(Guides: { Guide }, Position: Vector3): number?
+	local Closest: number? = nil
+	local BestDistance = math.huge
+	for Index, Guide in Guides do
+		local Distance = Flat(Position - ClampToGuide(Guide, Position)).Magnitude
+		local Height = math.max(0, math.abs(Position.Y - Guide.Frame.Y) - Guide.HalfSize.Y)
+		local Score = Distance * Distance + Height * Height
+		if Score < BestDistance then
+			Closest, BestDistance = Index, Score
+		end
+	end
+
+	return Closest
+end
+
+local function FindGuideChain(Guides: { Guide }, Start: number, Goal: number): { number }?
+	local Distance: { [number]: number } = { [Start] = 0 }
+	local Previous: { [number]: number } = {}
+	local Visited: { [number]: boolean } = {}
+	while true do
+		local Current: number? = nil
+		local BestDistance = math.huge
+		for Index, Cost in Distance do
+			if not Visited[Index] and Cost < BestDistance then
+				Current, BestDistance = Index, Cost
+			end
+		end
+		if not Current then
+			return nil
+		elseif Current == Goal then
+			local Chain = { Goal }
+			while Chain[1] ~= Start do
+				table.insert(Chain, 1, Previous[Chain[1]])
+			end
+			return Chain
+		end
+
+		Visited[Current] = true
+		local Guide = Guides[Current]
+		for Neighbor, Portal in Guide.Links do
+			local Cost = BestDistance + (Guide.Frame.Position - Portal).Magnitude
+				+ (Guides[Neighbor].Frame.Position - Portal).Magnitude
+			if not Visited[Neighbor] and Cost < (Distance[Neighbor] or math.huge) then
+				Distance[Neighbor], Previous[Neighbor] = Cost, Current
+			end
+		end
+	end
+end
+
+local function AvailableOffset(Position: Vector3, Side: Vector3, Guide: Guide): number
+	local Local = Guide.Frame:PointToObjectSpace(Position)
+	local Direction = Guide.Frame:VectorToObjectSpace(Side)
+	local XLimit = if math.abs(Direction.X) > MinDistance
+		then (Guide.HalfSize.X - Local.X * math.sign(Direction.X)) / math.abs(Direction.X)
+		else math.huge
+	local ZLimit = if math.abs(Direction.Z) > MinDistance
+		then (Guide.HalfSize.Z - Local.Z * math.sign(Direction.Z)) / math.abs(Direction.Z)
+		else math.huge
+	return math.max(0, math.min(XLimit, ZLimit))
+end
+
+local function ShiftPortalLeft(Position: Vector3, Direction: Vector3, Guide: Guide, NextGuide: Guide): Vector3
+	if Guide.FreeMove or NextGuide.FreeMove then
+		return Position
+	end
+
+	local Side = -Flat(Direction):Cross(Vector3.yAxis)
+	if Side.Magnitude <= MinDistance then
+		return Position
+	end
+
+	Side = Side.Unit
+	local Width = math.min(Guide.HalfSize.X, Guide.HalfSize.Z)
+	local Available = math.min(AvailableOffset(Position, Side, Guide), AvailableOffset(Position, Side, NextGuide))
+	return Position + Side * math.min(Width * 0.5, Available * 0.8)
+end
+
+local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3): Vector3
+	if Guide.FreeMove then
+		return Position
+	end
+
+	local Local = Guide.Frame:PointToObjectSpace(Position)
+	local Heading = Guide.Frame:VectorToObjectSpace(Flat(Direction))
+	if Heading.Magnitude <= MinDistance then
+		return Position
+	end
+
+	-- Measure each lane from the center of the corridor, even when its portals are off-center.
+	if math.abs(Heading.Z) >= math.abs(Heading.X) then
+		return Guide.Frame * Vector3.new(math.sign(Heading.Z) * Guide.HalfSize.X * 0.5, Local.Y, Local.Z)
+	end
+	return Guide.Frame * Vector3.new(Local.X, Local.Y, -math.sign(Heading.X) * Guide.HalfSize.Z * 0.5)
+end
+
+local function AppendGroundPoints(
+	Waypoints: { Vector3 },
+	Guide: Guide,
+	From: Vector3,
+	To: Vector3,
+	Probe: RaycastParams
+): (boolean, Vector3?)
+	local Length = Flat(To - From).Magnitude
+	if Length <= MinDistance then
+		return true
+	end
+
+	local Samples = math.ceil(Length / WaypointSpacing)
+	for Index = 1, Samples do
+		local Position = From:Lerp(To, Index / Samples)
+		local Top = Guide.Frame.Y + Guide.HalfSize.Y + 5
+		local Origin = Vector3.new(Position.X, Top, Position.Z)
+		local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (2 * Guide.HalfSize.Y + 14), Probe)
+		if not Hit or Hit.Material == Enum.Material.Water or Hit.Normal.Y < 0.3 then
+			return false, Position
+		end
+		table.insert(Waypoints, Hit.Position)
+	end
+
+	return true
+end
+
+local function BuildWaypoints(
+	Folder: Folder,
+	Guides: { Guide },
+	Chain: { number },
+	Start: Vector3,
+	Goal: Vector3
+): ({ Vector3 }?, string?)
+	local Probe = RaycastParams.new()
+	Probe.RespectCanCollide = true
+	local Excluded: { Instance } = { Folder }
+	for _, Name in { "Entity", "NPCs" } do
+		local Characters = workspace:FindFirstChild(Name)
+		if Characters then
+			table.insert(Excluded, Characters)
+		end
+	end
+	Probe.FilterDescendantsInstances = Excluded
+
+	local Centers = { ClampToGuide(Guides[Chain[1]], Start) }
+	for Index = 1, #Chain - 1 do
+		table.insert(Centers, Guides[Chain[Index]].Links[Chain[Index + 1]])
+	end
+	table.insert(Centers, ClampToGuide(Guides[Chain[#Chain]], Goal))
+
+	local Waypoints = {}
+	local Position = Start
+	for Index, GuideIndex in Chain do
+		local Guide = Guides[GuideIndex]
+		local Entry, Exit = Centers[Index], Centers[Index + 1]
+		local Direction = Exit - Entry
+		local Taper = math.min(0.33, 6 / math.max(MinDistance, Flat(Direction).Magnitude))
+		local Finish = Goal
+		local Following = Centers[Index + 2]
+		if Following then
+			local NextGuide = Guides[Chain[Index + 1]]
+			Finish = ShiftPortalLeft(Exit, Following - Entry, Guide, NextGuide)
+		end
+
+		local LaneEntry = GetLeftLane(Guide, Entry:Lerp(Exit, Taper), Direction)
+		local LaneExit = GetLeftLane(Guide, Entry:Lerp(Exit, 1 - Taper), Direction)
+		for _, Target in { LaneEntry, LaneExit, Finish } do
+			local Success, MissingGround = AppendGroundPoints(Waypoints, Guide, Position, Target, Probe)
+			if not Success then
+				return nil, string.format("No walkable ground at %s", tostring(MissingGround))
+			end
+			Position = Target
+		end
+	end
+
+	return Waypoints
+end
+
+local function FindWaypoints(Folder: Folder, Network: Network, Start: Vector3, Goal: Vector3): ({ Vector3 }?, string?)
+	local First = FindClosestGuide(Network.Guides, Start)
+	local Last = FindClosestGuide(Network.Guides, Goal)
+	local Chain = First and Last and FindGuideChain(Network.Guides, First, Last)
+	if not Chain then
+		return nil, "No connected NPC paths"
+	end
+
+	return BuildWaypoints(Folder, Network.Guides, Chain, Start, Goal)
+end
+
+function NpcPathService:GetRoute(Folder: Folder, StartName: string?, EndName: string?): (Route?, string?)
+	local Origin = StartName or "Start"
+	local Destination = EndName or "End"
+	local Network = GetNetwork(Folder)
+
+	local Cached = Network.Routes[Origin]
+	if Cached and Cached[Destination] then
+		return Cached[Destination]
+	end
+
+	local Start = ReadMarker(Folder:FindFirstChild(Origin))
+	local Goal = ReadMarker(Folder:FindFirstChild(Destination))
+	if not Start or not Goal then
+		return nil, string.format("Missing route marker: %s", if not Start then Origin else Destination)
+	end
+
+	local Waypoints, Failure = FindWaypoints(Folder, Network, Start.Position, Goal.Position)
+	if not Waypoints then
+		return nil, Failure
+	end
+
+	local Route: Route = table.freeze({ Start = Start, Waypoints = table.freeze(Waypoints) })
+	local Routes = Cached or {}
+	Routes[Destination] = Route
+	Network.Routes[Origin] = Routes
+	return Route
+end
+
+local function FindDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
+	local Path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = false, WaypointSpacing = 6 })
+	local Success = pcall(function()
+		Path:ComputeAsync(Origin, Goal + Vector3.yAxis)
+	end)
+	local Points: { Vector3 }? = nil
+	if Success and Path.Status == Enum.PathStatus.Success then
+		Points = {}
+		for Index, Waypoint in Path:GetWaypoints() do
+			if Index > 1 then
+				table.insert(Points, Waypoint.Position)
+			end
+		end
+	end
+	Path:Destroy()
+	return Points
+end
+
+local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePart, Points: { Vector3 }, State: Walk, Detours: boolean): (boolean, string?)
+	local StepFinished = Instance.new("BindableEvent")
+	local function Interrupt()
+		State.Cancelled = true
+		StepFinished:Fire(false)
+	end
+	State.Interrupt = Interrupt
+
+	local Connections = {
+		Humanoid.MoveToFinished:Connect(function(Reached: boolean)
+			StepFinished:Fire(Reached)
+		end),
+		Humanoid.Died:Connect(Interrupt),
+		Character.Destroying:Connect(Interrupt),
+		Humanoid.Destroying:Connect(Interrupt),
+	}
+
+	local function Move(Point: Vector3): boolean
+		if State.Cancelled then
+			return false
+		end
+		if Flat(Root.Position - Point).Magnitude < 0.9 and math.abs(Root.Position.Y - Point.Y) < 5 then
+			return true
+		end
+		Humanoid:MoveTo(Point)
+		return StepFinished.Event:Wait() and not State.Cancelled
+	end
+
+	local Failure: string? = nil
+	for Index, Point in Points do
+		local Reached = Move(Point)
+		if not Reached and not State.Cancelled and Detours and (Root.Position - Point).Magnitude <= 24 then
+			local Detour = FindDetour(Root.Position, Point)
+			if Detour and #Detour > 0 then
+				Reached = true
+				for _, DetourPoint in Detour do
+					if not Move(DetourPoint) then
+						Reached = false
+						break
+					end
+				end
+			end
+		end
+		if not Reached then
+			Failure = if State.Cancelled then "NPC walk was interrupted" else string.format("NPC could not reach waypoint %d at %s", Index, tostring(Point))
+			break
+		end
+	end
+
+	for _, Connection in Connections do
+		Connection:Disconnect()
+	end
+	State.Interrupt = nil
+	StepFinished:Destroy()
+	return Failure == nil, Failure
+end
+
+local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Detours: boolean): (boolean, string?)
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	local Root = Character.PrimaryPart
+	if not Humanoid or not Root or Root.Anchored or Humanoid.Health <= 0 or not Character:IsDescendantOf(workspace) then
+		return false, "Expected a living NPC in Workspace with an unanchored PrimaryPart"
+	end
+	if ActiveWalks[Character] then
+		return false, "NPC is already following a path"
+	end
+
+	local State: Walk = { Cancelled = false }
+	ActiveWalks[Character] = State
+	if Start then
+		Character:PivotTo(Start)
+	end
+	if Root:CanSetNetworkOwnership() then
+		Root:SetNetworkOwner(nil)
+	end
+
+	local Reached, WalkFailure = WalkWaypoints(Character, Humanoid, Root, Points, State, Detours)
+	if ActiveWalks[Character] == State then
+		ActiveWalks[Character] = nil
+	end
+	return Reached, WalkFailure
+end
+
+function NpcPathService:Walk(Character: Model, Folder: Folder, StartName: string?, EndName: string?): (boolean, string?)
+	local Route, Failure = self:GetRoute(Folder, StartName, EndName)
+	if not Route then
+		return false, Failure
+	end
+	return Follow(Character, Route.Waypoints, Route.Start, false)
+end
+
+function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3): (boolean, string?)
+	local Root = Character.PrimaryPart
+	if not Root then
+		return false, "NPC is missing its PrimaryPart"
+	end
+
+	local Points, Failure = FindWaypoints(Folder, GetNetwork(Folder), Root.Position, Goal)
+	if not Points then
+		return false, Failure
+	end
+	return Follow(Character, Points, nil, true)
+end
+
+function NpcPathService:Cancel(Character: Model)
+	local State = ActiveWalks[Character]
+	if not State then
+		return
+	end
+
+	ActiveWalks[Character] = nil
+	if State.Interrupt then
+		State.Interrupt()
+	end
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	if Humanoid then
+		Humanoid:Move(Vector3.zero)
+	end
+end
+
+function NpcPathService.KnitInit()
+	local Folder = workspace:FindFirstChild("NPCPaths")
+	if not Folder or not Folder:IsA("Folder") then
+		return
+	end
+
+	-- The route boxes and endpoint rigs are editing guides, not walkable geometry.
+	for _, Humanoid in Folder:QueryDescendants("Humanoid") do
+		Humanoid.EvaluateStateMachine = false
+	end
+	for _, Part in Folder:QueryDescendants("BasePart") do
+		Part.Anchored = true
+		Part.CanCollide = false
+		Part.CanTouch = false
+		Part.CanQuery = false
+		Part.Transparency = 1
+	end
+	for _, Decal in Folder:QueryDescendants("Decal") do
+		Decal.Transparency = 1
+	end
+end
+
+return NpcPathService

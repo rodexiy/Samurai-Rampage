@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
+local TreeCuttingConfig = require(ReplicatedStorage.Shared.TreeCuttingConfig)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
 local CharacterService = Knit.CreateService({
@@ -487,6 +488,38 @@ function CharacterService:SetCollisionGroup(Character: Model, group: string?)
 	end
 end
 
+local function SetNpcPartCollision(Part: Instance)
+	if not Part:IsA("BasePart") then
+		return
+	end
+
+	local Group = Part.CollisionGroup
+	if Group == "Default" or Group == "Entity" or Group == "BigEntity" or Group == TreeCuttingConfig.EntityFallbackCollisionGroup then
+		Part.CollisionGroup = "WanderingNpc"
+	end
+end
+
+function CharacterService:SetNpcCollisionGroup(Character: Model)
+	for _, Part in Character:QueryDescendants("BasePart") do
+		SetNpcPartCollision(Part)
+	end
+end
+
+function CharacterService:PrepareNpc(Character: Model)
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	if not Humanoid or Character:HasTag("Npc") then
+		return
+	end
+
+	self:SetNpcCollisionGroup(Character)
+	Character.DescendantAdded:Connect(SetNpcPartCollision)
+	if not Humanoid:FindFirstChildWhichIsA("Animator") then
+		local Animator = Instance.new("Animator")
+		Animator.Parent = Humanoid
+	end
+	Character:AddTag("Npc")
+end
+
 function CharacterService:RemoveCollision(Character: Model, debug: boolean?)
 	CharacterService:SetCollisionGroup(Character, "Carried")
 	Character.Humanoid.PlatformStand = true
@@ -780,6 +813,9 @@ function CharacterService.KnitInit()
 	PhysicsService:RegisterCollisionGroup("Entity")
 	PhysicsService:RegisterCollisionGroup("BigEntity")
 	PhysicsService:RegisterCollisionGroup("Carried")
+	if not PhysicsService:IsCollisionGroupRegistered("WanderingNpc") then
+		PhysicsService:RegisterCollisionGroup("WanderingNpc")
+	end
 
 	PhysicsService:CollisionGroupSetCollidable("Carried", "ForceField", false)
 	PhysicsService:CollisionGroupSetCollidable("Carried", "Debris", false)
@@ -793,6 +829,10 @@ function CharacterService.KnitInit()
 	PhysicsService:CollisionGroupSetCollidable("BigEntity", "BigEntity", false)
 	PhysicsService:CollisionGroupSetCollidable("BigEntity", "ForceField", false)
 	PhysicsService:CollisionGroupSetCollidable("BigEntity", "Debris", false)
+
+	for _, Group in { "WanderingNpc", "Entity", "BigEntity", "ForceField", "Carried" } do
+		PhysicsService:CollisionGroupSetCollidable("WanderingNpc", Group, false)
+	end
 
 	DataService = Knit.GetService("DataService")
 	WeaponService = Knit.GetService("WeaponService")
@@ -824,6 +864,20 @@ function CharacterService.KnitInit()
 end
 
 function CharacterService.KnitStart()
+	local Npcs = workspace:FindFirstChild("NPCs")
+	if Npcs then
+		local function PrepareNpc(Child: Instance)
+			if Child:IsA("Model") then
+				CharacterService:PrepareNpc(Child)
+			end
+		end
+
+		Npcs.ChildAdded:Connect(PrepareNpc)
+		for _, Child in Npcs:GetChildren() do
+			PrepareNpc(Child)
+		end
+	end
+
 	CharacterService.Client.ResetRequested:Connect(function(Player: Player, Character: Model)
 		CharacterService:ResetCharacter(Player, Character)
 	end)

@@ -1,4 +1,3 @@
-local PhysicsService = game:GetService("PhysicsService")
 local Knit = require(game.ReplicatedStorage.Packages.Knit)
 
 local WanderingNpcService = Knit.CreateService({
@@ -7,6 +6,7 @@ local WanderingNpcService = Knit.CreateService({
 })
 
 local AIService
+local CharacterService
 local HitboxService
 
 local MobService
@@ -43,11 +43,7 @@ function WanderingNpcService:CreateNpc(MobName: string, Equipment: string?)
 
 	HitboxService:LoadR6Hitbox(Mob)
 
-	for _, Part: BasePart in Mob:GetDescendants() do
-		if Part:IsA("BasePart") and (Part.CollisionGroup == "Default" or Part.CollisionGroup == "Entity") then
-			Part.CollisionGroup = "WanderingNpc"
-		end
-	end
+	CharacterService:SetNpcCollisionGroup(Mob)
 
 	return Mob
 end
@@ -55,6 +51,7 @@ end
 function WanderingNpcService.KnitInit()
 	MobService = Knit.GetService("MobService")
 	AIService = Knit.GetService("AIService")
+	CharacterService = Knit.GetService("CharacterService")
 	HitboxService = Knit.GetService("HitboxService")
 end
 
@@ -62,10 +59,6 @@ function WanderingNpcService.KnitStart()
 	if not WalkingNodes then
 		return
 	end
-
-	PhysicsService:RegisterCollisionGroup("WanderingNpc")
-	PhysicsService:CollisionGroupSetCollidable("WanderingNpc", "WanderingNpc", false)
-	PhysicsService:CollisionGroupSetCollidable("Entity", "WanderingNpc", false)
 
 	for _, NodesLocation in WalkingNodes:GetChildren() do
 		local MaxNpcs = NodesLocation:GetAttribute("MaxNpcs")
@@ -125,7 +118,7 @@ function WanderingNpcService.KnitStart()
 			AIService:AddAI(Npc, "Villager", "KaisoraVillager")
 		end
 
-		for i = 1, MaxNpcs do
+		for _ = 1, MaxNpcs do
 			Spawn()
 		end
 	end

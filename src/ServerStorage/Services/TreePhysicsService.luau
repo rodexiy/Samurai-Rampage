@@ -24,13 +24,13 @@ local function ConfigureGroups()
 		end
 	end
 
-	-- Unassigned NPC parts retain Default's interactions with everything except trees.
+	-- Unassigned character parts retain Default's world collisions.
 	for _, Group in PhysicsService:GetRegisteredCollisionGroups() do
 		if Group.name ~= Ignored then
 			PhysicsService:CollisionGroupSetCollidable(
 				Ignored,
 				Group.name,
-				PhysicsService:CollisionGroupsAreCollidable("Default", Group.name)
+				Group.name ~= "WanderingNpc" and PhysicsService:CollisionGroupsAreCollidable("Default", Group.name)
 			)
 		end
 		PhysicsService:CollisionGroupSetCollidable(Fallen, Group.name, Group.name == "Default")

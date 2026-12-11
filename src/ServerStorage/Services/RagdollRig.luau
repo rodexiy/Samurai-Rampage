@@ -33,7 +33,7 @@ function RagdollRig.ConfigureCollision()
 	if not PhysicsService:IsCollisionGroupRegistered(ColliderGroup) then
 		PhysicsService:RegisterCollisionGroup(ColliderGroup)
 	end
-	for _, Group in { ColliderGroup, "Entity", "BigEntity", "ForceField", "Carried", "Debris" } do
+	for _, Group in { ColliderGroup, "Entity", "BigEntity", "ForceField", "Carried", "Debris", "WanderingNpc" } do
 		if PhysicsService:IsCollisionGroupRegistered(Group) then
 			PhysicsService:CollisionGroupSetCollidable(ColliderGroup, Group, false)
 		end

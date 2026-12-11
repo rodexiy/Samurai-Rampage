@@ -49,9 +49,11 @@ local callbacks = {
 	end,
 
 	["Dialog"] = function(Player: Player, Prompt: ProximityPrompt)
-		local npc = Prompt:GetAttribute("NPC") or Prompt:FindFirstAncestorWhichIsA("Model").Name
-
-		DialogService:StartDialog(Player, npc)
+		local Model = Prompt:FindFirstAncestorWhichIsA("Model")
+		local NPC = Prompt:GetAttribute("NPC") or (Model and Model.Name)
+		if typeof(NPC) == "string" then
+			DialogService:StartDialog(Player, NPC, Model)
+		end
 	end,
 
 	["Buy"] = function(Player: Player, Prompt: ProximityPrompt)

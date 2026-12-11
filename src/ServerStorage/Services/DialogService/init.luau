@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local DialogService = Knit.CreateService({
@@ -19,6 +20,118 @@ local DataService
 local InventoryService
 local ItemService
 local InteractionService
+local NpcRoutineService
+
+local MaxDialogDistance = 12
+
+type ConversationHold = {
+	WasAnchored: boolean,
+	OriginalFacing: CFrame,
+}
+
+type Conversation = {
+	Root: BasePart,
+	Hold: ConversationHold?,
+	Speakers: { Player },
+}
+
+local Conversations: { [Model]: Conversation } = {}
+local ConversationUpdates: RBXScriptConnection? = nil
+
+local function FaceSpeaker(NPC: Model, Conversation: Conversation)
+	if NpcRoutineService:IsSleeping(NPC) then
+		return
+	end
+
+	local Speaker = Conversation.Speakers[1]
+	local Character = Speaker and Speaker.Character
+	local PlayerRoot = Character and Character.PrimaryPart
+	if not PlayerRoot then
+		return
+	end
+
+	local Root = Conversation.Root
+	if not Conversation.Hold then
+		NpcRoutineService:SetDialogPaused(NPC, true)
+		Conversation.Hold = { WasAnchored = Root.Anchored, OriginalFacing = Root.CFrame.Rotation }
+		Root.Anchored = true
+	end
+
+	local Offset = (PlayerRoot.Position - Root.Position) * Vector3.new(1, 0, 1)
+	if Offset.Magnitude > 0.05 and Root.CFrame.LookVector:Dot(Offset.Unit) < 0.999 then
+		local Frame = CFrame.lookAlong(Root.Position, Offset)
+		NPC:PivotTo(Frame * Root.CFrame:ToObjectSpace(NPC:GetPivot()))
+	end
+end
+
+local function CheckConversations()
+	for Player, State in DialogData do
+		local NPC = State.NPCModel
+		local Character = Player.Character
+		if NPC and (Character ~= State.Character or not Character or not Character:IsDescendantOf(workspace)
+			or not NPC:IsDescendantOf(workspace) or Character:GetAttribute("Died") or NPC:GetAttribute("Died")
+			or (NPC:GetPivot().Position - Character:GetPivot().Position).Magnitude > MaxDialogDistance) then
+			DialogService:LeaveDialog(Player)
+			if Player.Parent == Players then
+				DialogService.Client.CloseDialogEvent:Fire(Player)
+			end
+		end
+	end
+
+	for NPC, Conversation in Conversations do
+		FaceSpeaker(NPC, Conversation)
+	end
+end
+
+local function BeginConversation(NPC: Model, Root: BasePart, Player: Player)
+	local Conversation = Conversations[NPC]
+	if not Conversation then
+		Conversation = { Root = Root, Speakers = {} }
+		Conversations[NPC] = Conversation
+	end
+	table.insert(Conversation.Speakers, Player)
+	FaceSpeaker(NPC, Conversation)
+
+	if not ConversationUpdates then
+		local Elapsed = 0
+		ConversationUpdates = RunService.Heartbeat:Connect(function(DeltaTime: number)
+			Elapsed += DeltaTime
+			if Elapsed >= 0.1 then
+				Elapsed = 0
+				CheckConversations()
+			end
+		end)
+	end
+end
+
+local function EndConversation(NPC: Model, Player: Player)
+	local Conversation = Conversations[NPC]
+	local Index = Conversation and table.find(Conversation.Speakers, Player)
+	if not Conversation or not Index then
+		return
+	end
+
+	table.remove(Conversation.Speakers, Index)
+	if #Conversation.Speakers > 0 then
+		FaceSpeaker(NPC, Conversation)
+		return
+	end
+
+	Conversations[NPC] = nil
+	if ConversationUpdates and not next(Conversations) then
+		ConversationUpdates:Disconnect()
+		ConversationUpdates = nil
+	end
+
+	local Root = Conversation.Root
+	local Hold = Conversation.Hold
+	if Hold and Root:IsDescendantOf(NPC) and NPC:IsDescendantOf(workspace) then
+		local Frame = CFrame.new(Root.Position) * Hold.OriginalFacing
+		NPC:PivotTo(Frame * Root.CFrame:ToObjectSpace(NPC:GetPivot()))
+		Root.Anchored = Hold.WasAnchored
+		NpcRoutineService:SetDialogPaused(NPC, false)
+	end
+end
 
 type NPCDialogDefinition = {
 	DisplayName: string,
@@ -120,9 +233,23 @@ local function BuildDialogBody(Player: Player, NPC: string, DialogBody: { [strin
 	}
 end
 
-function DialogService:StartDialog(Player: Player, NPC: string): { [string]: any }?
+function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt: Model?): { [string]: any }?
 	if self:IsInDialog(Player) then
 		return nil
+	end
+
+	self:LeaveDialog(Player)
+	local Folder = workspace:FindFirstChild("NPCs")
+	local NPCModel = ModelFromPrompt or (Folder and Folder:FindFirstChild(NPC))
+	local Character = Player.Character
+	local Root: BasePart? = nil
+	if NPCModel and NPCModel:IsA("Model") then
+		local Humanoid = NPCModel:FindFirstChildWhichIsA("Humanoid")
+		Root = Humanoid and (Humanoid.RootPart or NPCModel.PrimaryPart)
+		if Root and (not Character or not NPCModel:IsDescendantOf(workspace)
+			or (NPCModel:GetPivot().Position - Character:GetPivot().Position).Magnitude > MaxDialogDistance) then
+			return nil
+		end
 	end
 
 	local DialogTrees = Dialogs[NPC]
@@ -135,16 +262,24 @@ function DialogService:StartDialog(Player: Player, NPC: string): { [string]: any
 	local Body = BuildDialogBody(Player, NPC, Tree[1])
 	DialogData[Player] = {
 		npc = NPC,
-		Character = Player.Character,
+		Character = Character,
+		NPCModel = if Root then NPCModel else nil,
 		DialogTreeIndex = TreeIndex,
 		DialogBody = 1,
 	}
+	if Root and NPCModel and NPCModel:IsA("Model") then
+		BeginConversation(NPCModel, Root, Player)
+	end
 	self.Client.StartDialogEvent:Fire(Player, Body)
 	return Body
 end
 
 function DialogService:LeaveDialog(Player: Player)
+	local State = DialogData[Player]
 	DialogData[Player] = nil
+	if State and State.NPCModel then
+		EndConversation(State.NPCModel, Player)
+	end
 end
 
 function DialogService.Client:LeaveDialog(Player: Player)
@@ -207,11 +342,12 @@ function DialogService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
 	InteractionService = Knit.GetService("InteractionService")
+	NpcRoutineService = Knit.GetService("NpcRoutineService")
 end
 
 function DialogService.KnitStart()
 	Players.PlayerRemoving:Connect(function(Player: Player)
-		DialogData[Player] = nil
+		DialogService:LeaveDialog(Player)
 	end)
 
 	local NPCDialogs: { [string]: NPCDialogDefinition } = {}
