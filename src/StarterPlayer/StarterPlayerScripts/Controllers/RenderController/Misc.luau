@@ -11,6 +11,8 @@ local Misc = {}
 local NumberIndicator = require(ReplicatedStorage.Shared.Utils.NumberIndicator)
 
 local MiscVFX = ReplicatedStorage.Assets.VFX.Misc
+local EATING_CLEANUP_DELAY = 2
+local EatingVFX: BasePart?
 local EatAnimation = Instance.new("Animation")
 EatAnimation.Name = "Eat"
 EatAnimation.AnimationId = "rbxassetid://137359406756044"
@@ -21,6 +23,48 @@ for _, SoundId in { "rbxassetid://118931857756437", "rbxassetid://97093811897939
 	Sound.SoundId = SoundId
 	Sound.Volume = 1
 	Sound.Parent = EatSounds
+end
+
+local function PlayEatingEffect(Character: Model, Track: AnimationTrack)
+	local Head = Character:FindFirstChild("Head")
+	if not Head or not Head:IsA("BasePart") then
+		return
+	end
+
+	-- Studio has more than one Misc folder. Find the one containing Eating.
+	EatingVFX = EatingVFX or ReplicatedStorage.Assets.VFX
+		:QueryDescendants('Folder[Name = "Misc"] > BasePart[Name = "Eating"]')[1] :: BasePart?
+	if not EatingVFX then
+		return
+	end
+
+	local Effect = EatingVFX:Clone()
+	local MouthOffset = CFrame.new(0, -Head.Size.Y * 0.2, -(Head.Size.Z + Effect.Size.Z) * 0.5)
+	Effect.CFrame = Head.CFrame * MouthOffset
+	RenderController:WeldConstraint(Head, Effect)
+
+	for _, Emitter in Effect:QueryDescendants("ParticleEmitter") :: { ParticleEmitter } do
+		Emitter.Enabled = true
+	end
+	Effect.Parent = Head
+
+	local Stopping = false
+	local function StopEffect()
+		if Stopping or not Effect.Parent then
+			return
+		end
+
+		Stopping = true
+		local ParticleLifetime = RenderController:StopParticles(Effect)
+		Debris:AddItem(Effect, math.max(EATING_CLEANUP_DELAY, ParticleLifetime))
+	end
+
+	local StoppedConnection = Track.Stopped:Once(StopEffect)
+	local DestroyingConnection = Track.Destroying:Once(StopEffect)
+	Effect.Destroying:Once(function()
+		StoppedConnection:Disconnect()
+		DestroyingConnection:Disconnect()
+	end)
 end
 
 function Misc.Eat(RenderData: { Character: Model })
@@ -47,6 +91,9 @@ function Misc.Eat(RenderData: { Character: Model })
 		Track.TimePosition = 0
 	else
 		Track:Play()
+		if Track.IsPlaying then
+			PlayEatingEffect(Character, Track)
+		end
 	end
 end
 

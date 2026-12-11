@@ -11,6 +11,7 @@ local LightningConfig = require(ReplicatedStorage.Shared.LightningConfig)
 
 local LightningController = Knit.CreateController({ Name = "LightningController" })
 local HAPTIC_RANGE = 120
+local WeatherController
 
 export type StormOptions = {
 	MinimumInterval: number?,
@@ -33,9 +34,6 @@ local RandomGenerator = Random.new()
 local Storms: { [string]: Storm } = {}
 local EffectsFolder: Folder?
 local FlashRevision = 0
-local FlashClouds: Clouds?
-local OriginalCloudColor: Color3?
-local CloudTween: Tween?
 local FlashEffect: ColorCorrectionEffect?
 local FlashTween: Tween?
 
@@ -71,47 +69,25 @@ end
 
 local function RestoreFlash()
 	FlashRevision += 1
-	if CloudTween then
-		CloudTween:Cancel()
-		CloudTween = nil
-	end
 	if FlashTween then
 		FlashTween:Cancel()
 		FlashTween = nil
 	end
-	if FlashClouds and FlashClouds.Parent and OriginalCloudColor then
-		FlashClouds.Color = OriginalCloudColor
-	end
+	WeatherController:SetCloudFlash(nil)
 	if FlashEffect then
 		FlashEffect:Destroy()
 		FlashEffect = nil
 	end
-
-	FlashClouds = nil
-	OriginalCloudColor = nil
 end
 
 local function FlashSky()
-	local Clouds = workspace.Terrain:FindFirstChildWhichIsA("Clouds")
-	if FlashClouds ~= Clouds then
-		RestoreFlash()
-	end
 	FlashRevision += 1
 	local Revision = FlashRevision
-	if CloudTween then
-		CloudTween:Cancel()
-	end
 	if FlashTween then
 		FlashTween:Cancel()
 	end
 
-	if Clouds then
-		if not OriginalCloudColor then
-			OriginalCloudColor = Clouds.Color
-		end
-		FlashClouds = Clouds
-		Clouds.Color = LightningConfig.Flash.CloudColor
-	end
+	WeatherController:SetCloudFlash(LightningConfig.Flash.CloudColor)
 	if not FlashEffect or not FlashEffect.Parent then
 		FlashEffect = Instance.new("ColorCorrectionEffect")
 		FlashEffect.Name = "LightningFlash"
@@ -126,10 +102,7 @@ local function FlashSky()
 		end
 
 		local Fade = TweenInfo.new(LightningConfig.Flash.FadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		if FlashClouds and FlashClouds.Parent and OriginalCloudColor then
-			CloudTween = TweenService:Create(FlashClouds, Fade, { Color = OriginalCloudColor })
-			CloudTween:Play()
-		end
+		WeatherController:SetCloudFlash(nil, Fade)
 		FlashTween = TweenService:Create(FlashEffect, Fade, { Brightness = 0 })
 		FlashTween.Completed:Once(function(State: Enum.PlaybackState)
 			if Revision == FlashRevision and State == Enum.PlaybackState.Completed then
@@ -295,6 +268,10 @@ function LightningController:SetStormPaused(Source: string, Paused: boolean)
 	if Storm then
 		Storm.Paused = Paused
 	end
+end
+
+function LightningController.KnitInit()
+	WeatherController = Knit.GetController("WeatherController")
 end
 
 function LightningController.KnitStart()

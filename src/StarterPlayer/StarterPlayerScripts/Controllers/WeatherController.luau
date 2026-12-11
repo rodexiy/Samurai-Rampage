@@ -1,8 +1,10 @@
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local DayNightCycleConfig = require(ReplicatedStorage.Shared.DayNightCycleConfig)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
 local RainController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.RainController)
 
@@ -248,8 +250,71 @@ function WeatherController:SetPrecipitationHidden(Hidden: boolean)
 end
 
 local Cloud: Clouds = workspace.Terrain.Clouds
+local DAY_CLOUD_COLOR = Cloud.Color
+local NIGHT_CLOUD_COLOR = Color3.fromRGB(17, 17, 17)
 local CoverTweenInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local CloudColorTweenInfo = TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 local CoverTween: Tween?
+local BaseCloudColor = Instance.new("Color3Value")
+BaseCloudColor.Value = DAY_CLOUD_COLOR
+local CloudColorTarget = DAY_CLOUD_COLOR
+local CloudColorTween: Tween?
+local CloudFlashWeight = Instance.new("NumberValue")
+local CloudFlashColor: Color3?
+local CloudFlashTween: Tween?
+
+local function getCloudColor(): Color3
+	local Minutes = Lighting:GetMinutesAfterMidnight()
+	local IsNight = Minutes >= DayNightCycleConfig.NightStartMinutes or Minutes < DayNightCycleConfig.DayStartMinutes
+	return if IsNight then NIGHT_CLOUD_COLOR else DAY_CLOUD_COLOR
+end
+
+local function applyCloudColor()
+	local Color = BaseCloudColor.Value
+	if CloudFlashColor then
+		Color = Color:Lerp(CloudFlashColor, CloudFlashWeight.Value)
+	end
+
+	Cloud.Color = Color
+end
+
+local function updateCloudColor()
+	local Color = getCloudColor()
+	if CloudColorTarget == Color then
+		return
+	end
+
+	CloudColorTarget = Color
+	if CloudColorTween then
+		CloudColorTween:Cancel()
+	end
+
+	local ColorTween = TweenService:Create(BaseCloudColor, CloudColorTweenInfo, { Value = Color })
+	CloudColorTween = ColorTween
+	ColorTween.Completed:Once(function(State: Enum.PlaybackState)
+		if State == Enum.PlaybackState.Completed and CloudColorTween == ColorTween then
+			CloudColorTween = nil
+			BaseCloudColor.Value = Color
+		end
+	end)
+	ColorTween:Play()
+end
+
+function WeatherController:SetCloudFlash(Color: Color3?, Fade: TweenInfo?)
+	if CloudFlashTween then
+		CloudFlashTween:Cancel()
+		CloudFlashTween = nil
+	end
+
+	if Fade and not Color then
+		CloudFlashTween = TweenService:Create(CloudFlashWeight, Fade, { Value = 0 })
+		CloudFlashTween:Play()
+	else
+		CloudFlashColor = Color
+		CloudFlashWeight.Value = if Color then 1 else 0
+		applyCloudColor()
+	end
+end
 
 function WeatherController:UpdateWeather()
 	if workspace:GetAttribute("InMainMenu") then
@@ -289,6 +354,13 @@ function WeatherController.KnitInit()
 end
 
 function WeatherController.KnitStart()
+	CloudColorTarget = getCloudColor()
+	BaseCloudColor.Value = CloudColorTarget
+	applyCloudColor()
+	BaseCloudColor.Changed:Connect(applyCloudColor)
+	CloudFlashWeight.Changed:Connect(applyCloudColor)
+	Lighting:GetPropertyChangedSignal("ClockTime"):Connect(updateCloudColor)
+
 	Players.LocalPlayer:GetAttributeChangedSignal("InIntroStorm"):Connect(function()
 		WeatherController:UpdateWeather()
 	end)

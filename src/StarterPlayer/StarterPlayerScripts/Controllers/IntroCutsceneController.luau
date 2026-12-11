@@ -24,8 +24,6 @@ local ActiveToken: string?
 local OpeningCharacter: Model?
 local SwayWeight = 0
 local ShipRotation = CFrame.identity
-local IntroClouds: Clouds?
-local OriginalCloudColor: Color3?
 local SwayPausedAt: number?
 local SwayTimeOffset = 0
 
@@ -119,25 +117,6 @@ local function WatchCharacter(Character: Model)
 	RequestOpening()
 end
 
-local function UpdateCloudColor(Active: boolean)
-	if Active then
-		if not IntroClouds then
-			IntroClouds = workspace.Terrain:FindFirstChildWhichIsA("Clouds") :: Clouds?
-			if IntroClouds then
-				OriginalCloudColor = IntroClouds.Color
-				IntroClouds.Color = IntroCutsceneConfig.Environment.CloudColor
-			end
-		end
-	else
-		if IntroClouds and IntroClouds.Parent and OriginalCloudColor then
-			IntroClouds.Color = OriginalCloudColor
-		end
-
-		IntroClouds = nil
-		OriginalCloudColor = nil
-	end
-end
-
 local function GetIntroShip(): Model?
 	local Ships = workspace:FindFirstChild(IntroCutsceneConfig.ShipsFolderName)
 	local Ship = Ships and Ships:FindFirstChild("Ship_" .. Player.UserId) :: Model?
@@ -212,8 +191,6 @@ end
 
 local function UpdateIntroEnvironment()
 	if Player:GetAttribute("InIntroStorm") then
-		UpdateCloudColor(true)
-
 		if not RainSound.IsPlaying then
 			RainSound:Play()
 		end
@@ -221,7 +198,6 @@ local function UpdateIntroEnvironment()
 	else
 		RainSound:Stop()
 		LightningController:StopStorm("IntroCutscene")
-		UpdateCloudColor(false)
 	end
 end
 

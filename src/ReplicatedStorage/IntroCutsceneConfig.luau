@@ -115,7 +115,6 @@ local IntroCutsceneConfig = {
     Environment = {
         ClockTime = 20,
         CloudCover = 0.8,
-        CloudColor = Color3.fromRGB(39, 39, 39)
     },
 
     Lightning = {
