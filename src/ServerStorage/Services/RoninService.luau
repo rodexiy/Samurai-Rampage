@@ -38,6 +38,16 @@ local DrawLines = {
 	"Steel drawn, then we begin.",
 	"I'll wait until your blade is ready.",
 }
+local UnchallengedAttackLines = {
+	"Coward! Face me properly!",
+	"A coward's strike!",
+	"You strike without warning, coward!",
+}
+local UnchallengedDefeatLines = {
+	"Coward... you could have faced me fairly.",
+	"A coward's victory.",
+	"You struck first, coward...",
+}
 local PlayerWinLines = {
 	"I yield. The road is yours.",
 	"Well fought. The road is yours.",
@@ -303,6 +313,7 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	State.Target.Value = if Waiting then nil else Character
 	if Duel then
 		Duels[Player] = State
+		State.Mob:SetAttribute("RoninCanSurrender", true)
 		State.Mob:SetAttribute("RoninDueling", true)
 	end
 	if Waiting then
@@ -312,8 +323,8 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	WatchWeapon(State, Player, Character)
 end
 
-local function Retaliate(State: Encounter, Attacker: Model)
-	if State.Opponent or State.RemoveAt or State.Mob:GetAttribute("Downed")
+local function Retaliate(State: Encounter, Attacker: Model, LandedHit: boolean?)
+	if State.Opponent or State.RemoveAt or (State.Mob:GetAttribute("Downed") and not LandedHit)
 		or not DamageService:CanDamage(State.Mob, Attacker) then
 		return
 	end
@@ -321,6 +332,7 @@ local function Retaliate(State: Encounter, Attacker: Model)
 	local Player = Players:GetPlayerFromCharacter(Attacker)
 	if Player and GetFighter(Player) == Attacker then
 		BeginFight(State, Player, Attacker, false)
+		SayTo(State.Mob, Player, UnchallengedAttackLines)
 	end
 end
 
@@ -396,6 +408,7 @@ local function FinishDuel(State: Encounter, Won: boolean, Now: number)
 	State.RemoveAt = Now + 4
 	State.Mob:SetAttribute("RoninDuelFinished", true)
 	State.Mob:SetAttribute("RoninDueling", nil)
+	State.Mob:SetAttribute("RoninCanSurrender", nil)
 	State.Mob:SetAttribute("Running", false)
 	State.Mob:SetAttribute("InCombat", false)
 	if not Won and not State.Mob:GetAttribute("Downed") then
@@ -405,7 +418,7 @@ end
 
 function RoninService:TrySurrender(Mob: Model, Attacker: Player?, NextHealth: number): number?
 	local State = Encounters[Mob]
-	if not State or State.RemoveAt or State.Retreat or Mob:GetAttribute("Downed")
+	if not State or not State.Duel or State.RemoveAt or State.Retreat or Mob:GetAttribute("Downed")
 		or not Mob:GetAttribute("RoninCanSurrender") then
 		return nil
 	end
@@ -502,7 +515,8 @@ local function UpdateEncounter(State: Encounter, Now: number)
 			elseif Opponent and (Opponent:GetAttribute("Downed") or Opponent:GetAttribute("Died")) then false
 			else nil
 		if Won ~= nil and State.LastFightOutcome ~= Won then
-			SayTo(Mob, State.Opponent, if Won then PlayerWinLines else PlayerLossLines)
+			local Lines = if not Won then PlayerLossLines elseif State.Duel then PlayerWinLines else UnchallengedDefeatLines
+			SayTo(Mob, State.Opponent, Lines)
 		end
 		State.LastFightOutcome = Won
 
@@ -607,7 +621,6 @@ local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number): boolean
 	end
 
 	Mob:SetAttribute("AssignedTargetAI", true)
-	Mob:SetAttribute("RoninCanSurrender", true)
 	Mob:SetAttribute("DisplayName", NameGenerator:Male(true))
 	local Target = Instance.new("ObjectValue")
 	Target.Name = "RoninTarget"
@@ -732,7 +745,7 @@ function RoninService.KnitStart()
 			HitRonin.LastHit = os.clock()
 		end
 		if Attacker and not HitRonin.Opponent then
-			Retaliate(HitRonin, Attacker)
+			Retaliate(HitRonin, Attacker, true)
 		end
 	end)
 
