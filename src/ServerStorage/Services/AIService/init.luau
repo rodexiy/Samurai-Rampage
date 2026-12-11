@@ -1,5 +1,7 @@
 local Players = game:GetService("Players")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local EnemyCatalog = require(ReplicatedStorage.Shared.EnemyCatalog)
 
 local AIService = Knit.CreateService({
 	Name = "AIService",
@@ -124,6 +126,23 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, J
 		require(Runner).Start(Config)
 		Runner:SetAttribute("Enabled", true)
 	end)
+end
+
+-- Spawns an enemy from EnemyCatalog with its AI already running.
+function AIService:SpawnEnemy(EnemyName: string, Location: CFrame): Model?
+	local Enemy = EnemyCatalog.Enemies[EnemyName]
+	if not Enemy then
+		return nil
+	end
+
+	local Mob = MobService:SpawnMob(Enemy.Model, Location, Enemy.Config)
+	if not Mob then
+		return nil
+	end
+
+	AIService:AddAI(Mob, Enemy.Runner, Enemy.Config)
+
+	return Mob
 end
 
 function AIService.KnitInit()

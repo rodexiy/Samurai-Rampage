@@ -10,6 +10,7 @@ assert(RootPart, "Character must have a PrimaryPart")
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Connections = Collector.new()
 
@@ -62,48 +63,117 @@ local CombatZoomDistance = 8
 local SmoothedZoomDistance = 8
 local Unlock: () -> ()
 
-local ChangeDb = false
-local function ChangeTarget()
-	local Delta = UserInputService:GetMouseDelta().X
+-- Target switching: while locked on, a mouse flick or a right-stick push to one side
+-- locks the closest enemy on that side. The settings decide how strong the push must be.
+local SWITCH_COOLDOWN = 0.25
+local MOUSE_SWIPE_DECAY = 8
+local STICK_REARM = 0.3
 
-	if ChangeDb then
+local MouseSwipe = 0
+local StickArmed = true
+local LastSwitch = 0
+
+local function GetSensitivity(Key: string): number
+	local Value = SettingsConfig.Read(Player, Key)
+
+	return if typeof(Value) == "number" then Value else 5
+end
+
+-- Sensitivity 1 needs a big flick (88 px), 10 a small one (16 px).
+local function GetMouseThreshold(): number
+	return 96 - GetSensitivity("LockSwitchMouse") * 8
+end
+
+-- Sensitivity 1 needs the stick almost fully pushed (0.9), 10 about a third of the way (0.36).
+local function GetStickThreshold(): number
+	return 0.96 - GetSensitivity("LockSwitchGamepad") * 0.06
+end
+
+local function ReadStickX(): number
+	for _, State in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
+		if State.KeyCode == Enum.KeyCode.Thumbstick2 then
+			return State.Position.X
+		end
+	end
+
+	return 0
+end
+
+local function IsSwitchBlocked(): boolean
+	return CameraController:IsMouseUnlocked()
+		or Player:GetAttribute("ActionWheelOpen") == true
+		or Player:GetAttribute("ConsoleHotbarOpen") == true
+end
+
+-- Returns the enemy closest in angle to the current target on the given side (1 = right, -1 = left).
+local function FindTargetToward(Direction: number): Model?
+	if not enemyLocked or not enemyLocked.PrimaryPart then
+		return nil
+	end
+
+	local _, Enemies = getClosestEnemy()
+	local CameraPosition = Camera.CFrame.Position
+	local CurrentDirection = Camera.CFrame:VectorToObjectSpace(enemyLocked.PrimaryPart.Position - CameraPosition)
+	local CurrentAngle = math.atan2(CurrentDirection.X, -CurrentDirection.Z)
+	local ClosestToAngle = math.huge
+	local ClosestEnemy: Model? = nil
+
+	for _, Enemy in Enemies do
+		if Enemy == enemyLocked then
+			continue
+		end
+
+		local EnemyDirection = Camera.CFrame:VectorToObjectSpace(Enemy:GetPivot().Position - CameraPosition)
+		local Angle = math.atan2(EnemyDirection.X, -EnemyDirection.Z) - CurrentAngle
+		Angle = math.atan2(math.sin(Angle), math.cos(Angle))
+
+		if Angle * Direction > 0 and math.abs(Angle) < ClosestToAngle then
+			ClosestToAngle = math.abs(Angle)
+			ClosestEnemy = Enemy
+		end
+	end
+
+	return ClosestEnemy
+end
+
+local function SwitchTarget(Direction: number)
+	if os.clock() - LastSwitch < SWITCH_COOLDOWN then
 		return
 	end
-	if math.abs(Delta) > 10 then
-		local _, Enemies = getClosestEnemy()
-		local CameraPosition = Camera.CFrame.Position
-		if not enemyLocked or not enemyLocked.PrimaryPart then
-			return
-		end
-		local CurrentDirection = Camera.CFrame:VectorToObjectSpace(enemyLocked.PrimaryPart.Position - CameraPosition)
-		local CurrentAngle = math.atan2(CurrentDirection.X, -CurrentDirection.Z)
-		local ClosestToAngle = math.huge
-		local ClosestEnemy
 
-		for _, Enemy in Enemies do
-			if Enemy == enemyLocked then
-				continue
-			end
+	local Target = FindTargetToward(Direction)
+	if not Target then
+		return
+	end
 
-			local EnemyDirection = Camera.CFrame:VectorToObjectSpace(Enemy:GetPivot().Position - CameraPosition)
-			local Angle = math.atan2(EnemyDirection.X, -EnemyDirection.Z) - CurrentAngle
-			Angle = math.atan2(math.sin(Angle), math.cos(Angle))
+	LastSwitch = os.clock()
+	local PreviousZoom = CombatZoomDistance
+	Unlock()
+	LockOn.callback(Enum.UserInputState.Begin, nil, Target, PreviousZoom)
+end
 
-			if Angle * Delta > 0 and math.abs(Angle) < ClosestToAngle then
-				ClosestToAngle = math.abs(Angle)
-				ClosestEnemy = Enemy
-			end
-		end
+-- Mouse movement adds up and fades quickly, so only a flick switches, not a slow look around.
+local function UpdateMouseSwitch(DeltaTime: number)
+	MouseSwipe = MouseSwipe * math.exp(-MOUSE_SWIPE_DECAY * DeltaTime) + UserInputService:GetMouseDelta().X
+	if math.abs(MouseSwipe) < GetMouseThreshold() then
+		return
+	end
 
-		if ClosestEnemy then
-			local PreviousZoom = CombatZoomDistance
-			Unlock()
-			LockOn.callback(Enum.UserInputState.Begin, nil, ClosestEnemy, PreviousZoom)
-			ChangeDb = true
-			task.delay(0.15, function()
-				ChangeDb = false
-			end)
-		end
+	local Direction = math.sign(MouseSwipe)
+	MouseSwipe = 0
+	SwitchTarget(Direction)
+end
+
+-- One push switches once; the stick must come back near the center before the next switch.
+local function UpdateStickSwitch(X: number)
+	if math.abs(X) < STICK_REARM then
+		StickArmed = true
+		return
+	end
+
+	if StickArmed and math.abs(X) >= GetStickThreshold() then
+		StickArmed = false
+		SwitchTarget(math.sign(X))
 	end
 end
 
@@ -207,6 +277,16 @@ LockOn.callback = function(
 			SmoothedFocus = Camera.Focus.Position
 			CombatZoomDistance = ZoomOverride or CameraController:GetCombatZoomDistance()
 			SmoothedZoomDistance = CombatZoomDistance
+			if not TargetOverride then
+				MouseSwipe = 0
+				StickArmed = math.abs(ReadStickX()) < STICK_REARM
+			end
+
+			Connections:Add(UserInputService.InputChanged:Connect(function(Input: InputObject)
+				if Input.KeyCode == Enum.KeyCode.Thumbstick2 and not IsSwitchBlocked() then
+					UpdateStickSwitch(Input.Position.X)
+				end
+			end))
 			Connections:Add(UserInputService.InputChanged:Connect(function(Input: InputObject, GameProcessed: boolean)
 				if GameProcessed or Input.UserInputType ~= Enum.UserInputType.MouseWheel then
 					return
@@ -260,8 +340,10 @@ LockOn.callback = function(
 					end
 
 					local MouseUnlocked = CameraController:IsMouseUnlocked()
-					if not MouseUnlocked then
-						ChangeTarget()
+					if not IsSwitchBlocked() then
+						UpdateMouseSwitch(dt)
+					else
+						MouseSwipe = 0
 					end
 					if not enemyLocked or not enemyLocked.PrimaryPart then
 						return
