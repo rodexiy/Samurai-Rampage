@@ -183,7 +183,13 @@ local function ReleaseForcedMouse()
 end
 
 local function UpdateMenuMouse()
-	if IsMenuMouseUnlocked() then
+	local MouseUnlocked = IsMenuMouseUnlocked()
+	local RightMouseHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+	local Meditate = if MouseUnlocked and RightMouseHeld and MenuController then MenuController:GetMenu("Meditate") else nil
+	local Orbiting = Meditate and Meditate.Enabled and Camera and Camera.CameraType == Enum.CameraType.Custom
+		and not Player:GetAttribute("InDialog") and not UserInputService:GetFocusedTextBox()
+
+	if MouseUnlocked and not Orbiting then
 		if not MenuMouseApplied then
 			ReleaseForcedMouse()
 			SavedMenuMouseIcon = UserInputService.MouseIconEnabled
@@ -202,11 +208,11 @@ local function UpdateMenuMouse()
 	end
 
 	-- A previous override (bow or lock-on) must never become the free-camera baseline.
-	if not IsMenuMouseUnlocked() and Camera and Character and Camera.CameraType == Enum.CameraType.Custom
+	if not MouseUnlocked and Camera and Character and Camera.CameraType == Enum.CameraType.Custom
 		and not Character:GetAttribute("CameraCutscene") and not Character:GetAttribute("RealmTeleporting")
 		and not Character:GetAttribute("LockedOnEnemy") and not IsShiftLocked()
 		and not FirstPersonController.IsFirstPerson(Camera, Character)
-		and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		and not RightMouseHeld
 		and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
 		CameraUtils.restoreMouseBehavior()
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default

@@ -9,6 +9,7 @@ return function(Controller: any, Background: Frame, Context: any): string
 	local Wood = Context.AddTool("WoodLog", 1, 2)
 	task.wait(0.03)
 	local Zero, One = Background["0"], Background["1"]
+	local DefaultTrimColor = Zero.Trim.ImageColor3
 	local Cooldowns, Slots, Properties, Reconciles =
 		Context.Cooldowns, Context.Slots, Context.Properties, Context.Reconciles
 	Controller:LoadHotbar(false, false)
@@ -38,9 +39,11 @@ return function(Controller: any, Background: Frame, Context: any): string
 
 	Apple.Parent = Context.Character
 	task.wait(0.03)
+	local EquippedColor = Color3.fromRGB(242, 196, 119)
 	Check(
-		Zero.HotbarIndex.TextColor3 == Color3.fromRGB(255, 183, 0),
-		"Equipping must update the existing slot highlight"
+		Zero.HotbarIndex.TextColor3 == EquippedColor and Zero.ItemName.TextColor3 == EquippedColor
+			and Zero.Trim.ImageColor3 == EquippedColor,
+		"Equipping must recolor the slot text and trim"
 	)
 	Check(
 		Context.Cooldowns == Cooldowns,
@@ -54,6 +57,10 @@ return function(Controller: any, Background: Frame, Context: any): string
 	task.wait(0.03)
 	Check(Context.Reconciles == Reconciles + 1, "A two-slot swap must batch its replicated attribute events")
 	Check(Zero.ItemName.Text == "WoodLog" and One.ItemName.Text == "Apple", "Swapping must update both affected slots")
+	Check(
+		Zero.Trim.ImageColor3 == DefaultTrimColor and One.Trim.ImageColor3 == EquippedColor,
+		"The selected trim color must follow the equipped item to its new slot"
+	)
 	Check(Background["0"] == Zero and Background["1"] == One, "Swapping must preserve slot instances")
 
 	Slots = Context.Slots
