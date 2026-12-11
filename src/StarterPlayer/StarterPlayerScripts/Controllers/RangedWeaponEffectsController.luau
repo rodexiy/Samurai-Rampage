@@ -64,6 +64,8 @@ local function PlayShot(Shooter: Player, Origin: Vector3, Config: any)
 	Debris:AddItem(Emitter, 15)
 
 	local Sound = Instance.new("Sound")
+	Sound.Name = "TanegashimaShot"
+	Sound:SetAttribute("AudioCategory", "Gunshot")
 	Sound.SoundId = Config.ShotSound
 	Sound.Volume = 1
 	Sound.RollOffMinDistance = 15

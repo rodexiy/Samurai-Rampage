@@ -83,7 +83,8 @@
     },
     "SoundService": {
       "$properties": {
-        "RespectFilteringEnabled": true
+        "RespectFilteringEnabled": true,
+        "AcousticSimulationEnabled": true
       },
       "SoundServicePackage": {
         "$className": "Folder",

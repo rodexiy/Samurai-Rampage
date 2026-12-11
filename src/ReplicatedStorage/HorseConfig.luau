@@ -112,7 +112,7 @@ local HorseConfig = {
 		MinimumAlignment = 0.25,
 	},
 	-- The owner whistles when calling the horse. Every player hears it from the owner's head,
-	-- with reverb and echo picked from the surroundings (see Environments).
+	-- with reverb and echo picked from the surroundings.
 	Whistle = {
 		Sounds = {
 			"rbxassetid://100826665593558",
@@ -124,36 +124,8 @@ local HorseConfig = {
 		MinDistance = 12,
 		MaxDistance = 260,
 		PitchVariation = 0.04,
-		-- Seconds the echo and reverb keep ringing after the whistle ends.
-		Tail = 3,
-		-- Surroundings probe: a roof check above the head and a ring of rays around it.
-		RoofDistance = 60,
-		WallDistance = 45,
-		WallRays = 12,
-		-- Share of ring rays that must hit for the place to count as enclosed.
-		EnclosedRatio = 0.5,
-		-- Echo delay for enclosed places grows with the distance to the walls, in seconds.
-		EchoDelayPerStud = 1 / 110,
-		EchoDelayMinimum = 0.12,
-		EchoDelayMaximum = 0.45,
-		-- AudioReverb and AudioEcho properties for each kind of place. Levels are in dB.
-		Environments = {
-			-- Under a roof and between walls: short, dense reverb and a quick slap echo.
-			Indoor = {
-				Reverb = { DecayTime = 1.4, Density = 1, Diffusion = 1, DryLevel = 0, WetLevel = -2 },
-				Echo = { Feedback = 0.15, DryLevel = 0, WetLevel = -12 },
-			},
-			-- Open sky but walls, cliffs or buildings around: echoes bounce back.
-			Enclosed = {
-				Reverb = { DecayTime = 2.2, Density = 0.7, Diffusion = 0.8, DryLevel = 0, WetLevel = -8 },
-				Echo = { Feedback = 0.4, DryLevel = 0, WetLevel = -4 },
-			},
-			-- Open field: a wide, airy tail and a late echo rolling back from far hills.
-			Open = {
-				Reverb = { DecayTime = 2.5, Density = 0.4, Diffusion = 0.6, DryLevel = 0, WetLevel = -14 },
-				Echo = { DelayTime = 0.55, Feedback = 0.3, DryLevel = 0, WetLevel = -10 },
-			},
-		},
+		-- AudioConfig category: how loud the distant echo is in the open.
+		Category = "Signal",
 	},
 	-- Camera that swings back behind the horse while riding.
 	CameraFollow = {

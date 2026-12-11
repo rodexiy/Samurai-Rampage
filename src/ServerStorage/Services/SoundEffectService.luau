@@ -1,7 +1,9 @@
 local Debris = game:GetService("Debris")
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 
 local SoundEffectService = Knit.CreateService({
 	Name = "SoundEffectService",
@@ -30,6 +32,7 @@ function SoundEffectService:PlaySoundEffect(Name: string | Sound, newInstance: b
 			end
 
 			NewSound.Name = HttpService:GenerateGUID(false)
+			NewSound:SetAttribute("AudioCategory", AudioConfig.GetTemplateCategory(Sound))
 			NewSound.Parent = Parent or Sound.Parent
 
 			if not NewSound.IsLoaded then
