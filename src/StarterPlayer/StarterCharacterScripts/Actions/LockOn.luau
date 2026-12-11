@@ -318,6 +318,7 @@ LockOn.callback = function(
 						and not Character:GetAttribute("Ragdoll")
 						and not Character:GetAttribute("PostureBreak")
 						and not Character:GetAttribute("HeavyDeflect")
+						and not RootPart:FindFirstChild("HeavyDeflectRotation")
 						and not Character:GetAttribute("Climbing")
 					then
 						Humanoid.AutoRotate = false

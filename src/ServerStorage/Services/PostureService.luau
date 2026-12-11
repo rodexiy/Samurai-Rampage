@@ -45,6 +45,48 @@ type HeavyRecoil = {
 }
 local HeavyRecoils: { [BasePart]: HeavyRecoil } = setmetatable({}, { __mode = "k" })
 
+local function LockHeavyDeflectRotation(Character: Model, RootPart: BasePart, Track: AnimationTrack?)
+	local PreviousAttachment = RootPart:FindFirstChild("HeavyDeflectRotation")
+	local PreviousAlignment = PreviousAttachment and PreviousAttachment:FindFirstChildWhichIsA("AlignOrientation")
+	local Attachment = Instance.new("Attachment")
+	Attachment.Name = "HeavyDeflectRotation"
+	local Alignment = Instance.new("AlignOrientation")
+	Alignment.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	Alignment.Attachment0 = Attachment
+	Alignment.CFrame = if PreviousAlignment then PreviousAlignment.CFrame else RootPart.CFrame.Rotation
+	Alignment.RigidityEnabled = true
+	Alignment.Parent = Attachment
+	Attachment.Parent = RootPart
+
+	local Connections: { RBXScriptConnection } = {}
+	local function UpdateLock()
+		local Animating = Track and (Track.IsPlaying or Track.WeightCurrent > 0)
+		if Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted")
+			or (not Character:GetAttribute("HeavyDeflect") and not Animating) then
+			Attachment:Destroy()
+		end
+	end
+
+	Attachment.Destroying:Once(function()
+		for _, Connection in Connections do
+			Connection:Disconnect()
+		end
+	end)
+	for _, Attribute in { "HeavyDeflect", "Ragdoll", "Mounted" } do
+		table.insert(Connections, Character:GetAttributeChangedSignal(Attribute):Connect(UpdateLock))
+	end
+	if Track then
+		local function FinishAnimation()
+			Track = nil
+			UpdateLock()
+		end
+
+		table.insert(Connections, Track.Ended:Once(FinishAnimation))
+		table.insert(Connections, Track.Destroying:Once(FinishAnimation))
+	end
+	UpdateLock()
+end
+
 local function ArePartyMembers(Character: Model, Attacker: Model): boolean
 	return PartyService:ArePartyMembers(Players:GetPlayerFromCharacter(Attacker), Players:GetPlayerFromCharacter(Character))
 end
@@ -105,7 +147,14 @@ function PostureService:GetClashDirection(First: Model, Second: Model): Vector3
 	return -CFrame.Angles(0, Yaw, 0).LookVector
 end
 
-function PostureService:PushHeavyDeflect(Character: Model, Opponent: Model, Direction: Vector3, Speed: number, Duration: number)
+function PostureService:PushHeavyDeflect(
+	Character: Model,
+	Opponent: Model,
+	Direction: Vector3,
+	Speed: number,
+	Duration: number,
+	Track: AnimationTrack?
+)
 	local RootPart = Character.PrimaryPart
 	if not RootPart or RootPart.Anchored or not Character:IsDescendantOf(workspace)
 		or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Mounted") then
@@ -136,6 +185,9 @@ function PostureService:PushHeavyDeflect(Character: Model, Opponent: Model, Dire
 			RootPart:SetNetworkOwner(nil)
 		end
 	end
+
+	LockHeavyDeflectRotation(Character, RootPart, Track)
+	RootPart.AssemblyAngularVelocity = Vector3.zero
 
 	local BodyVelocity = Instance.new("BodyVelocity")
 	BodyVelocity.MaxForce = Vector3.new(1, 0, 1) * 5000 * Mass
@@ -188,8 +240,12 @@ local function ApplyHeavyDeflect(
 )
 	DebounceService:AddDebounce(Character, "HeavyDeflect", HEAVY_DEFLECT_DURATION)
 	local Speed = 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
-	PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION)
-	AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
+	local Track = AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
+	if Track then
+		Track.Looped = false
+	end
+	PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION, Track)
+
 	if ShowEffect then
 		RenderService:RenderForAllPlayers("Combat", "HeavyDeflect", {
 			Character = Character,

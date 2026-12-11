@@ -42,6 +42,14 @@ return function(Sources: { [string]: string }): string
 			table.insert(self.Listeners, { Callback, Connection })
 			return Connection
 		end
+		function Result:Once(Callback: (...any) -> ()): any
+			local Connection
+			Connection = self:Connect(function(...: any)
+				Connection:Disconnect()
+				Callback(...)
+			end)
+			return Connection
+		end
 		function Result:Fire(...: any)
 			table.insert(self.Calls, { ... })
 			for _, Listener in table.clone(self.Listeners) do
@@ -55,7 +63,7 @@ return function(Sources: { [string]: string }): string
 
 	local function Object(Attributes: { [string]: any }?): any
 		local Values, Signals = Attributes or {}, {}
-		local Result = { Parent = true }
+		local Result = { Parent = true, Destroying = Signal() }
 		function Result:GetAttribute(Name: string): any
 			return Values[Name]
 		end
@@ -76,6 +84,7 @@ return function(Sources: { [string]: string }): string
 			return self[Name]
 		end
 		function Result:Destroy()
+			self.Destroying:Fire()
 			self.Parent = nil
 		end
 		function Result:IsA(Class: string): boolean
@@ -115,13 +124,20 @@ return function(Sources: { [string]: string }): string
 			Model.Parent = Space.Entity
 			Model.PrimaryPart = Object()
 			Model.PrimaryPart.Position = V(Position, 0, 0)
-			Model.PrimaryPart.CFrame = { LookVector = V(1, 0, 0), RightVector = V(0, 0, 1) }
+			Model.PrimaryPart.CFrame = { LookVector = V(1, 0, 0), RightVector = V(0, 0, 1), Rotation = {} }
 			Model.PrimaryPart.Size = V(2, 2, 1)
 			Model.PrimaryPart.CollisionGroup = "Entity"
 			Model.PrimaryPart.AssemblyLinearVelocity = V(0, 0, 0)
 			Model.PrimaryPart.AssemblyMass = 10
 			Model.PrimaryPart.Anchored = false
 			Model.PrimaryPart.AutomaticOwnership = false
+			function Model.PrimaryPart:FindFirstChild(Name: string): any
+				for _, Item in Created do
+					if Item.Parent == self and Item.Name == Name then
+						return Item
+					end
+				end
+			end
 			function Model.PrimaryPart:CanSetNetworkOwnership(): boolean
 				return not self.Anchored
 			end
@@ -226,10 +242,20 @@ return function(Sources: { [string]: string }): string
 				Effects.Buffs += 1
 			end,
 		}
+		local DebounceCounts = {}
 		Services.DebounceService = {
 			RemoveCharacterDebounces = function() end,
-			AddDebounce = function(_: any, Model: any, Name: string)
+			AddDebounce = function(_: any, Model: any, Name: string, Duration: number)
+				local Counts = DebounceCounts[Model] or {}
+				DebounceCounts[Model] = Counts
+				Counts[Name] = (Counts[Name] or 0) + 1
 				Model:SetAttribute(Name, true)
+				Delay(Duration, function()
+					Counts[Name] -= 1
+					if Counts[Name] == 0 then
+						Model:SetAttribute(Name, false)
+					end
+				end)
 			end,
 		}
 		Services.LagCompensationService = { GetCompensation = function(_: any, Target: any): number
@@ -302,6 +328,13 @@ return function(Sources: { [string]: string }): string
 			new = function(Class: string): any
 				local New = Object()
 				New.ClassName = Class
+				function New:FindFirstChildWhichIsA(ChildClass: string): any
+					for _, Item in Created do
+						if Item.Parent == self and Item.ClassName == ChildClass then
+							return Item
+						end
+					end
+				end
 				if Class == "NumberValue" then
 					New.Value = 0
 				end
@@ -339,6 +372,7 @@ return function(Sources: { [string]: string }): string
 			Color3 = { fromRGB = function(...: any): any return { ... } end },
 			Enum = {
 				AnimationPriority = { Action = { Value = 2 }, Action4 = { Value = 5 } },
+				OrientationAlignmentMode = { OneAttachment = "OneAttachment" },
 				RaycastFilterType = { Exclude = "Exclude" },
 			},
 			RaycastParams = { new = function(): any
@@ -450,6 +484,7 @@ return function(Sources: { [string]: string }): string
 			local HeavyAnimation = {}
 			Replicated.Assets.Animations.Combat.HeavyDeflect = HeavyAnimation
 			self.MeleeRenders, self.StoppedAttacks, self.MeleeAnimations = {}, {}, {}
+			self.MeleeTracks = {}
 			Services.RenderService.RenderForAllPlayers = function(_: any, _: any, Effect: string, Data: any)
 				if Effect == "HeavyDeflect" then
 					table.insert(self.MeleeRenders, Data)
@@ -458,6 +493,10 @@ return function(Sources: { [string]: string }): string
 			Services.AnimationService.PlayAnimation = function(_: any, Model: any, Animation: any)
 				if Animation == HeavyAnimation then
 					table.insert(self.MeleeAnimations, Model)
+					local Track = Object()
+					Track.IsPlaying, Track.WeightCurrent, Track.Ended = true, 1, Signal()
+					self.MeleeTracks[Model] = Track
+					return Track
 				end
 			end
 			Services.AnimationService.StopAttackAnimations = function(_: any, Model: any)
@@ -585,11 +624,15 @@ return function(Sources: { [string]: string }): string
 				end
 			end
 			Check(#Velocities == 2 and Velocities[1] * Velocities[2] < 0, "Actors recoil away from one another")
+			local RotationLock = F.Character.PrimaryPart:FindFirstChild("HeavyDeflectRotation")
+			Check(RotationLock ~= nil, "The intro parry locks the player's rotation")
 			F.Hit:Hit(Target, Attacker, Damage, {})
 			Check(#F.Intro.Client.TsunamiParry.Calls == 1, "Duplicate hit cannot repeat the transition")
 			F:Advance(0.84)
 			Check(#F.Intro.Client.TsunamiStarted.Calls == 0, "Reaction stays visible for its configured duration")
+			Check(RotationLock.Parent == F.Character.PrimaryPart, "The intro rotation lock outlasts the recoil")
 			F:Advance(0.02)
+			Check(RotationLock.Parent == nil, "The intro rotation lock ends with the parry phase")
 			Check(
 				#F.Intro.Client.TsunamiStarted.Calls == 1
 					and not F.Character.PrimaryPart.Anchored
@@ -630,6 +673,14 @@ return function(Sources: { [string]: string }): string
 			and F.Boss:GetAttribute("Clashed") and F.Character:GetAttribute("Clashed"), "Both fighters receive the same heavy reaction")
 		Check(#F.StoppedAttacks == 2 and #F.MeleeAnimations == 2 and #F.MeleeRenders == 2, "Both swings stop and both fighters play the heavy reaction")
 		Check(F.MeleeRenders[1].PlaySound and not F.MeleeRenders[2].PlaySound, "A clash emits only one impact sound")
+		for _, Root in { PlayerRoot, OpponentRoot } do
+			local Attachment = Root:FindFirstChild("HeavyDeflectRotation")
+			local Alignment = Attachment and Attachment:FindFirstChildWhichIsA("AlignOrientation")
+			Check(Alignment and Alignment.Attachment0 == Attachment and Alignment.RigidityEnabled
+				and Alignment.Mode == "OneAttachment" and Alignment.CFrame == Root.CFrame.Rotation,
+				"The clash holds each fighter's original orientation without anchoring the root")
+			Check(not Root.Anchored and Root.AssemblyAngularVelocity.Magnitude == 0, "The clash cancels existing spin")
+		end
 		local Recoils = {}
 		for _, Created in F.Created do
 			if Created.ClassName == "BodyVelocity" then
@@ -658,6 +709,17 @@ return function(Sources: { [string]: string }): string
 		local CastCount = #F.Casts
 		F:StepPhysics(1 / 60)
 		Check(#F.Casts == CastCount, "Recovery disconnects the wall checks")
+		local PlayerTrack = F.MeleeTracks[F.Character]
+		PlayerTrack.IsPlaying = false
+		PlayerTrack.WeightCurrent = 0.1
+		F:Advance(0.35)
+		Check(not F.Character:GetAttribute("HeavyDeflect") and PlayerRoot:FindFirstChild("HeavyDeflectRotation"),
+			"Rotation remains locked through animation fade-out after the combat debounce ends")
+		PlayerTrack.WeightCurrent = 0
+		PlayerTrack.Ended:Fire()
+		Check(not PlayerRoot:FindFirstChild("HeavyDeflectRotation"), "Animation end releases the rotation lock")
+		F.Boss:SetAttribute("Ragdoll", true)
+		Check(not OpponentRoot:FindFirstChild("HeavyDeflectRotation"), "Ragdoll releases the rotation lock immediately")
 	end
 
 	local AgainstWall = Fixture()
@@ -689,6 +751,25 @@ return function(Sources: { [string]: string }): string
 	Overlap:StepPhysics(1 / 60)
 	Check(Overlap.Character.PrimaryPart.AssemblyLinearVelocity.Z == 25 and Overlap.Boss.PrimaryPart.AssemblyLinearVelocity.Z == -25,
 		"Fighters at the same point use a single facing axis and still recoil in opposite directions")
+
+	local Repeat = Fixture()
+	Repeat:EnableMeleeClashes()
+	Repeat.Posture:Clash(Repeat.Character, Repeat.Boss)
+	local RepeatRoot = Repeat.Character.PrimaryPart
+	local FirstLock = RepeatRoot:FindFirstChild("HeavyDeflectRotation")
+	local FirstTrack = Repeat.MeleeTracks[Repeat.Character]
+	local InitialRotation = RepeatRoot.CFrame.Rotation
+	Repeat:Advance(0.25)
+	RepeatRoot.CFrame.Rotation = {}
+	Repeat.Posture:Clash(Repeat.Character, Repeat.Boss)
+	local SecondTrack = Repeat.MeleeTracks[Repeat.Character]
+	Repeat:Advance(0.86)
+	FirstTrack.Ended:Fire()
+	local RemainingLock = RepeatRoot:FindFirstChild("HeavyDeflectRotation")
+	Check(FirstLock.Parent == nil and RemainingLock and RemainingLock:FindFirstChildWhichIsA("AlignOrientation").CFrame == InitialRotation,
+		"A new reaction holds the original orientation and survives the first animation ending")
+	SecondTrack:Destroy()
+	Check(not RepeatRoot:FindFirstChild("HeavyDeflectRotation"), "Destroying the final animation releases the lock")
 
 	for _, FirstPing in { 0, 0.16 } do
 		local Outside = Fixture()

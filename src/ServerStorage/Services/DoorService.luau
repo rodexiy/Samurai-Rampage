@@ -77,6 +77,22 @@ local function PivotsMatch(First: CFrame, Second: CFrame): boolean
 	return Difference.Position.Magnitude < 0.01 and math.abs(Angle) < 0.001
 end
 
+local function SettlePanel(Door: Model, State: PanelState)
+	local StartedAt = State.StartedAt
+	local function Settle()
+		if Panels[Door] == State and State.StartedAt == StartedAt then
+			Door:PivotTo(State.Target)
+		end
+	end
+
+	local Remaining = StartedAt + State.Duration - workspace:GetServerTimeNow()
+	if Remaining > 0 then
+		task.delay(Remaining, Settle)
+	else
+		Settle()
+	end
+end
+
 function DoorService:RegisterDoor(Door: Model, Container: Instance?): boolean
 	Container = Container or Door.Parent
 	local OpenOffset = Door:GetAttribute("DoorOffset") or Door:GetAttribute("OpenOffset")
@@ -114,6 +130,12 @@ function DoorService:RegisterDoor(Door: Model, Container: Instance?): boolean
 		Door.PrimaryPart = PrimaryPart
 	end
 
+	-- Each streamed part can recover its pose even if its transform arrives separately.
+	for _, Part: BasePart in Door:QueryDescendants("BasePart") do
+		Part:SetAttribute("DoorPartOffset", Pivot:ToObjectSpace(Part.CFrame))
+		Part.Anchored = true
+	end
+
 	-- A replacement is positioned closed on the server and joins the group's current motion.
 	local Open = if Group then Group.Open == true else WasOpen
 	local Bounds, Size = Door:GetBoundingBox()
@@ -132,6 +154,7 @@ function DoorService:RegisterDoor(Door: Model, Container: Instance?): boolean
 	}
 	Door:SetAttribute("Open", Open)
 	Door:SetAttribute("DoorMotion", EncodeMotion(Start, Target, StartedAt, Duration))
+	SettlePanel(Door, Panels[Door])
 	if
 		Door.ModelStreamingMode == Enum.ModelStreamingMode.Default
 		or Door.ModelStreamingMode == Enum.ModelStreamingMode.Nonatomic
@@ -222,6 +245,7 @@ local function MovePanel(Door: Model, Open: boolean, StartedAt: number)
 	Door:SetAttribute("Open", Open)
 	-- One attribute keeps the complete transition together for late joiners.
 	Door:SetAttribute("DoorMotion", Motion)
+	SettlePanel(Door, State)
 
 	DoorService.Client.Moved:FireAll(Door, Motion)
 

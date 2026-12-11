@@ -134,6 +134,9 @@ return function(Sources: { [string]: string }): string
 		},
 		Workspace = {
 			NPCs = workspace:FindFirstChild("NPCs"),
+			BulkMoveTo = function(_Self: any, Parts: { BasePart }, Frames: { CFrame }, Mode: Enum.BulkMoveMode)
+				workspace:BulkMoveTo(Parts, Frames, Mode)
+			end,
 			GetServerTimeNow = function(): number
 				return Now
 			end,
@@ -278,6 +281,9 @@ return function(Sources: { [string]: string }): string
 		)
 		Now += 1
 		MovingDoor:SetAttribute("Opening", false)
+		task.wait(1)
+		Check((MovingDoor:GetPivot().Position - Service:GetCurrentPivot(MovingDoor).Position).Magnitude < 0.01,
+			"The server settles an open panel at the same position as the client")
 		OtherAttacker:PivotTo(CFrame.new(Base + Vector3.new(40, 0, 0)))
 		KickDoor(OtherAttacker, CFrame.new(Base + Vector3.new(40, 0, -2.5)), Vector3.new(4, 5, 5), {})
 		Check(not MovingDoor:GetAttribute("DoorBroken"), "An opened panel is not hit at its old server position")
@@ -466,14 +472,16 @@ return function(Sources: { [string]: string }): string
 		task.wait()
 		for Part, ClosedFrame in ClosedFrames do
 			Check((Part.Position - ClosedFrame.Position).Magnitude > 4.99, "The client renders each part at its open position")
-			Part.CFrame = ClosedFrame
+			if Part.Name == "Trim" then
+				Part.CFrame = ClosedFrame * CFrame.Angles(0, 0.5, 0)
+			end
 		end
 		Check(Service:ToggleDoors(PivotHolder), "Another interaction closes both leaves after part replication")
 		Now += 1
 		task.wait()
 		task.wait()
 		for Part, ClosedFrame in ClosedFrames do
-			Check((Part.Position - ClosedFrame.Position).Magnitude < 0.01, "Closing restores the authored geometry after resync")
+			Check(Part.CFrame:FuzzyEq(ClosedFrame, 0.01), "Closing restores every authored part after a partial resync")
 		end
 
 		local ClientHolder = Container()

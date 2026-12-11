@@ -171,6 +171,10 @@ end
 function DoorController:AnimateDoor(Door: Model, Record: DoorRecord, Motion: DoorMotion, PlayMovementSound: boolean)
 	StopMotion(Record)
 
+	local Parts: { BasePart } = {}
+	local Offsets: { CFrame } = {}
+	local Frames: { CFrame } = {}
+
 	local function UpdatePivot(): boolean
 		if not Door.Parent or Door:GetAttribute("DoorBroken") then
 			return false
@@ -178,17 +182,32 @@ function DoorController:AnimateDoor(Door: Model, Record: DoorRecord, Motion: Doo
 		if not Door.PrimaryPart then
 			return true
 		end
-
-		local Elapsed = workspace:GetServerTimeNow() - Motion.StartedAt
-		if Motion.Duration <= 0 or Elapsed >= Motion.Duration then
-			Door:PivotTo(Motion.Target)
-			return false
+		if #Offsets == 0 then
+			Parts = Door:QueryDescendants("BasePart") :: { BasePart }
+			for Index, Part in Parts do
+				local Offset = Part:GetAttribute("DoorPartOffset")
+				if typeof(Offset) ~= "CFrame" then
+					table.clear(Offsets)
+					return true
+				end
+				Offsets[Index] = Offset
+			end
 		end
 
-		local Progress = math.max(Elapsed, 0) / Motion.Duration
-		local Alpha = TweenService:GetValue(Progress, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-		Door:PivotTo(Motion.Start:Lerp(Motion.Target, Alpha))
-		return true
+		local Elapsed = workspace:GetServerTimeNow() - Motion.StartedAt
+		local Moving = Elapsed < Motion.Duration and Motion.Duration > 0
+		local Pivot = Motion.Target
+		if Moving then
+			local Progress = math.max(Elapsed, 0) / Motion.Duration
+			local Alpha = TweenService:GetValue(Progress, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+			Pivot = Motion.Start:Lerp(Motion.Target, Alpha)
+		end
+
+		for Index, Offset in Offsets do
+			Frames[Index] = Pivot * Offset
+		end
+		workspace:BulkMoveTo(Parts, Frames, Enum.BulkMoveMode.FireCFrameChanged)
+		return Moving
 	end
 
 	-- Let newly replicated models receive their initial part transforms before applying the snapshot.
