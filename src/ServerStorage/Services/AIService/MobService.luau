@@ -85,12 +85,21 @@ function MobService:CreateMob(MobName: string, Equipment: string?): Model?
 		return nil
 	end
 	local Mob = if MobName == "Dummy" then DummyTemplate.Ensure(Mobs) else Mobs:FindFirstChild(MobName)
+	if not Mob and MobName == "Ronin" then
+		Mob = Mobs:FindFirstChild("Bandit")
+	end
 	if not Mob or not Mob:IsA("Model") then
 		return nil
 	end
 
 	local MobClone: Model = Mob:Clone()
-	MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	if MobName == "Ronin" then
+		MobClone.Name = "Ronin"
+		MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+		MobClone:SetAttribute("HideName", false)
+	else
+		MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end
 	MobClone:PivotTo(CFrame.new(0, 0, 0))
 
 	local Config
@@ -174,7 +183,7 @@ function MobService:CreateMob(MobName: string, Equipment: string?): Model?
 	Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	Humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 
-	if MobName == "Bandit" then
+	if MobName == "Bandit" or MobName == "Ronin" then
 		MobService:LoadRandomHair(MobClone, "Male")
 		MobService:LoadRandomFace(MobClone, "Male")
 	end

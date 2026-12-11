@@ -187,6 +187,10 @@ function RagdollService:ApplyRagdollImpulse(Character: Model, Impulse: Vector3)
 end
 
 function RagdollService:Ragdoll(Character: Model, Impulse: number?, Direction: Vector3?, ImpulseDuration: number?)
+	if Character:GetAttribute("RoninCanSurrender") or Character:GetAttribute("RoninYielding") then
+		return
+	end
+
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Character.PrimaryPart
 	if not Humanoid or not Root or not Character:IsDescendantOf(workspace) then

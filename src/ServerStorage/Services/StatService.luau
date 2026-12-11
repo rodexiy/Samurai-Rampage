@@ -33,8 +33,19 @@ end
 
 function StatService:GetLevel(Subject: Player | Model, Name: string): number
 	local Player = GetPlayer(Subject)
+	if not Player and Subject:IsA("Model") and Subject:GetAttribute("IsAI") then
+		local Level = Subject:GetAttribute("Npc" .. Name .. "Level")
+		return if typeof(Level) == "number" then Level else 0
+	end
+
 	local Data = Player and DataService:GetData(Player)
 	return if Data and Data.Stats and Data.Stats[Name] then Data.Stats[Name].Level else 0
+end
+
+function StatService:SetNpcLevel(Character: Model, Name: string, Level: number)
+	if Character:GetAttribute("IsAI") and Progression.IsStat(Name) then
+		Character:SetAttribute("Npc" .. Name .. "Level", math.clamp(math.round(Level), 0, Progression.MaxLevel))
+	end
 end
 
 function StatService:GetProgress(Player: Player): { [string]: any }

@@ -487,6 +487,43 @@ return function(Sources: { [string]: string }): string
 	Check(math.abs(Defender:GetAttribute("DefaultWalkSpeed") - (12 + 2 * Config.Bonuses.Agility.WalkSpeed)) < 0.001, "Agility applies movement bonuses")
 	Check(Damage:CanDamage(Defender, Attacker), "Combat no longer depends on general level")
 
+	local DuelNpc = InstanceNew("Model")
+	DuelNpc:SetAttribute("IsAI", true)
+	local BaseNpcDamage = Damage:CalculateDamage(DuelNpc, nil, 0, { "Weapon" })
+	local BaseDamageAgainstNpc = Damage:CalculateDamage(Defender, DuelNpc, 0, { "Weapon" })
+	Stats:SetNpcLevel(DuelNpc, "Strength", 4.8)
+	Stats:SetNpcLevel(DuelNpc, "Resistance", 4)
+	Stats:SetNpcLevel(DuelNpc, "Agility", 3)
+	Values:UpdateAll(DuelNpc, false)
+	local NpcDamage = Damage:CalculateDamage(DuelNpc, nil, 0, { "Weapon" })
+	Check(Stats:GetLevel(DuelNpc, "Strength") == 5 and NpcDamage == BaseNpcDamage + 5 * Config.Bonuses.Strength.WeaponDamage,
+		"NPC Strength applies to real weapon damage")
+	Check(DuelNpc:GetAttribute("SwordDamage") == NpcDamage and DuelNpc:GetAttribute("MaxPosture") == 120,
+		"NPC levels update displayed damage and posture through ValuesService")
+	Check(Damage:CalculateDamage(Defender, DuelNpc, 0, { "Weapon" }) < BaseDamageAgainstNpc,
+		"NPC Resistance reduces incoming weapon damage")
+	Check(DuelNpc:GetAttribute("RunSpeedMultiplier") == 1 + 3 * Config.Bonuses.Agility.RunMultiplier,
+		"NPC Agility increases running speed")
+	Check(Stats:GetLevel(InstanceNew("Model"), "Strength") == 0, "Models without NPC stats keep their default level")
+
+	DuelNpc:SetAttribute("MaxHealth", 120)
+	DuelNpc:SetAttribute("Health", 120)
+	DuelNpc:SetAttribute("Lifes", 1)
+	DuelNpc:SetAttribute("RoninCanSurrender", true)
+	Services.RoninService = { TrySurrender = function(_Self: any, Mob: any, _Player: any, NextHealth: number): number?
+		if NextHealth > 18 then return nil end
+		Mob:SetAttribute("RoninCanSurrender", nil)
+		Mob:SetAttribute("RoninYielding", true)
+		return 18
+	end }
+	Damage:DealDamage(DuelNpc, 200, Attacker)
+	Check(DuelNpc:GetAttribute("Health") == 18 and not DuelNpc:GetAttribute("Downed"), "The hit that triggers surrender leaves the Ronin standing")
+	Damage:DealDamage(DuelNpc, 40, Attacker)
+	Check(DuelNpc:GetAttribute("Health") == 18, "A second hit cannot interrupt the surrender")
+	DuelNpc:SetAttribute("RoninYielding", nil)
+	Damage:DealDamage(DuelNpc, 40, Attacker)
+	Check(DuelNpc:GetAttribute("Health") == 0 and DuelNpc:GetAttribute("Downed"), "A hit during retreat can down a surrendered Ronin")
+
 	local MaxPlayer = NewPlayer()
 	MaxPlayer.Name = "MaxPlayer"
 	local MaxCharacter = Character(MaxPlayer)

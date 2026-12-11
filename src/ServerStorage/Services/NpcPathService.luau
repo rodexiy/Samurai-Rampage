@@ -395,7 +395,7 @@ function NpcPathService:GetRoute(Folder: Folder, StartName: string?, EndName: st
 	return Route
 end
 
-local function FindDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
+function NpcPathService:GetDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
 	local Path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = false, WaypointSpacing = 6 })
 	local Success = pcall(function()
 		Path:ComputeAsync(Origin, Goal + Vector3.yAxis)
@@ -445,7 +445,7 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 	for Index, Point in Points do
 		local Reached = Move(Point)
 		if not Reached and not State.Cancelled and Detours and (Root.Position - Point).Magnitude <= 24 then
-			local Detour = FindDetour(Root.Position, Point)
+			local Detour = NpcPathService:GetDetour(Root.Position, Point)
 			if Detour and #Detour > 0 then
 				Reached = true
 				for _, DetourPoint in Detour do
@@ -515,6 +515,26 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3):
 		return false, Failure
 	end
 	return Follow(Character, Points, nil, true)
+end
+
+function NpcPathService:CanWalkBetween(Folder: Folder, Start: Vector3, Goal: Vector3): boolean
+	return FindWaypoints(Folder, GetNetwork(Folder), Start, Goal) ~= nil
+end
+
+function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?): boolean
+	local Root = Character.PrimaryPart
+	if not Root then
+		return false
+	end
+
+	local Points = self:GetDetour(Root.Position, Goal)
+	if not Points or #Points == 0 or (CanContinue and not CanContinue())
+		or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
+		return false
+	end
+
+	local Reached = Follow(Character, Points, nil, false)
+	return Reached
 end
 
 function NpcPathService:Cancel(Character: Model)

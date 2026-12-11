@@ -19,6 +19,7 @@ type DialogAnswer = {
 
 type DialogBody = {
 	NPC: string,
+	target: Model?,
 	npcName: string?,
 	npcText: string?,
 	answers: { DialogAnswer },
@@ -339,7 +340,7 @@ end
 
 local function RevealAnswers(State: DialogState, Body: DialogBody)
 	RenderAnswers(State)
-	Intimidate.Visible = true
+	Intimidate.Visible = State.IntimidationAnswer ~= nil or Body.target == nil
 	EndConversation.Visible = true
 
 	local LastTween: Tween?
@@ -474,10 +475,10 @@ local function StartDialog(Body: DialogBody)
 	}
 	ActiveDialog = State
 
-	local NPC = FindDialogNPC(Body.NPC)
+	local NPC = Body.target or FindDialogNPC(Body.NPC)
 	if NPC then
 		local Prompt = NPC:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if Prompt and Prompt.Enabled then
+		if Prompt and Prompt.Enabled and not Body.target then
 			State.Prompt = Prompt
 			Prompt.Enabled = false
 		end

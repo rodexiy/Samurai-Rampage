@@ -1,6 +1,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local AnimationController = Knit.GetController("AnimationController")
@@ -65,6 +66,13 @@ local function PlayEatingEffect(Character: Model, Track: AnimationTrack)
 		StoppedConnection:Disconnect()
 		DestroyingConnection:Disconnect()
 	end)
+end
+
+function Misc.SpeechBubble(RenderData: { Character: Model, Text: string })
+	local Head = RenderData.Character:FindFirstChild("Head")
+	if Head and Head:IsA("BasePart") and Head:IsDescendantOf(workspace) then
+		TextChatService:DisplayBubble(Head, RenderData.Text)
+	end
 end
 
 function Misc.Eat(RenderData: { Character: Model })
