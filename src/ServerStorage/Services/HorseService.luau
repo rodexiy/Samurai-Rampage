@@ -13,6 +13,7 @@ local HorseService = Knit.CreateService({
 	Name = "HorseService",
 	Client = {
 		Request = Knit.CreateSignal(),
+		Whistle = Knit.CreateSignal(),
 	},
 })
 
@@ -486,6 +487,27 @@ function HorseService:SetTier(Player: Player, Tier: any): (boolean, string?)
 	return true
 end
 
+-- The owner whistles for the horse; every client plays it from the owner's character.
+-- Each whistle picks a different variation from the last one.
+local LastWhistles: { [Player]: number } = {}
+
+local function Whistle(Player: Player)
+	local Character = Player.Character
+	local Count = #HorseConfig.Whistle.Sounds
+	if not Character or Count == 0 then
+		return
+	end
+
+	local Last = LastWhistles[Player]
+	local Index = math.random(1, Count)
+	if Count > 1 and Index == Last then
+		Index = Index % Count + 1
+	end
+
+	LastWhistles[Player] = Index
+	HorseService.Client.Whistle:FireAll(Character, Index)
+end
+
 -- Tier is chosen by server code only; requests from clients never accept a tier.
 function HorseService:Spawn(Player: Player, Tier: number?)
 	local Character = Player.Character
@@ -561,6 +583,7 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	HorseGrounding.Update(Grounding, 0)
 	CollectionService:AddTag(Model, HorseConfig.Tag)
 	Player:SetAttribute("HorseSpawned", true)
+	Whistle(Player)
 	HorseCallService:Call(Player, Model, Waypoints)
 end
 
@@ -584,6 +607,7 @@ function HorseService:Summon(Player: Player)
 		self:Despawn(Player)
 	elseif Distance <= CallSettings.CallRange then
 		State.CoastingVelocity = nil
+		Whistle(Player)
 		HorseCallService:Call(Player, State.Model)
 	else
 		self:Spawn(Player)
@@ -748,6 +772,7 @@ function HorseService.KnitStart()
 		HorseService:Dismount(Player)
 		HorseService:Despawn(Player)
 		LastSpawn[Player] = nil
+		LastWhistles[Player] = nil
 	end)
 
 	local Elapsed, WaterElapsed = 0, 0
