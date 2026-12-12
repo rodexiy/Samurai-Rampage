@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 type Binding = ControlBindings.Binding
 type Context = { Entries: { Binding }, Priority: number, Scale: number, Order: number }
@@ -120,6 +121,10 @@ local function BuildRow(
 end
 
 local function IsBarHidden(): boolean
+	if SettingsConfig.Read(Player, "ControlHints") == false then
+		return true
+	end
+
 	for _, Attribute in HIDING_ATTRIBUTES do
 		if Player:GetAttribute(Attribute) then
 			return true
@@ -257,9 +262,11 @@ function ControlHintsController.KnitStart()
 	Gui.Parent = Player:WaitForChild("PlayerGui")
 
 	InputGlyphController.Changed:Connect(Render)
+	Knit.GetController("KeybindController").Changed:Connect(Render)
 	for _, Attribute in HIDING_ATTRIBUTES do
 		Player:GetAttributeChangedSignal(Attribute):Connect(Render)
 	end
+	Player:GetAttributeChangedSignal("ControlHints"):Connect(Render)
 	Render()
 end
 

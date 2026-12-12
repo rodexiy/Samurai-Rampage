@@ -15,6 +15,7 @@ local InventoryService
 local GamepassService
 local QuestService
 local SettingsService
+local KeybindService
 local PartyService
 local RaceService
 local PlaceService
@@ -79,6 +80,7 @@ function PlayerService:PlayerAdded(Player: Player)
 	StatService:LoadPlayer(Player)
 	KillStreakService:LoadPlayer(Player)
 	SettingsService:LoadSettings(Player)
+	KeybindService:LoadKeybinds(Player)
 
 	GamepassService:LoadAttributes(Player)
 	SkillTreeService:LoadAttributes(Player)
@@ -199,6 +201,7 @@ function PlayerService:ResetDataAndRestartTutorial(Player: Player)
 	StatService:LoadPlayer(Player)
 	KillStreakService:LoadPlayer(Player)
 	SettingsService:LoadSettings(Player)
+	KeybindService:LoadKeybinds(Player)
 	GamepassService:LoadAttributes(Player)
 	SkillTreeService:LoadAttributes(Player)
 	WisdomService:LoadAttributes(Player)
@@ -247,6 +250,7 @@ function PlayerService.KnitInit()
 	GamepassService = Knit.GetService("GamepassService")
 	QuestService = Knit.GetService("QuestService")
 	SettingsService = Knit.GetService("SettingsService")
+	KeybindService = Knit.GetService("KeybindService")
 	PartyService = Knit.GetService("PartyService")
 	RaceService = Knit.GetService("RaceService")
 	PlaceService = Knit.GetService("PlaceService")

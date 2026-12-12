@@ -8,7 +8,6 @@ local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
-local Constants = require(ReplicatedStorage.Shared.Constants)
 local TsunamiCutsceneController = Knit.CreateController({ Name = "TsunamiCutsceneController" })
 
 type Sequence = {
@@ -546,7 +545,7 @@ function TsunamiCutsceneController:WakeUp(Token: string, Character: Model, Spawn
 	StopGrounding(Sequence)
 	local Frame, Focus = GetGameplayView(Character)
 	CameraController:SetZoomDistance((Frame.Position - Focus).Magnitude)
-	if CutsceneController:MoveTo(Frame, Focus, Constants.DEFAULT_FIELD_OF_VIEW, WakeUpConfig.TransitionTime) then
+	if CutsceneController:MoveTo(Frame, Focus, CameraController:GetDefaultFieldOfView(), WakeUpConfig.TransitionTime) then
 		ReleaseWakeUp(Sequence)
 	end
 end
@@ -599,7 +598,7 @@ function TsunamiCutsceneController.KnitStart()
 			local Sequence = Active
 			if Sequence and Sequence.Token == Token and IsActive(Sequence) then
 				local Frame, Focus = GetGameplayView(Character)
-				CutsceneController:SetView(Frame, Focus, Constants.DEFAULT_FIELD_OF_VIEW)
+				CutsceneController:SetView(Frame, Focus, CameraController:GetDefaultFieldOfView())
 				ReleaseWakeUp(Sequence)
 			end
 		end

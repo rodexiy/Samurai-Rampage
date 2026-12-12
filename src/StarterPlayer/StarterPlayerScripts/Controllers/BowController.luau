@@ -17,6 +17,7 @@ local Player = Players.LocalPlayer
 local BowService
 local InventoryService
 local CameraController
+local KeybindController
 local CursorController
 local FocusController
 local BowSoundController
@@ -835,6 +836,7 @@ function BowController.KnitStart()
 	BowSoundController = Knit.GetController("BowSoundController")
 	RangedWeaponEffectsController = Knit.GetController("RangedWeaponEffectsController")
 	DeviceController = Knit.GetController("DeviceController")
+	KeybindController = Knit.GetController("KeybindController")
 	DeviceController.DeviceChanged:Connect(RefreshMobileActions)
 	DeviceController:RegisterAction("RifleAim", "Aim", UDim2.fromScale(0.65, 0.4))
 	DeviceController:RegisterAction("RifleShoot", "Shoot", UDim2.fromScale(0.775, 0.4))
@@ -885,7 +887,15 @@ function BowController.KnitStart()
 		end
 	end)
 
-	ContextActionService:BindActionAtPriority("BowToggle", InputAction, false, 3000, Enum.KeyCode.B)
+	local function BindToggle()
+		ContextActionService:UnbindAction("BowToggle")
+		local Toggle = KeybindController:Get("Ranged", "Keyboard")
+		if Toggle then
+			ContextActionService:BindActionAtPriority("BowToggle", InputAction, false, 3000, Toggle)
+		end
+	end
+	BindToggle()
+	KeybindController.Changed:Connect(BindToggle)
 	ContextActionService:BindActionAtPriority("BowDraw", InputAction, false, 3000, Enum.UserInputType.MouseButton1)
 	ContextActionService:BindActionAtPriority("BowCancel", InputAction, false, 3000, Enum.UserInputType.MouseButton2)
 	UserInputService.WindowFocusReleased:Connect(function()

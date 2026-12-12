@@ -3,6 +3,7 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 
 local SoundEffectController = Knit.CreateController({
 	Name = "SoundEffectController",
@@ -30,6 +31,7 @@ function SoundEffectController:PlaySoundEffect(Name: string | Sound, newInstance
 			end
 
 			NewSound.Name = HttpService:GenerateGUID(false)
+			NewSound:SetAttribute("AudioCategory", AudioConfig.GetTemplateCategory(Sound))
 			NewSound.Parent = Parent or Sound.Parent
 
 			local function PlayWhenLoaded()

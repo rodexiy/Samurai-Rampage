@@ -3,13 +3,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 
 local RealmController = Knit.CreateController({
 	Name = "RealmController",
 })
 
 local AlertController
+local CameraController
 local RealmService
 
 local Player = game.Players.LocalPlayer
@@ -51,7 +51,7 @@ function RealmController:Travel()
 	task.wait(0.5)
 	RealmService:Teleport()
 	task.wait(0.5)
-	TweenService:Create(Camera, Info, { FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW }):Play()
+	TweenService:Create(Camera, Info, { FieldOfView = CameraController:GetDefaultFieldOfView() }):Play()
 
 	if Character then
 		Character:SetAttribute("RealmTeleporting", false)
@@ -73,6 +73,7 @@ end
 function RealmController.KnitInit()
 	RealmService = Knit.GetService("RealmService")
 	AlertController = Knit.GetController("AlertController")
+	CameraController = Knit.GetController("CameraController")
 end
 
 function RealmController.KnitStart()

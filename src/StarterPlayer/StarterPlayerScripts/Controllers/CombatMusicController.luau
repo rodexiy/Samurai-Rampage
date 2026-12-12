@@ -44,9 +44,10 @@ function CombatMusicController:Restore()
 end
 
 function CombatMusicController.KnitInit()
+	-- Nested under the Music group so the Music Volume setting scales combat music too.
 	Group = Instance.new("SoundGroup")
 	Group.Name = "CombatMusic"
-	Group.Parent = SoundService
+	Group.Parent = Knit.GetController("AudioSettingsController"):GetMusicGroup()
 	SoundService.ChildAdded:Connect(RegisterSound)
 	for _, Instance in SoundService:GetChildren() do
 		RegisterSound(Instance)

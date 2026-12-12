@@ -111,6 +111,22 @@ local HorseConfig = {
 		MinimumSpeed = 8,
 		MinimumAlignment = 0.25,
 	},
+	-- The owner whistles when calling the horse. Every player hears it from the owner's head,
+	-- with reverb and echo picked from the surroundings.
+	Whistle = {
+		Sounds = {
+			"rbxassetid://100826665593558",
+			"rbxassetid://91219571441397",
+			"rbxassetid://103428816746943",
+		},
+		Volume = 0.8,
+		-- Heard at full volume up to MinDistance, fading out until MaxDistance.
+		MinDistance = 12,
+		MaxDistance = 260,
+		PitchVariation = 0.04,
+		-- AudioConfig category: how loud the distant echo is in the open.
+		Category = "Signal",
+	},
 	-- Camera that swings back behind the horse while riding.
 	CameraFollow = {
 		MinimumSpeed = 4,

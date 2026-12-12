@@ -1,10 +1,12 @@
 local ContentProvider = game:GetService("ContentProvider")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Atlas = require(ReplicatedStorage.Shared.InputIconAtlas)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 export type Device = "Keyboard" | "Gamepad" | "Touch"
 export type Family = Atlas.Family
@@ -17,12 +19,29 @@ InputGlyphController.Changed = Changed.Event
 local DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"] = "Four",
 	["5"] = "Five", ["6"] = "Six", ["7"] = "Seven", ["8"] = "Eight", ["9"] = "Nine" }
 
+-- In the Filled art the pressed direction is a dark mark that vanishes on the dark UI,
+-- so these always use the Outline art, where the pressed direction is the solid part.
+local DIRECTIONAL_ICONS = {
+	DPadUp = true,
+	DPadDown = true,
+	DPadLeft = true,
+	DPadRight = true,
+	DPadHorizontal = true,
+	DPadVertical = true,
+}
+
 local Device: Device = "Keyboard"
 local Family: Family? = "Keyboard"
 
 local function ResolveFamily(): (Device, Family?)
 	local Preferred = UserInputService.PreferredInput
 	if Preferred == Enum.PreferredInput.Gamepad then
+		-- The Button Prompts setting can force a family; "Auto" follows the connected gamepad.
+		local Forced = SettingsConfig.Read(Players.LocalPlayer, "ButtonPrompts")
+		if Forced == "Xbox" or Forced == "PlayStation" then
+			return "Gamepad", Forced
+		end
+
 		local Name = UserInputService:GetStringForKeyCode(Enum.KeyCode.ButtonA)
 		return "Gamepad", if Name == "ButtonCross" then "PlayStation" else "Xbox"
 	elseif Preferred == Enum.PreferredInput.Touch then
@@ -83,7 +102,9 @@ function InputGlyphController:GetIcon(Input: ControlBindings.Input, Style: Style
 	local Icons = Atlas.Icons[Family]
 	local Name = GetIconName(Input)
 
-	return Icons[Style or "Filled"][Name] or Icons.Filled[Name]
+	local IconStyle: Style = if DIRECTIONAL_ICONS[Name] then "Outline" else Style or "Filled"
+
+	return Icons[IconStyle][Name] or Icons.Filled[Name]
 end
 
 function InputGlyphController:Apply(Image: ImageLabel, Input: ControlBindings.Input, Style: Style?): boolean
@@ -117,6 +138,7 @@ function InputGlyphController.KnitStart()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(Refresh)
 	UserInputService.GamepadConnected:Connect(Refresh)
 	UserInputService.GamepadDisconnected:Connect(Refresh)
+	Players.LocalPlayer:GetAttributeChangedSignal("ButtonPrompts"):Connect(Refresh)
 
 	local Sheets = {}
 	for _, Sheet in Atlas.Sheets do

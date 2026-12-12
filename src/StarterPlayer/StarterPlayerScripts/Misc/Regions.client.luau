@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 
 local Player = Players.LocalPlayer
 local ZoneLibrary = require(ReplicatedStorage.Assets.Libraries.Zone)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 local SoundRegions = ReplicatedStorage:FindFirstChild("SoundRegions")
 if SoundRegions then
@@ -419,10 +420,12 @@ end
 
 local function UpdateAmbienceGroup()
 	DebugPrint("[AMBIENCE] Group volume update:", Player:GetAttribute("Ambience"))
-	Ambiences.Volume = if Player:GetAttribute("Ambience") then 1 else 0
+	local Volume = (SettingsConfig.Read(Player, "AmbienceVolume") :: number) / 100
+	Ambiences.Volume = if Player:GetAttribute("Ambience") then Volume else 0
 end
 
 Player:GetAttributeChangedSignal("Ambience"):Connect(UpdateAmbienceGroup)
+Player:GetAttributeChangedSignal("AmbienceVolume"):Connect(UpdateAmbienceGroup)
 
 local function UpdateOST()
 	if IsOSTEnabled() then

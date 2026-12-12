@@ -3,9 +3,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Grapple = {}
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 
 local RenderController = Knit.GetController("RenderController")
+local CameraController = Knit.GetController("CameraController")
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 
@@ -42,7 +42,7 @@ function Grapple.Grapple(RenderData: { any })
 		TweenService:Create(
 			Camera,
 			TweenInfo.new(Distance / 200, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-			{ FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW - 15 }
+			{ FieldOfView = CameraController:GetDefaultFieldOfView() - 15 }
 		):Play()
 	end)
 
@@ -72,7 +72,7 @@ function Grapple.Grapple(RenderData: { any })
 				TweenService:Create(
 					Camera,
 					TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-					{ FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW + 10 }
+					{ FieldOfView = CameraController:GetDefaultFieldOfView() + 10 }
 				):Play()
 			end
 
@@ -89,7 +89,7 @@ function Grapple.Grapple(RenderData: { any })
 				:Create(
 					Camera,
 					TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
-					{ FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW }
+					{ FieldOfView = CameraController:GetDefaultFieldOfView() }
 				)
 				:Play()
 

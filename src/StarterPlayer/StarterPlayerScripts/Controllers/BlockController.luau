@@ -5,7 +5,6 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
-local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local BlockController = Knit.CreateController({ Name = "BlockController" })
@@ -13,7 +12,9 @@ local Player = Players.LocalPlayer
 local PostureService
 local AnimationController
 local DeviceController
+local KeybindController
 local SkillTreeController
+local CameraController
 
 type BlockState = {
 	Character: Model,
@@ -42,7 +43,7 @@ local function UpdateFov(Character: Model, Blocking: boolean)
 	end
 
 	local Offset = if Blocking and Player:GetAttribute("FovEffects") then 5 else 0
-	FovTween = TweenService:Create(Camera, FovInfo, { FieldOfView = SharedConstants.DEFAULT_FIELD_OF_VIEW - Offset })
+	FovTween = TweenService:Create(Camera, FovInfo, { FieldOfView = CameraController:GetDefaultFieldOfView() - Offset })
 	FovTween:Play()
 end
 
@@ -100,15 +101,9 @@ local function Release()
 end
 
 function BlockController:ReleaseIfInputEnded()
-	if not Current or not Current.Held or UserInputService:IsKeyDown(Enum.KeyCode.F)
-		or DeviceController:IsDown("Block") then
+	if not Current or not Current.Held or KeybindController:IsKeyboardDown("Block")
+		or KeybindController:IsGamepadDown("Block") or DeviceController:IsDown("Block") then
 		return
-	end
-
-	for _, Gamepad in UserInputService:GetConnectedGamepads() do
-		if UserInputService:IsGamepadButtonDown(Gamepad, Enum.KeyCode.ButtonL2) then
-			return
-		end
 	end
 
 	Release()
@@ -190,8 +185,10 @@ function BlockController.KnitStart()
 	PostureService = Knit.GetService("PostureService")
 	AnimationController = Knit.GetController("AnimationController")
 	DeviceController = Knit.GetController("DeviceController")
+	KeybindController = Knit.GetController("KeybindController")
 	DeviceController:RegisterAction("Block", "Block", UDim2.fromScale(0.875, 0.425))
 	SkillTreeController = Knit.GetController("SkillTreeController")
+	CameraController = Knit.GetController("CameraController")
 
 	PostureService.BlockResult:Connect(function(Character: Model, Sequence: number, Blocking: boolean)
 		local State = Current
@@ -203,12 +200,12 @@ function BlockController.KnitStart()
 		UpdateVisual(State)
 	end)
 	UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
-		if Input.KeyCode == Enum.KeyCode.F and not Processed then
+		if not Processed and KeybindController:Matches(Input, "Block", "Keyboard") then
 			BlockController:HandleInput(Enum.UserInputState.Begin)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
-		if Input.KeyCode == Enum.KeyCode.F then
+		if KeybindController:Matches(Input, "Block", "Keyboard") then
 			Release()
 		end
 	end)
