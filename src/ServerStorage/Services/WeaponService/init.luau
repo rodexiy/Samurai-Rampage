@@ -17,6 +17,7 @@ local SoundEffectService
 local ItemService
 local QuestService
 local TalentService
+local WeaponVisualService
 
 local WeaponsModules = {}
 
@@ -269,7 +270,7 @@ local function LoadWeaponModel(Character: Model, WeaponFolder: Instance, WeaponN
 		return
 	end
 
-	local Weapon = WeaponFolder.Weapon:Clone()
+	local Weapon = WeaponVisualService:CloneRig(WeaponFolder.Weapon)
 	Weapon.Name = WeaponName
 	ProtectModelMotors(Weapon)
 	ScaleInstanceToCharacter(Weapon, Character)
@@ -304,8 +305,8 @@ local function LoadWeaponModel(Character: Model, WeaponFolder: Instance, WeaponN
 		Weapon.Parent = Character.Assets.Weapon
 
 		local SheathTemplate = WeaponFolder:FindFirstChild("Sheath")
-		if SheathTemplate then
-			local Sheath = SheathTemplate:Clone()
+		if SheathTemplate and SheathTemplate:IsA("Model") then
+			local Sheath = WeaponVisualService:CloneRig(SheathTemplate)
 			Sheath.Name = SheathName
 			ProtectModelMotors(Sheath)
 			ScaleInstanceToCharacter(Sheath, Character)
@@ -740,6 +741,7 @@ function WeaponService:DidCancel(Attacker: Model)
 end
 
 function WeaponService.KnitInit()
+	WeaponVisualService = Knit.GetService("WeaponVisualService")
 	DebounceService = Knit.GetService("DebounceService")
 	AnimationService = Knit.GetService("AnimationService")
 	KnockbackService = Knit.GetService("KnockbackService")

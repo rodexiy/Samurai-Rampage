@@ -38,6 +38,7 @@ local DataService
 local InventoryService
 local ItemService
 local WeaponService
+local WeaponVisualService
 local HitService
 local AlertService
 local ExecutionService
@@ -249,7 +250,7 @@ function BowService:LoadBow(Player: Player)
 		return
 	end
 
-	local Model = Template:Clone()
+	local Model = WeaponVisualService:CloneRig(Template)
 	Model.Name = "BowModel"
 	Model.PrimaryPart = Model.PrimaryPart or Model:FindFirstChild("RootPart") :: BasePart?
 	for _, Script in Model:QueryDescendants("LuaSourceContainer") do
@@ -672,6 +673,7 @@ local function BindCharacter(Player: Player, Character: Model)
 end
 
 function BowService.KnitInit()
+	WeaponVisualService = Knit.GetService("WeaponVisualService")
 	DataService = Knit.GetService("DataService")
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")

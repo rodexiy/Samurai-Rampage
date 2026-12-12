@@ -24,11 +24,19 @@ local EquipmentTypes = {
 
 type PartReplacements = { [string]: Instance }
 
-local CharacterConnections = {}
+local CharacterConnections: { [Model]: { RBXScriptConnection } } = {}
 local CharacterReplacements: { [Model]: PartReplacements } = {}
+local EquipmentModels: { [string]: Instance } = {}
+local HiddenBodyTransparency: { [Instance]: number } = setmetatable({}, { __mode = "k" })
+local HiddenHairTransparency: { [Model]: { [BasePart]: number } } = {}
 
 local function GetEquipmentModel(EquipmentName: string): Instance?
-	return Equipables:FindFirstChild(EquipmentName, true)
+	local Model = EquipmentModels[EquipmentName]
+	if not Model or not Model:IsDescendantOf(Equipables) then
+		Model = Equipables:FindFirstChild(EquipmentName, true)
+		EquipmentModels[EquipmentName] = Model
+	end
+	return Model
 end
 
 local function GetEquipmentLayout(Character: Model): ({ [string]: Instance }, PartReplacements)
@@ -67,21 +75,24 @@ local function HasReplacementChange(EquipmentModel: Instance?, Previous: PartRep
 	return false
 end
 
-local function GetOrCreateEquipmentFolder(Character: Model, Type: string)
-	local Assets = Character:WaitForChild("Assets", 5)
+local function GetEquipmentFolder(Character: Model, Type: string, Create: boolean?): Folder?
+	local Assets = Character:FindFirstChild("Assets")
 	if not Assets then
-		return
+		return nil
 	end
 
-	local EquipablesFolder = Assets:FindFirstChild("Equipables")
-	if not EquipablesFolder then
+	local EquipablesFolder = Assets:FindFirstChild("Equipables") :: Folder?
+	if not EquipablesFolder and Create then
 		EquipablesFolder = Instance.new("Folder")
 		EquipablesFolder.Name = "Equipables"
 		EquipablesFolder.Parent = Assets
 	end
+	if not EquipablesFolder then
+		return nil
+	end
 
-	local TypeFolder = EquipablesFolder:FindFirstChild(Type)
-	if not TypeFolder then
+	local TypeFolder = EquipablesFolder:FindFirstChild(Type) :: Folder?
+	if not TypeFolder and Create then
 		TypeFolder = Instance.new("Folder")
 		TypeFolder.Name = Type
 		TypeFolder.Parent = EquipablesFolder
@@ -90,18 +101,19 @@ local function GetOrCreateEquipmentFolder(Character: Model, Type: string)
 	return TypeFolder
 end
 
-local function SetHairTransparency(Character: Model, Transparency: number)
+local function HideHair(Character: Model)
+	local Original: { [BasePart]: number } = {}
 	for _, Hair in Character:GetChildren() do
 		if Hair.Name ~= "Hair" then
 			continue
 		end
 
-		for _, Part in Hair:GetDescendants() do
-			if Part:IsA("BasePart") then
-				Part.Transparency = Transparency
-			end
+		for _, Part: BasePart in Hair:QueryDescendants("BasePart") do
+			Original[Part] = Part.Transparency
+			Part.Transparency = 1
 		end
 	end
+	HiddenHairTransparency[Character] = Original
 end
 
 local function GetCharacterModelScale(Character: Model): number
@@ -134,7 +146,14 @@ local function ScaleEquipmentClone(EquipmentClone: Instance, ModelScale: number)
 end
 
 function EquipmentController:UnloadEquipment(Character: Model, Type: string)
-	local TypeFolder = GetOrCreateEquipmentFolder(Character, Type)
+	if Type == "Head" and HiddenHairTransparency[Character] then
+		for Part, Transparency in HiddenHairTransparency[Character] do
+			Part.Transparency = Transparency
+		end
+		HiddenHairTransparency[Character] = nil
+	end
+
+	local TypeFolder = GetEquipmentFolder(Character, Type)
 	if not TypeFolder then
 		return
 	end
@@ -142,10 +161,12 @@ function EquipmentController:UnloadEquipment(Character: Model, Type: string)
 	local Assets = Character:FindFirstChild("Assets")
 	local Race = Assets and Assets:FindFirstChild("Race")
 	for _, Model in TypeFolder:GetChildren() do
-		if Model:GetAttribute("HidePart0") then
+		local Transparency = HiddenBodyTransparency[Model]
+		if Transparency ~= nil then
+			HiddenBodyTransparency[Model] = nil
 			local CharacterPart = Character:FindFirstChild(Model.Name)
 			if CharacterPart and CharacterPart:IsA("BasePart") then
-				CharacterPart.Transparency = if Appearance.HidesBodyPart(Race, Model.Name) then 1 else 0
+				CharacterPart.Transparency = if Appearance.HidesBodyPart(Race, Model.Name) then 1 else Transparency
 			end
 		end
 
@@ -154,11 +175,7 @@ function EquipmentController:UnloadEquipment(Character: Model, Type: string)
 		end
 	end
 
-	if Type == "Head" then
-		SetHairTransparency(Character, 0)
-	end
-
-	TypeFolder:ClearAllChildren()
+	TypeFolder:Destroy()
 end
 
 function EquipmentController:ApplyFlag(Character: Model)
@@ -166,7 +183,7 @@ function EquipmentController:ApplyFlag(Character: Model)
 		return
 	end
 
-	local TypeFolder = GetOrCreateEquipmentFolder(Character, "Back")
+	local TypeFolder = GetEquipmentFolder(Character, "Back")
 	if not TypeFolder then
 		return
 	end
@@ -200,16 +217,18 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 	local ItemData = Items[EquipmentName]
 	local HeadReplacement = Replacements.Head
 	if ItemData and ItemData.HideHair and Type == "Head" and (not HeadReplacement or HeadReplacement.Parent == EquipmentModel) then
-		SetHairTransparency(Character, 1)
+		HideHair(Character)
 	end
 
 	if not EquipmentModel then
 		return
 	end
-	local TypeFolder = GetOrCreateEquipmentFolder(Character, Type)
+	local TypeFolder = GetEquipmentFolder(Character, Type, true)
 	if not TypeFolder then
 		return
 	end
+	local Assets = Character:FindFirstChild("Assets")
+	local Race = Assets and Assets:FindFirstChild("Race")
 
 	for _, Part in EquipmentModel:GetChildren() do
 		local Replacement = Replacements[Part.Name]
@@ -226,12 +245,19 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 		local PartClone = Part:Clone()
 		ScaleEquipmentClone(PartClone, GetCharacterModelScale(Character))
 
-		for _, Descendant in PartClone:GetDescendants() do
-			if Descendant:IsA("BasePart") then
-				Descendant.CanCollide = false
-				Descendant.Anchored = false
-				Descendant.Massless = true
-			end
+		if PartClone:IsA("BasePart") then
+			PartClone.CanCollide = false
+			PartClone.CanQuery = false
+			PartClone.CanTouch = false
+			PartClone.Anchored = false
+			PartClone.Massless = true
+		end
+		for _, Descendant: BasePart in PartClone:QueryDescendants("BasePart") do
+			Descendant.CanCollide = false
+			Descendant.CanQuery = false
+			Descendant.CanTouch = false
+			Descendant.Anchored = false
+			Descendant.Massless = true
 		end
 
 		local Weld = Instance.new("WeldConstraint")
@@ -252,6 +278,7 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 		end
 
 		if PartClone:GetAttribute("HidePart0") then
+			HiddenBodyTransparency[PartClone] = if Appearance.HidesBodyPart(Race, Part.Name) then 0 else CharacterPart.Transparency
 			CharacterPart.Transparency = 1
 		end
 
@@ -265,6 +292,10 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 end
 
 function EquipmentController:LoadEquipments(Character: Model, ChangedType: string?)
+	if not CharacterConnections[Character] then
+		return
+	end
+
 	local Models, Replacements = GetEquipmentLayout(Character)
 	local Previous = CharacterReplacements[Character] or {}
 	CharacterReplacements[Character] = Replacements
@@ -295,20 +326,6 @@ function EquipmentController:BindCharacter(Character: Model)
 	local Connections = {}
 	CharacterConnections[Character] = Connections
 
-	local Assets = Character:WaitForChild("Assets", 5)
-	if not Assets then
-		CharacterConnections[Character] = nil
-		return
-	end
-
-	if not Assets:FindFirstChild("Equipables") then
-		local EquipablesFolder = Instance.new("Folder")
-		EquipablesFolder.Name = "Equipables"
-		EquipablesFolder.Parent = Assets
-	end
-
-	self:LoadEquipments(Character)
-
 	for _, Type in EquipmentTypes do
 		table.insert(Connections, Character:GetAttributeChangedSignal(Type):Connect(function()
 			self:LoadEquipment(Character, Type)
@@ -327,39 +344,31 @@ function EquipmentController:BindCharacter(Character: Model)
 		self:ApplyFlag(Character)
 	end))
 
-	local function UpdateDisguise(Child: Instance)
-		if Child.Name == Appearance.Name then
+	local function UpdateAppearance(Child: Instance)
+		if Child.Name == Appearance.Name or Child.Name == "Assets" then
 			self:LoadEquipments(Character)
 		end
 	end
-	table.insert(Connections, Character.ChildAdded:Connect(UpdateDisguise))
-	table.insert(Connections, Character.ChildRemoved:Connect(UpdateDisguise))
+	table.insert(Connections, Character.ChildAdded:Connect(UpdateAppearance))
+	table.insert(Connections, Character.ChildRemoved:Connect(UpdateAppearance))
 
-	table.insert(Connections, Character.Destroying:Connect(function()
-		for _, Connection in Connections do
-			Connection:Disconnect()
-		end
-		CharacterConnections[Character] = nil
-		CharacterReplacements[Character] = nil
-	end))
+	self:LoadEquipments(Character)
 end
 
-function EquipmentController.KnitStart()
-	local Entity = workspace:WaitForChild("Entity")
-
-	for _, Character in Entity:GetChildren() do
-		if Character:IsA("Model") then
-			task.spawn(function()
-				EquipmentController:BindCharacter(Character)
-			end)
-		end
+function EquipmentController:UnbindCharacter(Character: Model)
+	local Connections = CharacterConnections[Character]
+	if not Connections then
+		return
 	end
 
-	Entity.ChildAdded:Connect(function(Character)
-		if Character:IsA("Model") then
-			EquipmentController:BindCharacter(Character)
-		end
-	end)
+	CharacterConnections[Character] = nil
+	CharacterReplacements[Character] = nil
+	for _, Connection in Connections do
+		Connection:Disconnect()
+	end
+	for _, Type in EquipmentTypes do
+		self:UnloadEquipment(Character, Type)
+	end
 end
 
 return EquipmentController

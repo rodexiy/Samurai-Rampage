@@ -1,4 +1,7 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local WeaponVisuals = require(ReplicatedStorage.Shared.Utils.WeaponVisuals)
 
 local BloodService = Knit.CreateService({
 	Name = "BloodService",
@@ -36,7 +39,7 @@ function BloodService:HasBloodOnBlade(Character: Model): boolean
 	end
 
 	for _, Blade in Blades do
-		if not Blade:FindFirstChild("Blood") then
+		if not Blade:GetAttribute(WeaponVisuals.BloodAttribute) then
 			return false
 		end
 	end
@@ -45,35 +48,14 @@ function BloodService:HasBloodOnBlade(Character: Model): boolean
 end
 
 function BloodService:ApplyBloodOnBlade(Character: Model)
-	local Blades = self:GetBlades(Character)
-	if #Blades == 0 then
-		return
-	end
-
-	for _, Blade in Blades do
-		if Blade:FindFirstChild("Blood") then
-			continue
-		end
-
-		for _, _Blood in game.ReplicatedStorage.Assets.VFX.SwordBlood["1"]:GetChildren() do
-			local Blood = _Blood:Clone()
-			Blood.Parent = Blade
-		end
+	for _, Blade in self:GetBlades(Character) do
+		Blade:SetAttribute(WeaponVisuals.BloodAttribute, true)
 	end
 end
 
 function BloodService:RemoveBloodFromBlade(Character: Model)
-	local Blades = self:GetBlades(Character)
-	if #Blades == 0 then
-		return
-	end
-
-	for _, Blade in Blades do
-		for _, Blood in Blade:GetChildren() do
-			if Blood.Name == "Blood" then
-				Blood:Destroy()
-			end
-		end
+	for _, Blade in self:GetBlades(Character) do
+		Blade:SetAttribute(WeaponVisuals.BloodAttribute, nil)
 	end
 end
 

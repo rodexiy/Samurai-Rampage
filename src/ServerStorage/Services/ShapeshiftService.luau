@@ -5,6 +5,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local WeaponVisuals = require(ReplicatedStorage.Shared.Utils.WeaponVisuals)
 
 local ShapeshiftService = Knit.CreateService({
 	Name = "ShapeshiftService",
@@ -185,7 +186,7 @@ local function CopyWeapon(Character: Model, Target: Model, Weapon: Instance, App
 
 		local Copy = Part:Clone()
 		for _, Child in Copy:GetChildren() do
-			if not (Child:IsA("DataModelMesh") or Child:IsA("Decal") or Child:IsA("SurfaceAppearance") or Child:IsA("Bone")) then
+			if Child.Name ~= WeaponVisuals.SourceName and not (WeaponVisuals.IsSurfaceDetail(Child) or Child:IsA("Bone")) then
 				Child:Destroy()
 			end
 		end

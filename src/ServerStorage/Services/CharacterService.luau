@@ -439,12 +439,10 @@ function CharacterService:ResetCharacter(Player: Player, Character: Model)
 end
 
 function CharacterService:SetStates(Character: Model)
-	local Humanoid: Humanoid = Character:FindFirstChild("Humanoid")
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	if not Humanoid then
 		return
 	end
-
-	Character.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
@@ -614,6 +612,7 @@ function CharacterService:LoadCharacter(Player: Player)
 	CharacterService:LoadHairByUserId(Character, Player.UserId)
 
 	CharacterService:SetAttributes(Character, Player)
+	Character.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	CharacterService:SetStates(Character)
 	CharacterService:BindEvents(Character, Player)
 	CharacterService:BindRegeneration(Character)
