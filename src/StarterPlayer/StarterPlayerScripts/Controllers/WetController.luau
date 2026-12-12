@@ -54,7 +54,8 @@ local function getFacePart(Character: Model): BasePart?
 		return nil
 	end
 
-	local FaceHead = Head:FindFirstChild("FaceHead")
+	local FaceHeadFolder = workspace:FindFirstChild("FaceHeadFolder")
+	local FaceHead = FaceHeadFolder and FaceHeadFolder:FindFirstChild(Character.Name .. "FaceHead")
 	if FaceHead and FaceHead:IsA("BasePart") then
 		local Weld = FaceHead:FindFirstChild("FaceHeadWeld")
 		if Weld and Weld:IsA("WeldConstraint") and (Weld.Part0 == Head or Weld.Part1 == Head) then

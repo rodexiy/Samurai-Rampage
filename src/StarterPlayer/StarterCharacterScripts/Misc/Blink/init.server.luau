@@ -19,6 +19,7 @@ if not Template then
 	return
 end
 
+local FaceHeadFolder = workspace:WaitForChild("FaceHeadFolder")
 local FaceHead = Head:Clone() :: BasePart
 for _, Child in FaceHead:GetChildren() do
 	if Child:IsA("Decal") then
@@ -72,8 +73,9 @@ Weld:GetPropertyChangedSignal("Enabled"):Connect(function()
 	end
 end)
 
-FaceHead.Name = "FaceHead"
+FaceHead.Name = Character.Name .. "FaceHead"
 FaceHead:PivotTo(Head:GetPivot())
+FaceHead.Anchored = false
 FaceHead.Transparency = 1
 FaceHead.CanCollide = false
 FaceHead.CanQuery = false
@@ -101,5 +103,10 @@ if DefaultFace then
 end
 Head.ChildAdded:Connect(RemoveDefaultFace)
 
+Head.Destroying:Once(function()
+	FaceHead:Destroy()
+end)
+
+-- The humanoid model's renderer ignores the eye decals' UV transforms.
 FaceHead:AddTag("PlayerFaceHead")
-FaceHead.Parent = Head
+FaceHead.Parent = FaceHeadFolder
