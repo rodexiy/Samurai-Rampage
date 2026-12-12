@@ -16,6 +16,7 @@ return {
 			RollChance = 0,
 
 			RunSpeed = 15,
+			CanRun = false,
 
 			Actions = {},
 		},

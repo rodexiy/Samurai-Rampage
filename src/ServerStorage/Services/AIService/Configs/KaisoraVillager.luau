@@ -15,10 +15,7 @@ return {
 			RollChance = 30,
 
 			RunSpeed = 15,
-
-			Actions = {
-				"Run",
-			},
+			CanRun = false,
 		},
 	},
 

@@ -14,12 +14,12 @@ local Humanoid: Humanoid
 local RootPart: BasePart
 local Align: AlignOrientation
 local Config = {}
-local Actions = {}
 local JobConfig
 local WorkStation
 local BeingAttacked
 
 local WeaponService
+local MovementService
 
 local Nodes
 local CurrentNode
@@ -148,6 +148,12 @@ local function GetNextNode()
 	return NextNode
 end
 
+local function RunTo(Position: Vector3)
+	local RunDistance = Config.RunDistance
+	MovementService:SetNpcRunning(Character, script:GetAttribute("Enabled") == true
+		and RunDistance ~= nil and (Position - RootPart.Position).Magnitude >= RunDistance)
+end
+
 function Villager:MoveToTarget()
 	if Character:GetAttribute("Ragdoll") then
 		return
@@ -164,6 +170,9 @@ function Villager:MoveToTarget()
 	end
 
 	local Waypoints = Path:GetWaypoints()
+	if #Waypoints > 0 then
+		RunTo(NextNode.Position)
+	end
 
 	for i, Waypoint in Waypoints do
 		if typeof(Waypoint) == "PathWaypoint" then
@@ -173,14 +182,8 @@ function Villager:MoveToTarget()
 		end
 	end
 
+	MovementService:SetNpcRunning(Character, false)
 	CurrentNode = NextNode
-end
-
-function Villager:RunState()
-	if not Actions.Run then
-		return
-	end
-	Actions.Run:Run()
 end
 
 function Villager:MoveToClosestGuard()
@@ -231,10 +234,14 @@ function Villager:Rest()
 					-- 	ReplicatedStorage.Assets.Public.BubbleEvent:FireClient(Player, "Ta na hora de trabaiar", Character.PrimaryPart.Position)
 					-- end)
 					MovingToWork = true
+					if #PathNodes > 1 then
+						RunTo(JobNode.Position)
+					end
 					CustomPathfinding:MoveTo(Character.Humanoid, PathNodes, function()
 						Character:PivotTo(JobNode.CFrame)
 						WorkStation = JobNode
 					end)
+					MovementService:SetNpcRunning(Character, false)
 					MovingToWork = false
 					working = true
 					TickSinceStartingWorking = tick()
@@ -265,8 +272,9 @@ function Villager:Run()
 	end
 end
 
-function Villager.Start(_Config)
+function Villager.Start(_Config: { Lifes: { [string]: any } })
 	WeaponService = Knit.GetService("WeaponService")
+	MovementService = Knit.GetService("MovementService")
 
 	Character = script.Parent :: Model
 
@@ -275,42 +283,13 @@ function Villager.Start(_Config)
 		JobConfig = require(ServerStorage.Services.Services.AIService.JobConfigs[Character:GetAttribute("Job")])
 	end
 
-	local function Configure()
-		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
-
-		local ActionsList = Config.Actions or {}
-		for actionName, instance in Actions do
-			if not table.find(ActionsList, actionName) then
-				Actions[actionName] = nil
-				instance:Destroy()
-			end
-		end
-
-		for _, action in ActionsList do
-			if ActionsFolder:FindFirstChild(action) then
-				if script:FindFirstChild(action) then
-					continue
-				end
-
-				local Clone = ActionsFolder[action]:Clone()
-				Clone.Parent = script
-				Actions[action] = require(Clone)
-			end
-		end
-
-		Character:SetAttribute("RunningWalkSpeed", Config.RunSpeed or 20)
-	end
-
 	Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
 	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
 		Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
-		Configure()
 	end)
 
 	Nodes = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren()
 	CurrentNode = GetClosestNode()
-
-	Configure()
 
 	Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	RootPart = Character.PrimaryPart
@@ -338,6 +317,7 @@ function Villager.Start(_Config)
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			MovementService:SetNpcRunning(Character, false)
 			Villager:Run()
 			return
 		end

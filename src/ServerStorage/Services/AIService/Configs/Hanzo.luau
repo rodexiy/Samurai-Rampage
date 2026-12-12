@@ -5,6 +5,7 @@ return {
 			AttackDistance = 6,
 			TargetOffset = 3,
 
+			CanRun = true,
 			RunDistance = 10,
 
 			MaintainDistance = 95, -- distance where the boss drops the target
@@ -25,7 +26,6 @@ return {
 			},
 			Actions = {
 				"Roll",
-				"Run",
 			},
 		},
 
@@ -33,6 +33,7 @@ return {
 			Health = 150,
 			AttackDistance = 6,
 			TargetOffset = 3,
+			CanRun = true,
 			RunDistance = 10,
 
 			ActionDistance = 11,
@@ -50,7 +51,6 @@ return {
 
 			Actions = {
 				"Roll",
-				"Run",
 			},
 
 			Skills = {

@@ -50,7 +50,7 @@ end
 
 local function Visit(Routine: Routine, Revision: number, Stop: CFrame, Activity: string, FaceMarker: boolean): boolean
 	SetActivity(Routine, "Walking")
-	local Reached, Failure = NpcPathService:WalkTo(Routine.Character, Routine.Paths, Stop.Position)
+	local Reached, Failure = NpcPathService:WalkTo(Routine.Character, Routine.Paths, Stop.Position, Routine.Definition.CanRun)
 	if not IsCurrent(Routine, Revision) then
 		return false
 	end
@@ -335,6 +335,9 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 	if Definition.WalkSpeed then
 		Humanoid.WalkSpeed = Definition.WalkSpeed
 	end
+	Character:SetAttribute("DefaultWalkSpeed", Humanoid.WalkSpeed)
+	Character:SetAttribute("NpcCanRun", Definition.CanRun == true)
+	Character:SetAttribute("RunningWalkSpeed", Definition.RunSpeed or Humanoid.WalkSpeed * 1.5)
 	CharacterService:PrepareNpc(Character)
 	if Root:CanSetNetworkOwnership() then
 		Root:SetNetworkOwner(nil)

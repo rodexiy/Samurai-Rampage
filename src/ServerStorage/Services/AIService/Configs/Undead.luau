@@ -5,7 +5,7 @@ return {
 			TargetOffset = 4,
 			DetectionDistance = 25,
 			MaintainDistance = 45,
-			RunDistance = 100,
+			RunDistance = 10,
 
 			MaxDistanceFromSpawn = 50,
 
@@ -15,6 +15,7 @@ return {
 			RollChance = 0,
 
 			RunSpeed = 14,
+			CanRun = false,
 		},
 	},
 }

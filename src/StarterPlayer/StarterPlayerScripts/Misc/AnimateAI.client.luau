@@ -141,10 +141,6 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 				end
 			end
 
-			if currentState == "Running" and Character:GetAttribute("Running") then
-				animName = "running"
-			end
-
 			local PresetName = Character:GetAttribute("AnimationPreset")
 			local Preset = typeof(PresetName) == "string" and AllPresets:FindFirstChild(PresetName)
 			local Default = AllPresets:FindFirstChild("Default")
@@ -284,7 +280,9 @@ local function ReconcileAI(Character: Model)
 	local Moving = if IsNpc
 		then not Root.Anchored and not RoutineId and HorizontalSpeed > 0.5
 		else Velocity.Magnitude > 0
-	local State = if Moving then "walk" else "idle"
+	local State = if not Moving then "idle"
+		elseif HorizontalSpeed > 0.5 and Character:GetAttribute("Running") then "running"
+		else "walk"
 	if State ~= Tracked.State or RoutineId ~= Tracked.RoutineId or not Tracked.CurrentAnim then
 		Tracked.Update(State, 0.1)
 	end

@@ -84,7 +84,9 @@ local PathCmdr = ReplicatedStorage.Assets.Libraries.Cmdr
 local Cmdr = require(ReplicatedStorage.Assets.Libraries.Cmdr)
 
 Cmdr:RegisterDefaultCommands()
-Cmdr:RegisterCommandsIn(PathCmdr.Commands)
+Cmdr:RegisterCommandsIn(PathCmdr.Commands, function(Command: { Name: string }): boolean
+	return string.lower(Command.Name) ~= "changeeyes"
+end)
 Cmdr:RegisterHooksIn(PathCmdr.Hooks)
 Cmdr:RegisterTypesIn(PathCmdr.Types)
 

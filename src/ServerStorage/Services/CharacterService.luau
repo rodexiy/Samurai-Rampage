@@ -50,6 +50,7 @@ local VOID_CHECK_INTERVAL = 0.1
 local VOID_HEIGHT_MARGIN = 48
 local TrackedCharacters: { [Player]: Model } = {}
 local PendingRespawns: { [Player]: Model } = {}
+local EyeColorAttributes = { left = "LeftEyeColor", right = "RightEyeColor" }
 
 local function ScheduleRespawn(Player: Player, Character: Model)
 	if Player.Parent ~= Players or PendingRespawns[Player] == Character
@@ -168,6 +169,13 @@ function CharacterService:SetAttributes(Character: Model, Player: Player?)
 	if Player then
 		local PlayerData = DataService:GetData(Player)
 		EyesColor = Color3.fromRGB(PlayerData.EyesColor[1], PlayerData.EyesColor[2], PlayerData.EyesColor[3])
+
+		for _, Attribute in EyeColorAttributes do
+			local SavedColor = PlayerData[Attribute]
+			Character:SetAttribute(Attribute, if SavedColor
+				then Color3.fromRGB(SavedColor[1], SavedColor[2], SavedColor[3])
+				else nil)
+		end
 	end
 
 	Character:SetAttribute("EyesColor", EyesColor)
@@ -217,6 +225,26 @@ function CharacterService:SetAttributes(Character: Model, Player: Player?)
 	end
 
 	ValuesService:UpdateAll(Character, true)
+end
+
+function CharacterService:SetEyeColor(Player: Player, Side: string, Color: Color3): (boolean, string?)
+	local Attribute = EyeColorAttributes[Side]
+	if not Attribute then
+		return false, "Choose left or right."
+	end
+
+	local PlayerData = DataService:GetData(Player)
+	if not PlayerData then
+		return false, "Player data is not loaded."
+	end
+
+	PlayerData[Attribute] = { math.round(Color.R * 255), math.round(Color.G * 255), math.round(Color.B * 255) }
+	local Character = Player.Character
+	if Character then
+		Character:SetAttribute(Attribute, Color)
+	end
+
+	return true
 end
 
 local UpdateBothAttributes = {

@@ -10,6 +10,20 @@ local AIService = Knit.CreateService({
 
 local MobService
 
+local function ConfigureRunning(Character: Model, Life: { CanRun: boolean?, RunSpeed: number?, Actions: { string }? }?)
+	local CanRun = false
+	if Life then
+		if Life.CanRun ~= nil then
+			CanRun = Life.CanRun
+		else
+			CanRun = table.find(Life.Actions or {}, "Run") ~= nil
+		end
+	end
+
+	Character:SetAttribute("NpcCanRun", CanRun)
+	Character:SetAttribute("RunningWalkSpeed", if Life then Life.RunSpeed or 20 else nil)
+end
+
 function AIService:ManageActivity()
 	while true do
 		for _, Entity in workspace.Entity:GetChildren() do
@@ -114,9 +128,11 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, J
 	Character:SetAttribute("Health", Character:GetAttribute("MaxHealth"))
 	Character:SetAttribute("TotalLifes", TotalLifes)
 	Character:SetAttribute("Lifes", TotalLifes)
+	ConfigureRunning(Character, Config.Lifes[tostring(TotalLifes)])
 
 	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
 		local LifeData = Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
+		ConfigureRunning(Character, LifeData)
 		if LifeData then
 			Character:SetAttribute("MaxHealth", LifeData.Health or 100)
 			Character:SetAttribute("Health", Character:GetAttribute("MaxHealth"))

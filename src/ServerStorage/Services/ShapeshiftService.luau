@@ -364,7 +364,7 @@ function ShapeshiftService:Apply(Character: Model, Humanoid: Humanoid, Target: M
 	local Folder = Instance.new("Folder")
 	Folder.Name = Appearance.Name
 	Folder:SetAttribute("DisplayName", Appearance.GetAttribute(Target, "DisplayName") or Name)
-	for _, Attribute in { "Race", "RaceVariant", "EyesColor", "FlagColor", "FlagImage" } do
+	for _, Attribute in { "Race", "RaceVariant", "EyesColor", "LeftEyeColor", "RightEyeColor", "FlagColor", "FlagImage" } do
 		Folder:SetAttribute(Attribute, Appearance.GetAttribute(Target, Attribute))
 	end
 	Folder:SetAttribute("AnimationPreset", "Default")

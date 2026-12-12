@@ -17,6 +17,7 @@ local CombatAnimations
 local Nodes
 local FinderService
 local WeaponService
+local MovementService
 local PostureService
 local AnimationService
 local HitboxService
@@ -103,6 +104,8 @@ local function GetClosestJobNode(_Nodes, Job)
 end
 
 function Guard:UnbindTarget()
+	MovementService:SetNpcRunning(Character, false)
+
 	if not BindedTarget then
 		return
 	end
@@ -345,17 +348,6 @@ function Guard:LookAtTarget()
 	Align.LookAtPosition = PositionToLook
 end
 
-function Guard:RunToTarget()
-	if not Actions.Run then
-		return
-	end
-
-	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
-	if Distance >= Config.RunDistance then
-		Actions.Run:Run()
-	end
-end
-
 function Guard:CheckDistance()
 	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
 
@@ -465,6 +457,7 @@ end
 
 function Guard:Run()
 	if Character:GetPivot().Y < 0 then
+		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return
 	end
@@ -492,7 +485,6 @@ function Guard:Run()
 		self:UnbindTarget()
 
 		if Character:GetAttribute("WeaponEquipped") then
-			Character:SetAttribute("Running", false)
 			Character:SetAttribute("WeaponEquipped", false)
 			task.delay(math.random(100, 500) / 100, function()
 				if Target then
@@ -521,11 +513,12 @@ function Guard:Run()
 
 	self:LookAtTarget()
 	self:MoveToTarget()
-	self:RunToTarget()
+	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
 	self:TryAttack()
 end
 
-function Guard.Start(_Config)
+function Guard.Start(_Config: { Lifes: { [string]: any } })
+	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
@@ -554,7 +547,7 @@ function Guard.Start(_Config)
 		end
 
 		for _, action in ActionsList do
-			if ActionsFolder:FindFirstChild(action) then
+			if action ~= "Run" and ActionsFolder:FindFirstChild(action) then
 				if script:FindFirstChild(action) then
 					continue
 				end
@@ -564,8 +557,6 @@ function Guard.Start(_Config)
 				Actions[action] = require(Clone)
 			end
 		end
-
-		Character:SetAttribute("RunningWalkSpeed", Config.RunSpeed or 20)
 	end
 
 	Nodes = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren()
@@ -635,6 +626,7 @@ function Guard.Start(_Config)
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			MovementService:SetNpcRunning(Character, false)
 			Guard:Run()
 			return
 		end

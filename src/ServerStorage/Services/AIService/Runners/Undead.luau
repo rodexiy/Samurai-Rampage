@@ -11,6 +11,7 @@ local Actions = {}
 
 local FinderService
 local WeaponService
+local MovementService
 
 local HitboxService
 local RenderService
@@ -25,6 +26,8 @@ local TargetConnections = {}
 local UpdateWait = 0.5
 
 function Undead:UnbindTarget()
+	MovementService:SetNpcRunning(Character, false)
+
 	for _, Connection in TargetConnections do
 		Connection:Disconnect()
 		TargetConnections[_] = nil
@@ -158,6 +161,7 @@ end
 
 function Undead:Run()
 	if Character:GetPivot().Y < 0 then
+		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return
 	end
@@ -197,10 +201,12 @@ function Undead:Run()
 
 	self:LookAtTarget()
 	self:MoveToTarget()
+	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
 	self:TryAttack()
 end
 
-function Undead.Start(_Config)
+function Undead.Start(_Config: { Lifes: { [string]: any } })
+	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
 	WeaponService = Knit.GetService("WeaponService")
 	HitboxService = Knit.GetService("HitboxService")
@@ -223,7 +229,7 @@ function Undead.Start(_Config)
 		end
 
 		for _, action in ActionsList do
-			if ActionsFolder:FindFirstChild(action) then
+			if action ~= "Run" and ActionsFolder:FindFirstChild(action) then
 				if script:FindFirstChild(action) then
 					continue
 				end
@@ -269,6 +275,7 @@ function Undead.Start(_Config)
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			MovementService:SetNpcRunning(Character, false)
 			Undead:Run()
 			return
 		end

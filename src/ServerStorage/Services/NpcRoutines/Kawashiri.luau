@@ -28,6 +28,7 @@ local Definition: Types.Definition = {
 	ModelNames = { "Kawashiri" },
 	MarkerFolder = "Kawashiri",
 	WalkSpeed = 10,
+	CanRun = false,
 	PrepareRig = PrepareRig,
 	Animations = {
 		Sleeping = "rbxassetid://74056325005812",

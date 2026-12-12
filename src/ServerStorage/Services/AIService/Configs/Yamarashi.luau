@@ -6,6 +6,8 @@ return {
 			Health = 1000,
 			AttackDistance = 6,
 			TargetOffset = 3,
+			CanRun = true,
+			RunDistance = 10,
 
 			MaintainDistance = 95,
 			DetectionDistanceFromSpawn = 70,
@@ -30,6 +32,8 @@ return {
 			Health = 750,
 			AttackDistance = 6,
 			TargetOffset = 3,
+			CanRun = true,
+			RunDistance = 10,
 
 			MaintainDistance = 95,
 			DetectionDistanceFromSpawn = 70,

@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local MovementService = Knit.CreateService({
 	Name = "MovementService",
@@ -20,6 +21,93 @@ local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local TalentService
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local NpcRunConnections: { [Model]: { RBXScriptConnection } } = {}
+
+local NpcRunBlockers = { "Downed", "Rolling", "BeenHitted", "Attacking", "SkillLockMovement" }
+
+local function CanNpcRun(Character: Model, Humanoid: Humanoid, Root: BasePart): boolean
+	if Character:GetAttribute("NpcCanRun") ~= true or Humanoid.Health <= 0 or Root.Anchored
+		or not Character:IsDescendantOf(workspace) then
+		return false
+	end
+
+	for _, Attribute in NpcRunBlockers do
+		if Character:GetAttribute(Attribute) then
+			return false
+		end
+	end
+
+	return Validate:CanRun(Character, true)
+end
+
+local function StopNpcRunning(Character: Model)
+	local Connections = NpcRunConnections[Character]
+	if Connections then
+		NpcRunConnections[Character] = nil
+		for _, Connection in Connections do
+			Connection:Disconnect()
+		end
+	elseif not Character:GetAttribute("Running") then
+		return
+	end
+
+	Character:SetAttribute("Running", false)
+	CharacterShared:UpdateWalkspeed(Character)
+end
+
+function MovementService:SetNpcRunning(Character: Model, Requested: boolean)
+	if not Requested or Character:GetAttribute("NpcCanRun") ~= true then
+		StopNpcRunning(Character)
+		return
+	end
+
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	local Root = Character.PrimaryPart
+	if not Humanoid or not Root or not CanNpcRun(Character, Humanoid, Root) then
+		StopNpcRunning(Character)
+		return
+	end
+
+	if NpcRunConnections[Character] then
+		return
+	end
+
+	local function Stop()
+		StopNpcRunning(Character)
+	end
+
+	NpcRunConnections[Character] = {
+		Character.AttributeChanged:Connect(function(Attribute: string)
+			if not Character:GetAttribute("Running") or not CanNpcRun(Character, Humanoid, Root) then
+				Stop()
+			elseif Attribute == "RunningWalkSpeed" then
+				CharacterShared:UpdateWalkspeed(Character)
+			end
+		end),
+		Character.AncestryChanged:Connect(function()
+			if not Character:IsDescendantOf(workspace) then
+				Stop()
+			end
+		end),
+		Humanoid.Died:Connect(Stop),
+		Root:GetPropertyChangedSignal("Anchored"):Connect(function()
+			if Root.Anchored then
+				Stop()
+			end
+		end),
+	}
+	Character:SetAttribute("Running", true)
+	CharacterShared:UpdateWalkspeed(Character)
+end
+
+function MovementService:RunTowardTarget(Character: Model, Target: Model?, RunDistance: number?)
+	local Root = Character.PrimaryPart
+	local TargetRoot = Target and Target.PrimaryPart
+	self:SetNpcRunning(Character, RunDistance ~= nil and Root ~= nil and TargetRoot ~= nil and Target ~= nil
+		and Target:IsDescendantOf(workspace) and not Target:GetAttribute("Died")
+		and (TargetRoot.Position - Root.Position).Magnitude >= RunDistance)
+end
+
 function MovementService:Run(Character: Model, State: boolean)
 	if State then
 		Character:SetAttribute("Running", Validate:CanRun(Character))

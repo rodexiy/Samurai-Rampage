@@ -15,6 +15,7 @@ local CombatAnimations
 
 local FinderService
 local WeaponService
+local MovementService
 local PostureService
 local AnimationService
 local HitboxService
@@ -31,6 +32,8 @@ local TargetConnections = {}
 local UpdateWait = 0.5
 
 function Gashadokuro:UnbindTarget()
+	MovementService:SetNpcRunning(Character, false)
+
 	for _, Connection in TargetConnections do
 		Connection:Disconnect()
 		TargetConnections[_] = nil
@@ -162,6 +165,7 @@ function Gashadokuro:CheckDistanceFromSpawn()
 	local Distance = (Character:GetPivot().Position - Character:GetAttribute("SpawnCFrame").Position).Magnitude
 
 	if Distance > Config.MaxDistanceFromSpawn * 2 then
+		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return true
 	elseif Distance > Config.MaxDistanceFromSpawn then
@@ -203,6 +207,7 @@ end
 
 function Gashadokuro:Run()
 	if Character:GetPivot().Y < 0 then
+		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return
 	end
@@ -233,8 +238,8 @@ function Gashadokuro:Run()
 	end
 
 	if not _Target and not Target or Character:GetAttribute("Ragdoll") then
+		MovementService:SetNpcRunning(Character, false)
 		if Character:GetAttribute("WeaponEquipped") then
-			Character:SetAttribute("Running", false)
 			Character:SetAttribute("WeaponEquipped", false)
 			task.delay(math.random(100, 500) / 100, function()
 				if Target then
@@ -260,10 +265,12 @@ function Gashadokuro:Run()
 
 	self:LookAtTarget()
 	self:MoveToTarget()
+	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
 	--self:TryAttack()
 end
 
-function Gashadokuro.Start(_Config)
+function Gashadokuro.Start(_Config: { Lifes: { [string]: any } })
+	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
@@ -287,7 +294,7 @@ function Gashadokuro.Start(_Config)
 		end
 
 		for _, action in ActionsList do
-			if ActionsFolder:FindFirstChild(action) then
+			if action ~= "Run" and ActionsFolder:FindFirstChild(action) then
 				if script:FindFirstChild(action) then
 					continue
 				end
@@ -297,8 +304,6 @@ function Gashadokuro.Start(_Config)
 				Actions[action] = require(Clone)
 			end
 		end
-
-		Character:SetAttribute("RunningWalkSpeed", Config.RunSpeed or 20)
 	end
 
 	Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
@@ -351,6 +356,7 @@ function Gashadokuro.Start(_Config)
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			MovementService:SetNpcRunning(Character, false)
 			Gashadokuro:Run()
 			return
 		end

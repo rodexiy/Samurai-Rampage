@@ -8,6 +8,8 @@ local NpcPathService = Knit.CreateService({
 	Client = {},
 })
 
+local MovementService
+
 local EdgeClearance = 1
 local MaxHeightGap = 2
 local FreeMoveEntranceMargin = 2
@@ -34,6 +36,7 @@ type Network = {
 
 type Walk = {
 	Cancelled: boolean,
+	Run: boolean?,
 	Interrupt: (() -> ())?,
 }
 
@@ -437,6 +440,9 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 		if Flat(Root.Position - Point).Magnitude < 0.9 and math.abs(Root.Position.Y - Point.Y) < 5 then
 			return true
 		end
+		if State.Run then
+			MovementService:SetNpcRunning(Character, true)
+		end
 		Humanoid:MoveTo(Point)
 		return StepFinished.Event:Wait() and not State.Cancelled
 	end
@@ -470,7 +476,7 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 	return Failure == nil, Failure
 end
 
-local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Detours: boolean): (boolean, string?)
+local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Detours: boolean, Run: boolean?): (boolean, string?)
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Character.PrimaryPart
 	if not Humanoid or not Root or Root.Anchored or Humanoid.Health <= 0 or not Character:IsDescendantOf(workspace) then
@@ -480,7 +486,7 @@ local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Det
 		return false, "NPC is already following a path"
 	end
 
-	local State: Walk = { Cancelled = false }
+	local State: Walk = { Cancelled = false, Run = Run }
 	ActiveWalks[Character] = State
 	if Start then
 		Character:PivotTo(Start)
@@ -491,6 +497,9 @@ local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Det
 
 	local Reached, WalkFailure = WalkWaypoints(Character, Humanoid, Root, Points, State, Detours)
 	if ActiveWalks[Character] == State then
+		if State.Run then
+			MovementService:SetNpcRunning(Character, false)
+		end
 		ActiveWalks[Character] = nil
 	end
 	return Reached, WalkFailure
@@ -504,7 +513,7 @@ function NpcPathService:Walk(Character: Model, Folder: Folder, StartName: string
 	return Follow(Character, Route.Waypoints, Route.Start, false)
 end
 
-function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3): (boolean, string?)
+function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3, Run: boolean?): (boolean, string?)
 	local Root = Character.PrimaryPart
 	if not Root then
 		return false, "NPC is missing its PrimaryPart"
@@ -514,7 +523,7 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3):
 	if not Points then
 		return false, Failure
 	end
-	return Follow(Character, Points, nil, true)
+	return Follow(Character, Points, nil, true, Run)
 end
 
 function NpcPathService:CanWalkBetween(Folder: Folder, Start: Vector3, Goal: Vector3): boolean
@@ -544,6 +553,9 @@ function NpcPathService:Cancel(Character: Model)
 	end
 
 	ActiveWalks[Character] = nil
+	if State.Run then
+		MovementService:SetNpcRunning(Character, false)
+	end
 	if State.Interrupt then
 		State.Interrupt()
 	end
@@ -564,6 +576,8 @@ function NpcPathService:GetPathsFolder(): Folder?
 end
 
 function NpcPathService.KnitInit()
+	MovementService = Knit.GetService("MovementService")
+
 	local Folder = NpcPathService:GetPathsFolder()
 	if not Folder or Folder.Parent ~= workspace then
 		return

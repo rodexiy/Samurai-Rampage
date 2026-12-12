@@ -89,7 +89,7 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 
 		Speed *= Character:GetAttribute("FearWalkSpeedMultiplier") or 1
 
-		if Character:GetAttribute("IsAI") then
+		if Character:GetAttribute("IsAI") or Character:GetAttribute("NpcCanRun") ~= nil then
 			humanoid.WalkSpeed = Speed
 		else
 			Character:SetAttribute("TargetWalkSpeed", Speed)

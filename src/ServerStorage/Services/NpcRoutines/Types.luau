@@ -24,6 +24,8 @@ export type Definition = {
 	ModelNames: { string },
 	MarkerFolder: string,
 	WalkSpeed: number?,
+	CanRun: boolean?,
+	RunSpeed: number?,
 	Animations: { [string]: string }?,
 	Stages: { Stage },
 	PrepareRig: ((Model) -> ())?,

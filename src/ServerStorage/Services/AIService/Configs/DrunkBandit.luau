@@ -4,6 +4,7 @@ return {
 			Health = 100,
 			AttackDistance = 6,
 			TargetOffset = 3,
+			CanRun = true,
 			RunDistance = 10,
 
 			MaintainDistance = 65,
@@ -19,7 +20,6 @@ return {
 
 			Actions = {
 				"Roll",
-				"Run",
 			},
 		},
 	},
