@@ -25,7 +25,7 @@ local function FindDebounceIndex(Debounces: { Debounce }, Name: string): number?
 end
 
 --[[ adiciona um debounce no Character, pode apenas ser valores booleanos ]]
-function DebounceService:AddDebounce(Character: Model, debounceName: string, time: number, setEndTick: boolean?)
+function DebounceService:AddDebounce(Character: Model, debounceName: string, time: number, setEndTick: boolean?): () -> ()
 	local Debounces = DebounceService:GetCharacterDebounces(Character)
 	local Entry = { Name = debounceName }
 
@@ -43,7 +43,7 @@ function DebounceService:AddDebounce(Character: Model, debounceName: string, tim
 		end
 	end
 
-	task.delay(time, function()
+	local function Remove()
 		local Index = table.find(Debounces, Entry)
 		if not Index then
 			return
@@ -55,7 +55,10 @@ function DebounceService:AddDebounce(Character: Model, debounceName: string, tim
 			Character:SetAttribute(debounceName, false)
 			Character:SetAttribute(debounceName .. "EndTick", nil)
 		end
-	end)
+	end
+
+	task.delay(time, Remove)
+	return Remove
 end
 
 function DebounceService:HaveDebounce(Character: Model, debounceName: string): boolean

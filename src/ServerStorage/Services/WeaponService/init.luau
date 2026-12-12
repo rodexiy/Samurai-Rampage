@@ -421,7 +421,7 @@ function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: nu
 		if not IsFastUnequip then
 			task.delay(0.15, function()
 				BloodService:RemoveBloodFromBlade(Character)
-				RenderService:RenderForAllPlayers("Combat", "UnequipBlood", { Character = Character })
+				RenderService:RenderNearby("Combat", "UnequipBlood", { Character = Character }, nil, true)
 			end)
 		else
 			task.delay(0.5, function()
@@ -599,10 +599,10 @@ function WeaponService:TryFling(Character: Model, Attacker: Model)
 end
 
 function WeaponService:ShowSlash(Attacker: Model, Animation: Animation)
-	RenderService:RenderForAllPlayers("Combat", "AttackSlash", {
+	RenderService:RenderNearby("Combat", "AttackSlash", {
 		Character = Attacker,
 		SlashInstance = Animation:FindFirstChild("Slash"),
-	})
+	}, nil, true)
 end
 
 function WeaponService:PlayM1Animation(Character: Model)

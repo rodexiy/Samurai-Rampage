@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 
@@ -518,7 +519,7 @@ function IntroCutsceneService:GetSpawnCFrame(Player: Player): CFrame?
 
 	local Session = Sessions[Player]
 	if not Session then
-		local Template = ReplicatedStorage.Assets.Models.TutorialCutscene:FindFirstChild(IntroCutsceneConfig.ShipName) :: Model?
+		local Template = ServerStorage.ServerAssets.IntroCutscene:FindFirstChild(IntroCutsceneConfig.ShipName)
 		assert(Template and Template:IsA("Model"), "Intro cutscene ship template is missing")
 
 		local Ship = Template:Clone()

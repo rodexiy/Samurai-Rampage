@@ -17,9 +17,9 @@ local KickService
 local AnimationController
 local BlockController
 
-local function PlaySound(Character: Model, SoundId: string)
-	local Root = Character.PrimaryPart
-	if not Character.Parent or not Root then
+local function PlaySound(Character: Model?, SoundId: string)
+	local Root = Character and Character.PrimaryPart
+	if not Root or not Root.Parent then
 		return
 	end
 
@@ -103,7 +103,11 @@ local function ShowHitboxes(Character: Model, Started: number)
 	end)
 end
 
-local function StopKick(Character: Model)
+local function StopKick(Character: Model?)
+	if not Character then
+		return
+	end
+
 	StopAnimation(Character)
 	HideHitboxes(Character)
 end
@@ -177,7 +181,7 @@ function KickController.KnitStart()
 	BlockController = Knit.GetController("BlockController")
 	KickService.Started:Connect(PlayKick)
 	KickService.Stopped:Connect(StopKick)
-	KickService.Impact:Connect(function(Character: Model)
+	KickService.Impact:Connect(function(Character: Model?)
 		PlaySound(Character, Config.HitSound)
 	end)
 	Player.CharacterAdded:Connect(TrackCharacter)

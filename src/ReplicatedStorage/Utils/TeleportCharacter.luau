@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
-local Stances = require(game.ReplicatedStorage.Shared.Index.Stances)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Stances = require(ReplicatedStorage.Shared.Index.Stances)
 
 local ZERO_VECTOR = Vector3.new(0, 0, 0)
 
@@ -50,24 +51,13 @@ local function SnapLeftArmRagdoll(Character: Model)
 	LeftArm.AssemblyAngularVelocity = ZERO_VECTOR
 end
 
-return function(Character, Pivot: CFrame)
+return function(Character: Model, Pivot: CFrame)
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if Player then
 		Player:RequestStreamAroundAsync(Pivot.Position, 5)
 	end
 	Character:PivotTo(Pivot)
 	SnapLeftArmRagdoll(Character)
-	local Head = Character:FindFirstChild("Head")
-	local FaceHead = workspace.FaceHeadFolder:FindFirstChild(Character.Name .. "FaceHead")
-
-	if FaceHead and Head then
-		FaceHead:PivotTo(Head:GetPivot())
-		local FaceHeadWeld = FaceHead:FindFirstChild("FaceHeadWeld")
-
-		if FaceHeadWeld then
-			FaceHeadWeld.Enabled = true
-		end
-	end
 
 	ClearAssemblyVelocity(Character)
 end

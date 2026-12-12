@@ -84,6 +84,26 @@ local function EmbedArrow(Arrow: BasePart, Part: BasePart, Impact: BodyImpact): 
 	return true
 end
 
+local function ShowArrowImpact(Position: Vector3, Velocity: Vector3, Part: BasePart?, Impact: BodyImpact?)
+	if not Part or not Part:IsA("BasePart") or not Part:IsDescendantOf(workspace) then
+		return
+	end
+
+	local Arrow = Template:Clone()
+	local Facing = if Velocity.Magnitude > 0.001 then Velocity else Vector3.zAxis
+	Arrow.CFrame = BowConfig.GetArrowCFrame(Position, Facing, Arrow.Size.Z)
+	Arrow.Parent = Container
+	if Impact then
+		if not EmbedArrow(Arrow, Part, Impact) then
+			Arrow:Destroy()
+			return
+		end
+	elseif not Part:IsA("Terrain") then
+		WeldArrow(Arrow, Part)
+	end
+	Debris:AddItem(Arrow, 6)
+end
+
 local function FinishTracer(Id: number, Shot: Shot)
 	local Deadline = os.clock() + Shot.Trail.Lifetime
 	Shot.CleanupAt = Deadline
@@ -268,9 +288,13 @@ function BowProjectileController.KnitStart()
 			end
 			Launch(NewId, Shooter, Position, Velocity, Acceleration, ServerTime, ItemName, Options)
 		elseif Action == "Hit" then
-			local Position, Velocity, HitPart, _ImpactType, BodyImpact = ...
+			local Position, Velocity, HitPart, _ImpactType, BodyImpact, ItemName = ...
 			local Shot = Shots[Id]
-			if Shot and not Shot.Hit then
+			if not Shot then
+				if not RangedWeaponConfig.Get(ItemName).IsFirearm then
+					ShowArrowImpact(Position, Velocity, HitPart, BodyImpact)
+				end
+			elseif not Shot.Hit then
 				Shot.Hit = true
 				RemoveHighlight(Shot.Arrow)
 				if Shot.ClothTrace then

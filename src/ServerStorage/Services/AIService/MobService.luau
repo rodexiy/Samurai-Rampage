@@ -93,12 +93,10 @@ function MobService:CreateMob(MobName: string, Equipment: string?): Model?
 	end
 
 	local MobClone: Model = Mob:Clone()
+	MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	if MobName == "Ronin" then
 		MobClone.Name = "Ronin"
-		MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 		MobClone:SetAttribute("HideName", false)
-	else
-		MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end
 	MobClone:PivotTo(CFrame.new(0, 0, 0))
 

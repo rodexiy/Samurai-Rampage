@@ -59,7 +59,7 @@ function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
 	local MaxPosition = SkillService:GetPositionInRange(Data.RootCFrame.Position, Data.MousePosition, 80)
 	local End = SkillService:GetGroundInMousePosition(MaxPosition) or MaxPosition
 
-	RenderService:RenderForAllPlayers("ThunderWrath", "Strike", { Character = Character, End = End })
+	RenderService:RenderNearby("ThunderWrath", "Strike", { Attacker = Character, End = End }, End)
 
 	local _, ry = Data.RootCFrame:ToOrientation()
 	local Size = Vector3.new(15, 35, 15)

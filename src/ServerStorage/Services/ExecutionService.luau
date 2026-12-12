@@ -28,7 +28,11 @@ function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boo
 
 	-- Ranged hits have already rendered blood through HitService.
 	if not Ranged then
-		RenderService:RenderForAllPlayers("Combat", "Blood", { Character = Character, Attacker = Attacker })
+		RenderService:RenderNearby("Combat", "Blood", {
+			Character = Character,
+			Attacker = Attacker,
+			AttackerPosition = Attacker:GetPivot().Position,
+		})
 	end
 	Character:SetAttribute("Died", true)
 	self.Executed:Fire(Attacker, Character)

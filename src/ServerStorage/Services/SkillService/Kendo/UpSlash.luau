@@ -37,7 +37,7 @@ function UpSlash.Charge(Attacker: Model, Data: { any })
 		return
 	end
 
-	RenderService:RenderForAllPlayers("Combat", "SheathStar", { Character = Attacker })
+	RenderService:RenderNearby("Combat", "SheathStar", { Character = Attacker })
 
 	task.wait(0.15)
 
@@ -65,7 +65,7 @@ function UpSlash.Release(Attacker: Model, Data: { any })
 
 	AnimationService:StopAnimationFind(Attacker, "QuickdrawCharge")
 
-	RenderService:RenderForAllPlayers("UpSlash", "Release", { Character = Attacker })
+	RenderService:RenderNearby("UpSlash", "Release", { Character = Attacker })
 
 	DebounceService:AddDebounce(Attacker, "HitboxStart", 0.05)
 
@@ -82,7 +82,7 @@ function UpSlash.Release(Attacker: Model, Data: { any })
 					HitService:NormalHit(Character, Attacker, Damage, { By = "Weapon", BlockBreak = DoesBlockBreak })
 
 				if Context == "Hit" then
-					RenderService:RenderForAllPlayers("UpSlash", "Hit", { Character = Character, Attacker = Attacker })
+					RenderService:RenderNearby("UpSlash", "Hit", { Character = Character, Attacker = Attacker })
 				end
 			end)
 		end)

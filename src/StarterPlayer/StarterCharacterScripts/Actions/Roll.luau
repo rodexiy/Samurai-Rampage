@@ -31,10 +31,6 @@ local RollDirectionsAnimations = {
 	Left = Animator:LoadAnimation(ReplicatedStorage.Assets.Animations.Combat.Roll.Left),
 	Right = Animator:LoadAnimation(ReplicatedStorage.Assets.Animations.Combat.Roll.Right),
 }
-local DashSlashAnimation = Animator:LoadAnimation(ReplicatedStorage.Assets.Animations.Combat.DashSlash)
-DashSlashAnimation.Priority = Enum.AnimationPriority.Action2
-DashSlashAnimation.Looped = false
-
 type RollState = {
 	Id: number,
 	CanConvert: boolean,
@@ -270,27 +266,14 @@ function Roll.Start(_Services: any)
 			State.MovementDuration = ROLL_MOVEMENT_DURATION
 		end
 	end)
-	local DashSlashConnection = DashSlashService.Started:Connect(function(Attacker: Model, Started: number, Id: number)
+	local DashSlashConnection = DashSlashService.Started:Connect(function(Attacker: Model, Id: number)
 		local State = ActiveRoll
 		if not State or Attacker ~= Character or Player.Character ~= Character or State.Id ~= Id then
 			return
 		end
 
-		local Elapsed = math.max(0, workspace:GetServerTimeNow() - Started)
-		local Length = DashSlashAnimation.Length
-		if Length > 0 and Elapsed >= Length then
-			return
-		end
-
-		RollDirectionsAnimations.Forward:Stop(0.05)
-		DashSlashAnimation:Play(0.05)
-		if Length > 0 then
-			DashSlashAnimation.TimePosition = Elapsed
-		end
-	end)
-	Character:GetAttributeChangedSignal("DashSlashing"):Connect(function()
-		if not Character:GetAttribute("DashSlashing") and DashSlashAnimation.IsPlaying then
-			DashSlashAnimation:Stop(0.05)
+		if State.Animation then
+			State.Animation:Stop(0.05)
 		end
 	end)
 	Character.Destroying:Once(function()

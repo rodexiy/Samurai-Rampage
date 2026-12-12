@@ -205,11 +205,22 @@ return function(Sources: { [string]: string }): string
 	-- Face the attacker so block and parry are valid.
 	Target.PrimaryPart.CFrame.LookVector = Vector.new(0, 0, 1)
 	local Player = Object("Player")
+	Player.Parent = Players
 	Player.Character = Attacker
 	Attacker.Player = Player
 	local Services = {}
 	local Knit = {
 		CreateService = function(Value: any): any
+			if Value.Name == "KickService" or Value.Name == "EnemyReactionService" then
+				for Name, Event in Value.Client do
+					if Name ~= "Request" then
+						local Fire = Event.Fire
+						function Event:Fire(_Recipient: any, ...: any)
+							Fire(self, ...)
+						end
+					end
+				end
+			end
 			return Value
 		end,
 		CreateSignal = Signal,
@@ -243,7 +254,11 @@ return function(Sources: { [string]: string }): string
 		end)
 	end
 	Services.DebounceService = Debounces
-	Services.RenderService = Noop
+	Services.RenderService = setmetatable({
+		GetNearbyPlayers = function()
+			return { [Player] = true }
+		end,
+	}, getmetatable(Noop))
 	local Damage = {}
 	function Damage:CanDamage(Subject: any, _Attacker: any): boolean
 		return not Subject:GetAttribute("ForceField") and not Subject:GetAttribute("Died")

@@ -22,7 +22,7 @@ local Multiplier = 2
 function Barrage.Charge(Attacker: Model, Data: { any })
 	SkillService:SetSkillData(Attacker, "Barrage", "Charge")
 
-	RenderService:RenderForAllPlayers("Combat", "Kanji", { Character = Attacker })
+	RenderService:RenderNearby("Combat", "Kanji", { Character = Attacker })
 	DebounceService:AddDebounce(Attacker, "UsingSkillCantAttack", 0.5)
 	task.wait(0.25)
 
@@ -67,7 +67,7 @@ function Barrage.Release(Attacker: Model, Data: { any })
 			StaminaService:RemoveStamina(Attacker, StaminaCost / AttacksAmount)
 			AttackAnimation:AdjustSpeed(1.85)
 
-			RenderService:RenderForAllPlayers(
+			RenderService:RenderNearby(
 				"Combat",
 				"AttackSlash",
 				{ Character = Attacker, SlashInstance = Animation:FindFirstChild("Slash") }

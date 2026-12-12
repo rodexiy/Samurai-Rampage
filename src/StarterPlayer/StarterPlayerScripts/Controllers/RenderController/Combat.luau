@@ -99,52 +99,28 @@ function Combat.AttackSlash(Data)
 	Debris:AddItem(Model, 2)
 end
 
-function Combat.NpcDashSlash(Data: { Character: Model, Started: number, EndsAt: number })
-	local Character = Data.Character
-	local Now = workspace:GetServerTimeNow()
-	if not Character.Parent or Now >= Data.EndsAt then
-		return
-	end
-
-	AnimationController:StopAnimationFind(Character, "DashSlashRoll")
-	local Animation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
-	local Track = AnimationController:PlayAnimation(Character, Animation)
-	if not Track then
-		return
-	end
-
-	Track.Priority = Enum.AnimationPriority.Action2
-	Track.Looped = false
-	if Track.Length > 0 then
-		local Elapsed = math.max(0, Now - Data.Started)
-		if Elapsed >= Track.Length then
-			Track:Stop()
-			return
-		end
-		Track.TimePosition = Elapsed
-	end
-
-	local function Stop()
-		if Track.IsPlaying then
-			Track:Stop(0.05)
-		end
-	end
-	local StateChanged = Character:GetAttributeChangedSignal("DashSlashing"):Connect(function()
-		if not Character:GetAttribute("DashSlashing") then
-			Stop()
-		end
-	end)
-	Track.Stopped:Once(function()
-		StateChanged:Disconnect()
-	end)
-	task.delay(Data.EndsAt - Now, Stop)
-end
-
 function Combat.DashSlashTrail(Data: { Character: Model, EndsAt: number })
 	local Character = Data.Character
 	local Remaining = Data.EndsAt - workspace:GetServerTimeNow()
 	if Remaining <= 0 or not Character:GetAttribute("DashSlashing") then
 		return
+	end
+
+	local Root = Character.PrimaryPart
+	if Root then
+		task.spawn(function()
+			local Swing: Sound?
+			if Character:GetAttribute("SwordOnFire") then
+				Swing = SoundEffectController:PlayRandomFromFolder("FlameWoosh", true, Root)
+			elseif Character:GetAttribute("ConfettiOnSword") then
+				Swing = SoundEffectController:PlayRandomFromFolder("ConfettiWoosh", true, Root)
+			else
+				Swing = SoundEffectController:PlaySoundEffect("Swing", true, Root)
+			end
+			if Swing then
+				SoundEffectController:AddPitchEffect(Swing, 0.85, 1.25)
+			end
+		end)
 	end
 
 	local Assets = Character:FindFirstChild("Assets")
@@ -228,7 +204,12 @@ end
 function Combat.Blood(Data)
 	local CharacterToRender = Data.Character
 	local Attacker = Data.Attacker
-	local RootPart = CharacterToRender.PrimaryPart
+	RenderController:ExecuteForCharacter(Attacker, function()
+		CameraController:ShakeOnce(1.5, 12, 0.03, 0.15)
+		HapticsController:Play("HitDealt")
+	end)
+
+	local RootPart = CharacterToRender and CharacterToRender.PrimaryPart
 	if not RootPart then
 		return
 	end
@@ -242,19 +223,14 @@ function Combat.Blood(Data)
 
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		HapticsController:Play(if Data.Ranged then "RangedHitTaken" else "HitTaken", {
-			Side = HapticsController:GetSide(Attacker:GetPivot().Position),
+			Side = HapticsController:GetSide(Data.AttackerPosition or (Attacker and Attacker:GetPivot().Position) or RootPart.Position),
 		})
 	end)
 
-	RenderController:ExecuteForCharacter(Data.Attacker, function()
-		CameraController:ShakeOnce(1.5, 12, 0.03, 0.15)
-		HapticsController:Play("HitDealt")
-	end)
-
 	local Template = CombatVFX.Hit
-	if Attacker:GetAttribute("SwordOnFire") then
+	if Attacker and Attacker:GetAttribute("SwordOnFire") then
 		Template = CombatVFX.HitFlame
-	elseif Attacker:GetAttribute("ConfettiOnSword") then
+	elseif Attacker and Attacker:GetAttribute("ConfettiOnSword") then
 		Template = CombatVFX.HitConfetti
 	end
 
@@ -416,12 +392,19 @@ function Combat.Roll(Data)
 		return
 	end
 
-	if Data.PlayAnimation then
+	if Data.PlayAnimation and not CharacterToRender:GetAttribute("DashSlashing") then
 		local Animation = ReplicatedStorage.Assets.Animations.Combat.Roll.Forward
 		local Track = AnimationController:PlayAnimation(CharacterToRender, Animation)
 		if Track then
-			Track.Name = "DashSlashRoll"
 			Track.Priority = Enum.AnimationPriority.Action
+			local DashStarted = CharacterToRender:GetAttributeChangedSignal("DashSlashing"):Connect(function()
+				if CharacterToRender:GetAttribute("DashSlashing") then
+					Track:Stop(0.05)
+				end
+			end)
+			Track.Stopped:Once(function()
+				DashStarted:Disconnect()
+			end)
 		end
 	end
 
@@ -562,7 +545,9 @@ function Combat.UnequipBlood(Data)
 		return
 	end
 
-	local Weapon = CharacterToRender.Assets.Weapon:FindFirstChild("Weapon")
+	local Assets = CharacterToRender:FindFirstChild("Assets")
+	local WeaponFolder = Assets and Assets:FindFirstChild("Weapon")
+	local Weapon = WeaponFolder and WeaponFolder:FindFirstChild("Weapon") :: Model?
 	local Position = (Root.CFrame * CFrame.new(1.5, -1, -1)).Position
 
 	if Weapon and Weapon.PrimaryPart then
@@ -595,7 +580,9 @@ end
 function Combat.SheathStar(Data)
 	local CharacterToRender = Data.Character
 
-	local WeaponModel = CharacterToRender.Assets.Weapon:FindFirstChild("Weapon")
+	local Assets = CharacterToRender:FindFirstChild("Assets")
+	local WeaponFolder = Assets and Assets:FindFirstChild("Weapon")
+	local WeaponModel = WeaponFolder and WeaponFolder:FindFirstChild("Weapon") :: Model?
 	if not WeaponModel or not WeaponModel.PrimaryPart then
 		return
 	end
@@ -613,6 +600,12 @@ end
 
 function Combat.PostureBreak(Data)
 	local CharacterToRender = Data.Character
+	local Root = CharacterToRender.PrimaryPart
+	if Root then
+		task.spawn(function()
+			SoundEffectController:PlaySoundEffect("PostureBreak", true, Root)
+		end)
+	end
 
 	RenderController:ExecuteForCharacter(CharacterToRender, function()
 		AnimationController:StopAnimationFind(CharacterToRender, "Block")

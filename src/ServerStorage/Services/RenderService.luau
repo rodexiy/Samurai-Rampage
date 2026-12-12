@@ -1,6 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local RenderService = Knit.CreateService({
 	Name = "RenderService",
@@ -8,6 +8,38 @@ local RenderService = Knit.CreateService({
 		Render = Knit.CreateSignal(),
 	},
 })
+
+local EFFECT_RADIUS = 250
+local CosmeticEvent: UnreliableRemoteEvent
+
+function RenderService:GetNearbyPlayers(Positions: { Vector3 }, Radius: number, Characters: { Model }?): { [Player]: boolean }
+	local Recipients: { [Player]: boolean } = {}
+	for _, Character in Characters or {} do
+		local Player = Players:GetPlayerFromCharacter(Character)
+		if Player then
+			Recipients[Player] = true
+		end
+	end
+
+	local RadiusSquared = Radius * Radius
+	for _, Player in Players:GetPlayers() do
+		local Character = Player.Character
+		local Root = Character and Character.PrimaryPart
+		if Recipients[Player] or not Root or not Root:IsDescendantOf(workspace) then
+			continue
+		end
+
+		for _, Position in Positions do
+			local Offset = Root.Position - Position
+			if Offset:Dot(Offset) <= RadiusSquared then
+				Recipients[Player] = true
+				break
+			end
+		end
+	end
+
+	return Recipients
+end
 
 function RenderService:WeldConstraint(Part0: BasePart, Part1: BasePart)
 	if Part0:IsA("Model") then
@@ -93,6 +125,33 @@ function RenderService:RenderForAllPlayers(Module: string, Effect: string, Data:
 	RenderService.Client.Render:FireAll(RenderData)
 end
 
+function RenderService:RenderNearby(
+	Module: string,
+	Effect: string,
+	Data: { [string]: any },
+	Position: Vector3?,
+	Cosmetic: boolean?
+)
+	local Character = Data.Character
+	local Attacker = Data.Attacker
+	local Origin = if Character then Character:GetPivot().Position elseif Attacker then Attacker:GetPivot().Position else Position
+	if not Origin then
+		return
+	end
+
+	local Positions = if Position then { Origin, Position } else { Origin }
+	local Recipients = self:GetNearbyPlayers(Positions, EFFECT_RADIUS, { [1] = Character, [2] = Attacker })
+	local RenderData = CreateRenderData(Module, Effect, Data)
+	RenderData.Character = Character or ReplicatedStorage.Assets.RenderHolder
+	for Player in Recipients do
+		if Cosmetic then
+			CosmeticEvent:FireClient(Player, RenderData)
+		else
+			self.Client.Render:Fire(Player, RenderData)
+		end
+	end
+end
+
 function RenderService:Emit(particle)
 	local function emitParticle()
 		if particle:GetAttribute("EmitDuration") and particle:GetAttribute("EmitDuration") > 0 then
@@ -133,6 +192,24 @@ function RenderService:EmitParticles(parent)
 end
 
 function RenderService.KnitInit()
+	local Assets = ReplicatedStorage.Assets
+	local Events = Assets:FindFirstChild("Events")
+	if not Events then
+		Events = Instance.new("Folder")
+		Events.Name = "Events"
+		Events.Parent = Assets
+	end
+
+	local Existing = Events:FindFirstChild("CombatCosmetics")
+	if Existing then
+		assert(Existing:IsA("UnreliableRemoteEvent"), "Assets.Events.CombatCosmetics must be an UnreliableRemoteEvent")
+		CosmeticEvent = Existing
+	else
+		CosmeticEvent = Instance.new("UnreliableRemoteEvent")
+		CosmeticEvent.Name = "CombatCosmetics"
+		CosmeticEvent.Parent = Events
+	end
+
 	local VFXFolder = Instance.new("Folder")
 	VFXFolder.Name = "VFX"
 	VFXFolder.Parent = workspace

@@ -376,11 +376,15 @@ function HitboxService:CharacterRaycastHitbox(
 ): (() -> ())?
 	local Data = Settings or {}
 	local HandHitbox = Data.HandHitbox
-	local WeaponFolder = Character.Assets.Weapon
-
-	if Data.HandHitbox then
-		Data.HandHitbox = nil
+	local CanContinue: (() -> boolean)? = Data.CanContinue
+	local Assets = Character:FindFirstChild("Assets")
+	local WeaponFolder = Assets and Assets:FindFirstChild("Weapon")
+	if not WeaponFolder then
+		return nil
 	end
+
+	Data.HandHitbox = nil
+	Data.CanContinue = nil
 
 	local PartHitbox = WeaponFolder:FindFirstChild("Weapon")
 	if HandHitbox == "Left" then
@@ -427,10 +431,19 @@ function HitboxService:CharacterRaycastHitbox(
 		end
 	end
 
-	for _, Attribute in WeaponService.CancelM1Attributes do
-		Connections:Add(Character:GetAttributeChangedSignal(Attribute):Connect(function()
-			DisconnectAll(true)
-		end))
+	if not CanContinue then
+		for _, Attribute in WeaponService.CancelM1Attributes do
+			Connections:Add(Character:GetAttributeChangedSignal(Attribute):Connect(function()
+				DisconnectAll(true)
+			end))
+		end
+	end
+
+	local function ShouldCancel(): boolean
+		if CanContinue then
+			return not CanContinue()
+		end
+		return WeaponService:DidCancel(Character)
 	end
 
 	HitConnection = Hitbox.OnHit:Connect(function(hit: BasePart, humanoid: Humanoid?, result: RaycastResult)
@@ -439,7 +452,7 @@ function HitboxService:CharacterRaycastHitbox(
 		end
 
 		if AnimalDamage and hit:HasTag(AnimalConfig.RootTag) then
-			if WeaponService:DidCancel(Character) then
+			if ShouldCancel() then
 				DisconnectAll(true)
 				return
 			end
@@ -459,7 +472,7 @@ function HitboxService:CharacterRaycastHitbox(
 			return
 		end
 
-		if WeaponService:DidCancel(Character) then
+		if ShouldCancel() then
 			DisconnectAll(true)
 			return
 		end

@@ -28,7 +28,7 @@ function FireSlash.Charge(Attacker: Model, Data: { any })
 
 	DebounceService:AddDebounce(Attacker, "Attack", 0.45)
 
-	RenderService:RenderForAllPlayers("Combat", "Kanji", { Character = Attacker })
+	RenderService:RenderNearby("Combat", "Kanji", { Character = Attacker })
 
 	task.wait(0.45)
 	FireSlash.Release(Attacker, Data)
@@ -39,7 +39,7 @@ function FireSlash.Release(Attacker: Model, Data: { any })
 	end
 
 	local RootCFrame = Data.RootCFrame or Attacker:GetPivot()
-	RenderService:RenderForAllPlayers("FireSlash", "Release", { Character = Attacker, RootCFrame = RootCFrame })
+	RenderService:RenderNearby("FireSlash", "Release", { Character = Attacker, RootCFrame = RootCFrame })
 
 	local Duration = 1.25
 	local i = 0

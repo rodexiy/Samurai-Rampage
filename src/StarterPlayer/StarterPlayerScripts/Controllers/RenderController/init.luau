@@ -1,7 +1,8 @@
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local RenderController = Knit.CreateController({
 	Name = "RenderController",
@@ -221,7 +222,7 @@ function RenderController.Render(RenderData)
 	local ModuleToRender = RenderData.Module
 	local Character = RenderData.Character
 
-	if not Character then
+	if not Character and (ModuleToRender ~= "Combat" or RenderData.Effect ~= "Blood") then
 		if not RenderController:IsCacheEmpty(ModuleToRender, Character) then
 			RenderController:ClearCacheOfCharacter(ModuleToRender, Character)
 		end
@@ -404,6 +405,8 @@ function RenderController.KnitStart()
 	end
 
 	RenderService.Render:Connect(RenderController.Render)
+	local CosmeticEvent = ReplicatedStorage.Assets:WaitForChild("Events"):WaitForChild("CombatCosmetics") :: UnreliableRemoteEvent
+	CosmeticEvent.OnClientEvent:Connect(RenderController.Render)
 
 	RenderController:BindRenderingTags()
 end

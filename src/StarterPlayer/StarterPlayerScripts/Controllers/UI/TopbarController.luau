@@ -188,14 +188,18 @@ local function isPlayerAdmin(player: Player)
 end
 
 function TopBarController:BindTopbar()
-	if not RunService:IsStudio() then
-		local Location =
-			TopbarPlus.new():setLabel(game.Workspace:GetAttribute("ServerLocation")):setImage(101359319417413):lock()
-
-		workspace:GetAttributeChangedSignal("ServerLocation"):Connect(function()
-			Location:setLabel(game.Workspace:GetAttribute("ServerLocation"))
-		end)
+	local Location = TopbarPlus.new():setName("ServerLocation"):setImage(101359319417413):lock()
+	local function UpdateLocation()
+		local Region = workspace:GetAttribute("ServerLocation")
+		if typeof(Region) == "string" and Region ~= "" then
+			Location:setLabel(Region)
+		else
+			Location:setLabel(if RunService:IsStudio() then "Studio" else "Region unavailable")
+		end
 	end
+
+	workspace:GetAttributeChangedSignal("ServerLocation"):Connect(UpdateLocation)
+	UpdateLocation()
 
 	local Time = TopbarPlus.new():setLabel("00:00:00"):lock()
 

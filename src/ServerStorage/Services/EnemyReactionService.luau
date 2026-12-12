@@ -12,6 +12,8 @@ local EnemyReactionService = Knit.CreateService({
 local MovementService
 local KnockbackService
 local PostureService
+local RenderService
+local DODGE_EFFECT_RADIUS = 150
 
 type ReactionConfig = {
 	ActionChance: number?,
@@ -60,7 +62,9 @@ function EnemyReactionService:Dodge(Character: Model, Direction: DodgeDirection?
 
 	MovementService:Roll(Character, RollDirection, Root.CFrame)
 	KnockbackService:Push(Character, Offset / 0.2, 0.2)
-	self.Client.Dodged:FireAll(Character, RollDirection)
+	for Observer in RenderService:GetNearbyPlayers({ Root.Position }, DODGE_EFFECT_RADIUS, { Character }) do
+		self.Client.Dodged:Fire(Observer, Character, RollDirection)
+	end
 end
 
 function EnemyReactionService:ReactToKick(Character: Model, Attacker: Model, Config: ReactionConfig, TimeUntilHit: number)
@@ -96,6 +100,7 @@ function EnemyReactionService:ReactToKick(Character: Model, Attacker: Model, Con
 end
 
 function EnemyReactionService.KnitInit()
+	RenderService = Knit.GetService("RenderService")
 	MovementService = Knit.GetService("MovementService")
 	KnockbackService = Knit.GetService("KnockbackService")
 	PostureService = Knit.GetService("PostureService")

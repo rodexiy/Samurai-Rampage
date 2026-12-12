@@ -1,3 +1,3 @@
 return {
-	InputWindow = 0.2,
+    InputWindow = 0.125
 }

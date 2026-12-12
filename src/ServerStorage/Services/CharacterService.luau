@@ -616,6 +616,8 @@ function CharacterService:LoadCharacter(Player: Player)
 	RootPart.Anchored = true
 	self:SetCollisionGroup(Character)
 
+	Character.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
+	Character:AddPersistentPlayer(Player)
 	Character.Parent = workspace.Entity
 
 	if SpawnCFrame then
@@ -640,7 +642,6 @@ function CharacterService:LoadCharacter(Player: Player)
 	CharacterService:LoadHairByUserId(Character, Player.UserId)
 
 	CharacterService:SetAttributes(Character, Player)
-	Character.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	CharacterService:SetStates(Character)
 	CharacterService:BindEvents(Character, Player)
 	CharacterService:BindRegeneration(Character)

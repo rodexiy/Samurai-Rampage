@@ -289,7 +289,7 @@ return function(Sources: { [string]: string }): string
 			ApplyBloodOnBlade = function() end,
 		}
 		Services.RenderService = {
-			RenderForAllPlayers = function(_: any, _: any, Effect: string)
+			RenderNearby = function(_: any, _: any, Effect: string)
 				if Effect == "Blood" then
 					Effects.Blood += 1
 				end
@@ -485,7 +485,7 @@ return function(Sources: { [string]: string }): string
 			Replicated.Assets.Animations.Combat.HeavyDeflect = HeavyAnimation
 			self.MeleeRenders, self.StoppedAttacks, self.MeleeAnimations = {}, {}, {}
 			self.MeleeTracks = {}
-			Services.RenderService.RenderForAllPlayers = function(_: any, _: any, Effect: string, Data: any)
+			Services.RenderService.RenderNearby = function(_: any, _: any, Effect: string, Data: any)
 				if Effect == "HeavyDeflect" then
 					table.insert(self.MeleeRenders, Data)
 				end

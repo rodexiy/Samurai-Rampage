@@ -26,12 +26,15 @@ local KnockbackService
 local StatService
 local DoorService
 local StaminaService
+local RenderService
+local EFFECT_RADIUS = 150
 
 type KickState = {
 	Started: number,
 	Hitted: { [Model]: boolean },
 	Notified: { [Model]: boolean },
 	Connections: { RBXScriptConnection },
+	Observers: { [Player]: boolean },
 	DoorHitbox: Part?,
 }
 
@@ -62,7 +65,9 @@ function KickService:HitTarget(Attacker: Model, Character: Model)
 		return
 	end
 
-	self.Client.Impact:FireAll(Character)
+	for Observer in RenderService:GetNearbyPlayers({ Character:GetPivot().Position }, EFFECT_RADIUS, { Character, Attacker }) do
+		self.Client.Impact:Fire(Observer, Character)
+	end
 	if WasMounted and Result == "Hit" then
 		return
 	end
@@ -102,7 +107,11 @@ function KickService:Stop(Character: Model, Completed: boolean?)
 	Character:SetAttribute("Kicking", false)
 	CharacterShared:UpdateBoth(Character)
 	if not Completed then
-		self.Client.Stopped:FireAll(Character)
+		for Observer in State.Observers do
+			if Observer.Parent == Players then
+				self.Client.Stopped:Fire(Observer, Character)
+			end
+		end
 	end
 end
 
@@ -184,7 +193,13 @@ function KickService:Kick(Character: Model)
 		return
 	end
 
-	local State: KickState = { Started = workspace:GetServerTimeNow(), Hitted = {}, Notified = {}, Connections = {} }
+	local State: KickState = {
+		Started = workspace:GetServerTimeNow(),
+		Hitted = {},
+		Notified = {},
+		Connections = {},
+		Observers = RenderService:GetNearbyPlayers({ Character:GetPivot().Position }, EFFECT_RADIUS, { Character }),
+	}
 	local TotalDuration = Config.HitDelay + Config.Duration
 	Active[Character] = State
 	StaminaService:RemoveStamina(Character, Config.StaminaCost)
@@ -195,7 +210,9 @@ function KickService:Kick(Character: Model)
 	Character:SetAttribute("Running", false)
 	Character:SetAttribute("Kicking", true)
 	CharacterShared:UpdateBoth(Character)
-	self.Client.Started:FireAll(Character, Side, State.Started)
+	for Observer in State.Observers do
+		self.Client.Started:Fire(Observer, Character, Side, State.Started)
+	end
 
 	table.insert(
 		State.Connections,
@@ -232,6 +249,7 @@ function KickService:Kick(Character: Model)
 end
 
 function KickService.KnitInit()
+	RenderService = Knit.GetService("RenderService")
 	DebounceService = Knit.GetService("DebounceService")
 	HitboxService = Knit.GetService("HitboxService")
 	DamageService = Knit.GetService("DamageService")

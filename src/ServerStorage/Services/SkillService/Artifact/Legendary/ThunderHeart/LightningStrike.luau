@@ -110,10 +110,11 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 			End = CFrame.new(End.Position + Vector3.new(0, Increment, 0)) * CFrame.Angles(End:ToOrientation())
 		end
 
-		RenderService:RenderForAllPlayers(
+		RenderService:RenderNearby(
 			"LightningStrike",
 			"Teleport",
-			{ Character = Character, Start = Start, End = End }
+			{ Attacker = Character, Start = Start, End = End },
+			End.Position
 		)
 
 		TeleportCharacter(Character, End)
@@ -126,10 +127,11 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 
 	TeleportCharacter(Character, End)
 
-	RenderService:RenderForAllPlayers(
+	RenderService:RenderNearby(
 		"LightningStrike",
 		"Teleport",
-		{ Character = Character, Start = Start, End = End }
+		{ Attacker = Character, Start = Start, End = End },
+		Start.Position
 	)
 
 	task.wait(0.1)
@@ -139,10 +141,11 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 	local HitboxSize = Vector3.new(15, 15, 15)
 	if ray then
 		local HitPosition = ray.Position
-		RenderService:RenderForAllPlayers(
+		RenderService:RenderNearby(
 			"LightningStrike",
 			"Strike",
-			{ Character = Character, HitPosition = HitPosition }
+			{ Attacker = Character, HitPosition = HitPosition },
+			HitPosition
 		)
 
 		HitboxService:CreatePartHitbox(Character, {

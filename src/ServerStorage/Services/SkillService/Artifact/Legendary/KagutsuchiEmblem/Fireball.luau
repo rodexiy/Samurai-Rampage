@@ -52,7 +52,7 @@ function Fireball.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	DebounceService:AddDebounce(Character, "SkillLockMovement", 1)
 	DebounceService:AddDebounce(Character, "UsingSkillCantAttack", 1)
 	DebounceService:AddDebounce(Character, "Attack", 1)
-	RenderService:RenderForAllPlayers("Combat", "DodgeKanji", { Character = Character })
+	RenderService:RenderNearby("Combat", "DodgeKanji", { Character = Character })
 
 	if result then
 		RenderService:RenderForAllPlayers(

@@ -146,7 +146,12 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 	--PostureService:DealPostureDamage(Character, Damage / 3, false, Attacker)
 
 	if Data.By ~= "Kick" then
-		RenderService:RenderForAllPlayers("Combat", "Blood", { Character = Character, Attacker = Attacker, Ranged = Data.Ranged })
+		RenderService:RenderNearby("Combat", "Blood", {
+			Character = Character,
+			Attacker = Attacker,
+			AttackerPosition = Attacker:GetPivot().Position,
+			Ranged = Data.Ranged,
+		})
 	end
 	local KnockedOff = false
 	if Character:GetAttribute("Mounted") then

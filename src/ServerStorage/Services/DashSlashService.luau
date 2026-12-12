@@ -1,4 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.DashSlashConfig)
@@ -14,14 +15,21 @@ local DamageService
 local HitboxService
 local HitService
 local RenderService
-local SoundEffectService
 local MovementService
 local KnockbackService
+local AnimationService
+local WeaponService
+
+local DashSlashAnimation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
 
 local COOLDOWN = 5
-local HIT_DELAY = 0.2
+local HITBOX_DURATION = 0.18
 local DURATION = 0.8
-local HITBOX_SIZE = Vector3.new(5, 5, 7)
+local ANIMATION_TIMEOUT = 2.0
+-- The Dash Slash clip starts its blade sweep at this keyframe.
+local SWING_TIME = 0.5
+local NPC_ATTACK_REACH = 7
+local NPC_MAX_HEIGHT_DIFFERENCE = 2.5
 local NPC_ROLL_MOVEMENT_DURATION = 0.15
 local NPC_DASH_MOVEMENT_DURATION = 0.3
 local NPC_DASH_SPEED = 25
@@ -73,18 +81,16 @@ local function GetEligibleWeapon(Player: Player?, Character: Model, RollCost: nu
 	return nil
 end
 
-local function HitTarget(Attacker: Model, Target: Model)
+local function HitTarget(Attacker: Model, Target: Model, Result: RaycastResult)
 	if not DamageService:CanDamage(Target, Attacker) then
 		return
 	end
 
-	local Position = Target:GetPivot().Position
-	local Look = Attacker:GetPivot().LookVector
 	local Damage = DamageService:CalculateDamage(Attacker, Target, 0, { "Weapon" }, "Right")
 	HitService:MeleeHit(Target, Attacker, Damage, {
 		By = "Weapon",
 		Action = "Attack",
-		RayCFrame = CFrame.lookAlong(Position, Look),
+		RayCFrame = CFrame.lookAlong(Result.Position, -Result.Normal),
 	})
 end
 
@@ -123,17 +129,27 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 		return false
 	end
 
+	-- Play on the server so damage follows the animated blade for players and NPCs.
+	local Track = AnimationService:PlayAnimation(Character, DashSlashAnimation)
+	if not Track then
+		return false
+	end
+	Track.Priority = Enum.AnimationPriority.Action2
+	Track.Looped = false
+
 	local Started = workspace:GetServerTimeNow()
 	DebounceService:RemoveDebounce(Character, "RollIFrame")
 	DebounceService:AddDebounce(Character, "DashSlashDebounce", COOLDOWN)
-	DebounceService:AddDebounce(Character, "AttackDebounce", DURATION)
-	DebounceService:AddDebounce(Character, "Attacking", DURATION)
+	local ClearAttackDebounce = DebounceService:AddDebounce(Character, "AttackDebounce", ANIMATION_TIMEOUT)
+	local ClearAttacking = DebounceService:AddDebounce(Character, "Attacking", ANIMATION_TIMEOUT)
 	Character:SetAttribute("DashSlashing", true)
 
 	local Active = true
 	local StopHitbox: (() -> ())?
 	local Lunge: Attachment?
 	local Connection: RBXScriptConnection
+	local SwingConnection: RBXScriptConnection?
+	local AnimationStopped: RBXScriptConnection?
 	local function Stop()
 		if not Active then
 			return
@@ -141,9 +157,22 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 
 		Active = false
 		Connection:Disconnect()
+		if SwingConnection then
+			SwingConnection:Disconnect()
+		end
+		if AnimationStopped then
+			AnimationStopped:Disconnect()
+		end
 		if StopHitbox then
 			StopHitbox()
 		end
+		if Track.IsPlaying then
+			Track:Stop(0.05)
+		end
+		task.delay(math.max(0, Started + DURATION - workspace:GetServerTimeNow()), function()
+			ClearAttackDebounce()
+			ClearAttacking()
+		end)
 		if Lunge and Lunge.Parent then
 			Lunge:Destroy()
 		end
@@ -163,45 +192,56 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 		end
 	end
 
-	task.delay(HIT_DELAY, function()
-		if not Active or not CanContinue(Player, Character, Window.Weapon) then
+	local function CanHit(): boolean
+		return Active and CanContinue(Player, Character, Window.Weapon)
+	end
+
+	local function StartHitbox()
+		if not CanHit() then
 			Stop()
 			return
 		end
 
-		RenderService:RenderForAllPlayers("Combat", "DashSlashTrail", {
+		RenderService:RenderNearby("Combat", "DashSlashTrail", {
 			Character = Character,
-			EndsAt = Started + DURATION,
+			EndsAt = workspace:GetServerTimeNow() + HITBOX_DURATION,
 		})
-		task.spawn(function()
-			local Swing = SoundEffectService:CustomSwordWoosh(Character, "M1")
-			if Swing then
-				SoundEffectService:AddPitchEffect(Swing, 0.85, 1.25)
-			end
-		end)
+		WeaponService:ShowSlash(Character, DashSlashAnimation)
 
-		StopHitbox = HitboxService:CreatePartHitbox(Character, {
-			Size = HITBOX_SIZE,
-			Frames = 10,
-			Data = { Action = "Attack" },
+		StopHitbox = HitboxService:CharacterRaycastHitbox(Character, HITBOX_DURATION, function(
+			Target: Model, _Hit: BasePart, Result: RaycastResult
+		)
+			if CanHit() then
+				HitTarget(Character, Target, Result)
+			end
+		end, Stop, {
+			HandHitbox = "Right",
+			Action = "Attack",
+			CanContinue = CanHit,
 			AnimalDamage = function(): number
 				return DamageService:CalculateDamage(Character, nil, 0, { "Weapon" }, "Right")
 			end,
-		}, function(Target: Model)
-			if Active and CanContinue(Player, Character, Window.Weapon) then
-				HitTarget(Character, Target)
-			end
-		end)
-	end)
-	task.delay(DURATION, Stop)
-	if Player then
-		self.Client.Started:Fire(Player, Character, Started, Id)
-	else
-		RenderService:RenderForAllPlayers("Combat", "NpcDashSlash", {
-			Character = Character,
-			Started = Started,
-			EndsAt = Started + DURATION,
 		})
+		if not StopHitbox then
+			Stop()
+		end
+	end
+
+	AnimationStopped = Track.Stopped:Once(Stop)
+	SwingConnection = RunService.PostSimulation:Connect(function()
+		if Track.TimePosition < SWING_TIME then
+			return
+		end
+
+		if SwingConnection then
+			SwingConnection:Disconnect()
+			SwingConnection = nil
+		end
+		StartHitbox()
+	end)
+	task.delay(ANIMATION_TIMEOUT, Stop)
+	if Player then
+		self.Client.Started:Fire(Player, Character, Id)
 	end
 	return true
 end
@@ -217,8 +257,8 @@ function DashSlashService:TryNpcAttack(Character: Model, Target: Model, AttackDi
 	local HorizontalOffset = Offset * Vector3.new(1, 0, 1)
 	local Distance = HorizontalOffset.Magnitude
 	local MaxLunge = NPC_DASH_SPEED * NPC_DASH_MOVEMENT_DURATION
-	if Offset.Magnitude <= AttackDistance or Distance <= HITBOX_SIZE.Z / 2 or Distance > MaxLunge + HITBOX_SIZE.Z
-		or math.abs(Offset.Y) > HITBOX_SIZE.Y / 2 or Target:GetAttribute("Downed")
+	if Offset.Magnitude <= AttackDistance or Distance <= NPC_ATTACK_REACH / 2 or Distance > MaxLunge + NPC_ATTACK_REACH
+		or math.abs(Offset.Y) > NPC_MAX_HEIGHT_DIFFERENCE or Target:GetAttribute("Downed")
 		or Character:GetAttribute("Attacking") or Character:GetAttribute("Attack")
 		or not GetEligibleWeapon(nil, Character) or not Validate:CanRoll(Character)
 		or not DamageService:CanDamage(Target, Character) then
@@ -242,7 +282,7 @@ function DashSlashService:TryNpcAttack(Character: Model, Target: Model, AttackDi
 	end
 
 	MovementService:SetNpcRunning(Character, false)
-	local Travel = math.min(MaxLunge, Distance - HITBOX_SIZE.Z / 2)
+	local Travel = math.min(MaxLunge, Distance - NPC_ATTACK_REACH / 2)
 	local Motion: NpcLunge = {
 		Velocity = Direction * (Travel / NPC_DASH_MOVEMENT_DURATION),
 		EndsAt = os.clock() + NPC_DASH_MOVEMENT_DURATION,
@@ -263,9 +303,10 @@ function DashSlashService.KnitInit()
 	HitboxService = Knit.GetService("HitboxService")
 	HitService = Knit.GetService("HitService")
 	RenderService = Knit.GetService("RenderService")
-	SoundEffectService = Knit.GetService("SoundEffectService")
 	MovementService = Knit.GetService("MovementService")
 	KnockbackService = Knit.GetService("KnockbackService")
+	AnimationService = Knit.GetService("AnimationService")
+	WeaponService = Knit.GetService("WeaponService")
 end
 
 return DashSlashService

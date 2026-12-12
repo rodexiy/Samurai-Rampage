@@ -22,11 +22,17 @@ return function(CreateService: (any) -> any, CreateRaycast: (any) -> any): strin
 	local Defender, DefenderBody = Character("Defender")
 	local Other, OtherBody = Character("Other")
 	local DefenderPlayer = {}
+	local LaunchObserver = {}
+	local ImpactObserver = {}
 	local Owners = { [Defender] = DefenderPlayer }
 	local Players = { GetPlayerFromCharacter = function(_Self: any, Model: Model): any
 		return Owners[Model]
 	end }
+	DefenderPlayer.Parent = Players
+	LaunchObserver.Parent = Players
+	ImpactObserver.Parent = Players
 	local Casts, Messages, Hits = {}, {}, {}
+	local Delivered: { [any]: string } = {}
 	local Caster = { Fire = function(_Self: any, Origin: Vector3, Direction: Vector3, Velocity: Vector3, Behavior: any): any
 		local Cast = { Origin = Origin, Direction = Direction, Velocity = Velocity, Behavior = Behavior, UserData = {} }
 		table.insert(Casts, Cast)
@@ -35,8 +41,12 @@ return function(CreateService: (any) -> any, CreateRaycast: (any) -> any): strin
 	local Raycast = CreateRaycast(Players)
 	local Service = CreateService({
 		Players = Players, Raycast = Raycast, Caster = Caster,
-		Projectile = { FireAll = function(_Self: any, ...: any)
-			table.insert(Messages, table.pack(...))
+		Projectile = { Fire = function(_Self: any, Player: any, Action: string, ...: any)
+			Delivered[Player] = Action
+			table.insert(Messages, table.pack(Action, ...))
+		end },
+		RenderService = { GetNearbyPlayers = function(_Self: any, Positions: { Vector3 }): { [any]: boolean }
+			return { [if #Positions > 1 then DefenderPlayer else ImpactObserver] = true }
 		end },
 		HitService = { NormalHit = function(_Self: any, Target: Model, Source: Model): string
 			table.insert(Hits, { Target = Target, Source = Source })
@@ -46,6 +56,7 @@ return function(CreateService: (any) -> any, CreateRaycast: (any) -> any): strin
 	local function Shot(Firearm: boolean?): any
 		return { UserData = {
 			Id = 1000, Character = Attacker, Origin = Vector3.zAxis * 10, Charge = 1,
+			Recipients = { [LaunchObserver] = true },
 			ExpiresAt = workspace:GetServerTimeNow() + 5,
 			Config = { IsFirearm = Firearm == true, WeaponName = if Firearm then "Tanegashima" else "Bow",
 				MaxDistance = 2000, MaxFlightTime = 8, GetDamage = function(): number return 35 end },
@@ -60,6 +71,8 @@ return function(CreateService: (any) -> any, CreateRaycast: (any) -> any): strin
 		Service:HandleProjectileHit(Shot(), Impact(DefenderBody), Velocity)
 		local Deflected = Casts[#Casts]
 		Check(#Casts == 1 and Messages[#Messages][1] == "Deflect", "Parry redirects the arrow instead of sticking it into the defender")
+		Check(Delivered[LaunchObserver] == "Deflect" and Delivered[DefenderPlayer] == "Deflect",
+			"Deflection reaches the original spectators and the deflector")
 		Check(Deflected.UserData.Character == Defender and not Deflected.UserData.Harmless, "Parry transfers the damaging projectile to the deflector")
 		Check(math.abs(Deflected.Velocity.Magnitude - Velocity.Magnitude) < 0.001 and Deflected.Direction:Dot(Vector3.zAxis) >= 0,
 			"Parry retains speed while sending the arrow away in a randomized direction")
@@ -71,6 +84,8 @@ return function(CreateService: (any) -> any, CreateRaycast: (any) -> any): strin
 		Check(#Hits == Before, "Even a direct hit callback cannot damage its protected deflector")
 		Service:HandleProjectileHit(Deflected, Impact(AttackerBody), Velocity)
 		Check(#Hits == Before + 1 and Hits[#Hits].Target == Attacker, "A parried arrow can hit the original shooter")
+		Check(Delivered[LaunchObserver] == "Hit" and Delivered[ImpactObserver] == "Hit",
+			"Impact reaches clients following the arrow and clients near the final impact")
 		Service:HandleProjectileHit(Deflected, Impact(OtherBody), Velocity)
 		Check(Hits[#Hits].Source == Defender, "Damage is attributed to the deflector")
 		local Respawned, RespawnedBody = Character("RespawnedDefender")

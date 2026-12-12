@@ -49,7 +49,7 @@ function FloatingPassage.Charge(Attacker: Model, Data: { any })
 	Animation.Priority = Enum.AnimationPriority.Action4
 	Animation:AdjustSpeed(Speed)
 
-	RenderService:RenderForAllPlayers("Combat", "Kanji", { Character = Attacker })
+	RenderService:RenderNearby("Combat", "Kanji", { Character = Attacker })
 	DebounceService:AddDebounce(Attacker, "UsingSkillCantAttack", 2.5)
 	task.wait(0.25)
 

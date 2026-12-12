@@ -1,5 +1,6 @@
 local Debris = game:GetService("Debris")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local LightningStrike = {}
 
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -24,8 +25,7 @@ end
 local MiscFolder = game.ReplicatedStorage.Assets.VFX.Misc
 local SkillFolder = game.ReplicatedStorage.Assets.VFX.Skills.ThunderHeart
 
-function LightningStrike.Teleport(RenderData)
-	local CharacterToRender = RenderData.Character
+function LightningStrike.Teleport(RenderData: { Start: CFrame, End: CFrame })
 	local Start = RenderData.Start
 	local End = RenderData.End
 
@@ -35,7 +35,7 @@ function LightningStrike.Teleport(RenderData)
 
 	local A2 = Instance.new("Attachment")
 	A2.Parent = workspace.LightningHandler.PrimaryPart
-	A2.WorldCFrame = CharacterToRender.HumanoidRootPart.CFrame
+	A2.WorldCFrame = End
 
 	local NewBolt = LightningBolt.new(A1, A2, 50)
 	NewBolt.PulseSpeed = 20
@@ -65,8 +65,10 @@ function LightningStrike.Teleport(RenderData)
 	Debris:AddItem(A1, 2)
 	Debris:AddItem(A2, 2)
 
-	local Sound = SoundEffectController:PlaySoundEffect("LightningTp", true, CharacterToRender.HumanoidRootPart)
-	SoundEffectController:AddPitchEffect(Sound, 0.9, 1.1)
+	local Sound = SoundEffectController:PlaySoundEffect("LightningTp", true, A2)
+	if Sound then
+		SoundEffectController:AddPitchEffect(Sound, 0.9, 1.1)
+	end
 end
 
 function LightningStrike.Strike(RenderData)

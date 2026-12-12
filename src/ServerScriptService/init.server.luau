@@ -6,6 +6,7 @@ local Knit = require(game.ReplicatedStorage.Packages.Knit)
 Players.CharacterAutoLoads = false
 
 workspace:SetAttribute("ServerStartTime", game.Workspace:GetServerTimeNow())
+workspace:SetAttribute("ServerLocation", game.ServerRegion)
 
 PhysicsService:RegisterCollisionGroup("Debris")
 PhysicsService:CollisionGroupSetCollidable("Debris", "Debris", false)
@@ -28,10 +29,11 @@ end
 
 local FaceHeadFolder = workspace:FindFirstChild("FaceHeadFolder")
 if not FaceHeadFolder then
-	FaceHeadFolder = Instance.new("Model")
-	FaceHeadFolder.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	FaceHeadFolder = Instance.new("Folder")
 	FaceHeadFolder.Name = "FaceHeadFolder"
 	FaceHeadFolder.Parent = workspace
+elseif FaceHeadFolder:IsA("Model") then
+	FaceHeadFolder.ModelStreamingMode = Enum.ModelStreamingMode.Default
 end
 
 for _, Tool in game.ReplicatedStorage.Assets.Weapons:GetDescendants() do

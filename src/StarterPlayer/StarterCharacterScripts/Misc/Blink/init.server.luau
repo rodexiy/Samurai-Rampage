@@ -19,14 +19,6 @@ if not Template then
 	return
 end
 
-local FaceHeadFolder = workspace:FindFirstChild("FaceHeadFolder")
-if not FaceHeadFolder then
-	FaceHeadFolder = Instance.new("Model")
-	FaceHeadFolder.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
-	FaceHeadFolder.Name = "FaceHeadFolder"
-	FaceHeadFolder.Parent = workspace
-end
-
 local FaceHead = Head:Clone() :: BasePart
 for _, Child in FaceHead:GetChildren() do
 	if Child:IsA("Decal") then
@@ -80,12 +72,13 @@ Weld:GetPropertyChangedSignal("Enabled"):Connect(function()
 	end
 end)
 
-FaceHead.Name = Character.Name .. "FaceHead"
+FaceHead.Name = "FaceHead"
 FaceHead:PivotTo(Head:GetPivot())
 FaceHead.Transparency = 1
 FaceHead.CanCollide = false
 FaceHead.CanQuery = false
 FaceHead.CanTouch = false
+FaceHead.Massless = true
 FaceHead.Size = Head.Size * 1.001
 
 local Mask = FaceHead:FindFirstChild("Mask")
@@ -109,7 +102,4 @@ end
 Head.ChildAdded:Connect(RemoveDefaultFace)
 
 FaceHead:AddTag("PlayerFaceHead")
-FaceHead.Parent = FaceHeadFolder
-Character.Destroying:Connect(function()
-	FaceHead:Destroy()
-end)
+FaceHead.Parent = Head

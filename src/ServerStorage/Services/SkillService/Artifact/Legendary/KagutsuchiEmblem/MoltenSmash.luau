@@ -31,7 +31,7 @@ function MoltenSmash.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	DebounceService:AddDebounce(Character, "UsingSkillCantAttack", 1)
 	DebounceService:AddDebounce(Character, "Attack", 1)
 
-	RenderService:RenderForAllPlayers("Combat", "DodgeKanji", { Character = Character })
+	RenderService:RenderNearby("Combat", "DodgeKanji", { Character = Character })
 
 	SetAutoRotate(Character, false)
 

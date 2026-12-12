@@ -24,7 +24,6 @@ local DebounceService
 local AnimationService
 local RenderService
 local WeaponService
-local SoundEffectService
 local StaminaService
 local SkillTreeService
 local QuestService
@@ -248,7 +247,7 @@ local function ApplyHeavyDeflect(
 	PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION, Track)
 
 	if ShowEffect then
-		RenderService:RenderForAllPlayers("Combat", "HeavyDeflect", {
+		RenderService:RenderNearby("Combat", "HeavyDeflect", {
 			Character = Character,
 			Attacker = Attacker,
 			PlaySound = PlaySound,
@@ -353,7 +352,7 @@ function PostureService:Deflected(Character: Model, Attacker: Model, Damage: num
 	local DeflectedPostureDamage = if Character:GetAttribute("IsAI") then Damage else Damage / 2
 	PostureService:DealPostureDamage(Character, DeflectedPostureDamage, true, Attacker)
 
-	RenderService:RenderForAllPlayers("Combat", "Deflect", {
+	RenderService:RenderNearby("Combat", "Deflect", {
 		Character = Character,
 		Attacker = Attacker,
 		RayCFrame = Data.RayCFrame,
@@ -391,7 +390,7 @@ function PostureService:Blocked(Character: Model, Attacker: Model, Damage: numbe
 		AnimationService:PlayAnimation(Attacker, CombatAnimations.BlockHit)
 	end
 
-	RenderService:RenderForAllPlayers(
+	RenderService:RenderNearby(
 		"Combat",
 		"Block",
 		{ Character = Character, Attacker = Attacker, RayCFrame = Data.RayCFrame, Ranged = Data.Ranged }
@@ -406,7 +405,7 @@ function PostureService:Dodged(Character: Model, _Attacker: Model)
 	end
 
 	DashSlashService:CancelConversion(Character)
-	RenderService:RenderForAllPlayers("Combat", "Dodge", { Character = Character })
+	RenderService:RenderNearby("Combat", "Dodge", { Character = Character })
 	return "Dodge"
 end
 
@@ -423,7 +422,6 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 	DebounceService:AddDebounce(Character, "PostureBreak", TalentService:GetPostureBreakDuration(Character))
 	TalentService:OnGuardBreak(Attacker)
 	AnimationService:PlayAnimation(Character, game.ReplicatedStorage.Assets.Animations.Combat.PostureBreak)
-	SoundEffectService:PlaySoundEffect("PostureBreak", true, Character.PrimaryPart)
 
 	Character:SetAttribute("Posture", 0)
 	Character:SetAttribute("Blocking", false)
@@ -431,7 +429,7 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 
 	DebounceService:RemoveDebounce(Character, "DeflectTime")
 
-	RenderService:RenderForAllPlayers("Combat", "PostureBreak", { Character = Character })
+	RenderService:RenderNearby("Combat", "PostureBreak", { Character = Character, Attacker = Attacker })
 end
 
 function PostureService:DealPostureDamage(Character: Model, Damage: number, ByDeflect: boolean, Attacker: Model)
@@ -584,7 +582,6 @@ function PostureService.KnitInit()
 	AnimationService = Knit.GetService("AnimationService")
 	RenderService = Knit.GetService("RenderService")
 	WeaponService = Knit.GetService("WeaponService")
-	SoundEffectService = Knit.GetService("SoundEffectService")
 	StaminaService = Knit.GetService("StaminaService")
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	QuestService = Knit.GetService("QuestService")

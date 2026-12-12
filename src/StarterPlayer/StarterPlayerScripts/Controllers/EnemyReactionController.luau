@@ -7,8 +7,8 @@ local EnemyReactionController = Knit.CreateController({ Name = "EnemyReactionCon
 function EnemyReactionController.KnitStart()
 	local AnimationController = Knit.GetController("AnimationController")
 	local EnemyReactionService = Knit.GetService("EnemyReactionService")
-	EnemyReactionService.Dodged:Connect(function(Character: Model, Direction: string)
-		if not Character.Parent then
+	EnemyReactionService.Dodged:Connect(function(Character: Model?, Direction: string)
+		if not Character or not Character.Parent then
 			return
 		end
 

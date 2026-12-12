@@ -159,7 +159,7 @@ function MovementService:Roll(Character: Model, Direction: string, StartCFrame: 
 		StatService:GiveXP(Player, "Agility", Progression.Training.Roll)
 	end
 
-	RenderService:RenderForAllPlayers(
+	RenderService:RenderNearby(
 		"Combat",
 		"Roll",
 		{
