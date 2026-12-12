@@ -9,7 +9,7 @@ local FaceBlinkController = Knit.CreateController({ Name = "FaceBlinkController"
 local FACE_TAG = "PlayerFaceHead"
 local BLINK_DURATION = 0.15
 local BLINK_UV_SCALE = 1.12
-local LOOK_DISTANCE = 0.023
+local LOOK_DISTANCE = 0.034
 local LOOK_HOLD_DURATION = 1.5
 local SHRINK = TweenInfo.new(0.075, Enum.EasingStyle.Quad)
 local RECOVER = TweenInfo.new(0.1, Enum.EasingStyle.Quad)
@@ -76,6 +76,7 @@ local function StartBlinking(FaceHead: Instance)
 		end
 
 		local Gaze = 0
+		local NextLookDirection = if math.random(2) == 1 then -1 else 1
 		local IsBlinking = false
 
 		local function SetClosed(Closed: boolean)
@@ -88,13 +89,14 @@ local function StartBlinking(FaceHead: Instance)
 		end
 
 		local function ScheduleLook()
-			State.LookTask = task.delay(math.random(3, 6), function()
+			State.LookTask = task.delay(math.random(2, 4), function()
 				if IsBlinking then
 					ScheduleLook()
 					return
 				end
 
-				Gaze = if math.random(2) == 1 then -LOOK_DISTANCE else LOOK_DISTANCE
+				Gaze = NextLookDirection * LOOK_DISTANCE
+				NextLookDirection = -NextLookDirection
 				TweenEyes(State.Eyes, Gaze, 1, LOOK)
 				State.LookTask = task.delay(LOOK_HOLD_DURATION, function()
 					Gaze = 0
