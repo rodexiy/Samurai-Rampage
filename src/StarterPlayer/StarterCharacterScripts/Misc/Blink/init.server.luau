@@ -34,21 +34,22 @@ for _, Child in FaceHead:GetChildren() do
 	end
 end
 for _, Layer in Template:GetChildren() do
-	if Layer:IsA("Decal") and Layer.Name ~= "Eyes" and Layer.Name ~= "EyeR" and Layer.Name ~= "EyeL" then
+	if Layer:IsA("Decal") then
 		Layer:Clone().Parent = FaceHead
 	end
 end
 
-local function AddEye(Name: string, Texture: string, Attribute: string)
-	local Eye = Instance.new("Decal")
-	Eye.Name = Name
-	Eye.ColorMapContent = Content.fromUri(Texture)
-	Eye.ResampleMode = Enum.ResamplerMode.Pixelated
-	Eye.ZIndex = 3
+local function BindEyeColor(Name: string, Attribute: string)
+	local Eye = FaceHead:FindFirstChild(Name)
+	if not Eye or not Eye:IsA("Decal") then
+		return
+	end
+
+	local TemplateColor = Eye.Color3
 
 	local function UpdateColor()
 		local Color = Appearance.GetAttribute(Character, Attribute) or Appearance.GetAttribute(Character, "EyesColor")
-		Eye.Color3 = if typeof(Color) == "Color3" then Color else Color3.new(1, 1, 1)
+		Eye.Color3 = if typeof(Color) == "Color3" then Color else TemplateColor
 	end
 
 	local function UpdateDisguise(Child: Instance)
@@ -62,11 +63,10 @@ local function AddEye(Name: string, Texture: string, Attribute: string)
 	Character:GetAttributeChangedSignal("EyesColor"):Connect(UpdateColor)
 	Character.ChildAdded:Connect(UpdateDisguise)
 	Character.ChildRemoved:Connect(UpdateDisguise)
-	Eye.Parent = FaceHead
 end
 
-AddEye("EyeR", "rbxassetid://137924437470879", "RightEyeColor")
-AddEye("EyeL", "rbxassetid://118625578092515", "LeftEyeColor")
+BindEyeColor("EyeR", "RightEyeColor")
+BindEyeColor("EyeL", "LeftEyeColor")
 
 local Weld = Instance.new("WeldConstraint")
 Weld.Part0 = Head

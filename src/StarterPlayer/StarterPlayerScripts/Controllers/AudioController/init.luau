@@ -25,6 +25,8 @@ export type PlayOptions = {
 	Category: string?,
 	-- Replaces the automatic echo with these effects, in order.
 	Effects: { Effect }?,
+	-- 3D only: overrides acoustic simulation on this sound's emitter.
+	AcousticSimulationEnabled: boolean?,
 	-- Seconds to keep the effects alive after the audio ends. Defaults to the effects' own tail.
 	Tail: number?,
 	-- 3D only: distance at which the audio starts to fade, and where it is no longer heard.
@@ -79,6 +81,9 @@ function AudioController:Play3D(Asset: string, Parent: BasePart | Attachment, Op
 
 	local Emitter = Instance.new("AudioEmitter")
 	Emitter.Name = "OneShotAudio"
+	if Settings.AcousticSimulationEnabled ~= nil then
+		Emitter.AcousticSimulationEnabled = Settings.AcousticSimulationEnabled
+	end
 	if Settings.MinDistance or Settings.MaxDistance then
 		Emitter.DistanceAttenuationMode = Settings.AttenuationMode or Enum.DistanceAttenuationMode.InverseTapered
 		Emitter.DistanceAttenuationBounds = NumberRange.new(Settings.MinDistance or 4, Settings.MaxDistance or 10000)

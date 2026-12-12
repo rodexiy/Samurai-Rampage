@@ -5,7 +5,6 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 
 -- Plays the whistle a player gives when calling their horse, from that player's head.
--- The acoustic simulation and AudioController give it the reverb and echo of the place.
 local HorseWhistleController = Knit.CreateController({ Name = "HorseWhistleController" })
 
 local Settings = HorseConfig.Whistle
@@ -36,7 +35,8 @@ local function PlayWhistle(Character: Model, Index: number)
 	AudioController:Play3D(Asset, Head, {
 		Volume = Settings.Volume,
 		PlaybackSpeed = 1 + (math.random() * 2 - 1) * Settings.PitchVariation,
-		Category = Settings.Category,
+		Effects = { { ClassName = "AudioReverb", Properties = Settings.Reverb } },
+		AcousticSimulationEnabled = false,
 		MinDistance = Settings.MinDistance,
 		MaxDistance = Settings.MaxDistance,
 	})
