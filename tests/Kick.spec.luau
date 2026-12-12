@@ -828,6 +828,11 @@ return function(Sources: { [string]: string }): string
 			return 5
 		end,
 	}
+	Services.DashSlashService = {
+		TryNpcAttack = function(): boolean
+			return false
+		end,
+	}
 	Services.MovementService = Load("MovementService")
 	Services.MovementService.KnitInit()
 	Services.EnemyReactionService = Reaction

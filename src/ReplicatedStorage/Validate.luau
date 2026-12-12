@@ -49,8 +49,19 @@ local Validate = {}
 
 local LessonActions = { Parry = "Block", Attack = "Attack", Dodge = "Roll", Kick = "Kick" }
 local IntroCombatActions = { Attack = true, Block = true, Roll = true, Kick = true }
+local DialogBlockedActions = { Attack = true, StrongAttack = true, Kick = true, Skill = true }
+
+function Validate:IsInDialog(Character: Model): boolean
+	local LocalPlayer = Players.LocalPlayer
+	return Character:GetAttribute("InDialog") == true
+		or (LocalPlayer ~= nil and LocalPlayer.Character == Character and LocalPlayer:GetAttribute("InDialog") == true)
+end
 
 function Validate:CanPerformIntroAction(Character: Model, Action: string): boolean
+	if DialogBlockedActions[Action] and self:IsInDialog(Character) then
+		return false
+	end
+
 	if Action ~= "Jump" and Action ~= "Move" and Water.BlocksActions(Character) then
 		return false
 	end
@@ -172,7 +183,7 @@ function Validate:CanBlock(Character: Model)
 		and IsSkillStateValid(Character)
 end
 
-function Validate:CanAttack(Character: Model)
+function Validate:CanAttack(Character: Model, CommittedRollCost: number?)
 	if not self:CanPerformIntroAction(Character, "Attack") then
 		return false
 	end
@@ -191,11 +202,11 @@ function Validate:CanAttack(Character: Model)
 
 	return not Tool
 		and Character:GetAttribute("WeaponEquipped")
-		and Character:GetAttribute("SwordStaminaCost") <= Character:GetAttribute("Stamina")
+		and Character:GetAttribute("SwordStaminaCost") <= Character:GetAttribute("Stamina") + (CommittedRollCost or 0)
+		and (CommittedRollCost ~= nil or not Character:GetAttribute("Rolling"))
 		and isFalse(Character, GeneralCantAttributes)
 		and isFalse(Character, {
 			"Blocking",
-			"Rolling",
 			"AttackDebounce",
 			"Climbing",
 			"ClientStrongAttack",

@@ -21,17 +21,27 @@ local SetAutoRotate = require(game.ReplicatedStorage.Shared.Utils.SetAutoRotate)
 
 local Cooldown = 1
 local Stamina = 20
+local PendingCharges: { [Model]: thread } = {}
 
 function ThunderWrath.Charge(Character: Model, Data: { RootCFrame: CFrame })
+	local PendingCharge = PendingCharges[Character]
+	if PendingCharge then
+		task.cancel(PendingCharge)
+	end
+
 	SkillService:SetSkillData(Character, "ThunderWrath", "Charge")
 
-	task.wait(0.5)
-
-	SkillService:SetSkillData(Character, "ThunderWrath", "Charged")
+	PendingCharges[Character] = task.delay(0.5, function()
+		PendingCharges[Character] = nil
+		if SkillService:GetSkillState(Character, "ThunderWrath") == "Charge" then
+			SkillService:SetSkillData(Character, "ThunderWrath", "Charged")
+		end
+	end)
 end
 
 function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
-	if SkillService:GetSkillState(Character, "ThunderWrath") ~= "Charged" and not Character:GetAttribute("IsAI") then
+	if Validate:IsInDialog(Character)
+		or (SkillService:GetSkillState(Character, "ThunderWrath") ~= "Charged" and not Character:GetAttribute("IsAI")) then
 		return
 	end
 
@@ -86,6 +96,12 @@ function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
 end
 
 function ThunderWrath.Cancel(Character: Model)
+	local PendingCharge = PendingCharges[Character]
+	if PendingCharge then
+		task.cancel(PendingCharge)
+		PendingCharges[Character] = nil
+	end
+
 	DebounceService:RemoveDebounce(Character, "UsingSkill")
 	DebounceService:RemoveDebounce(Character, "SkillLockMovement")
 end

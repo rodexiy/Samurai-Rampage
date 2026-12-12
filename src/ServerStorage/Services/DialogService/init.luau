@@ -21,6 +21,7 @@ local InventoryService
 local ItemService
 local InteractionService
 local NpcRoutineService
+local SkillService
 
 local MaxDialogDistance = 12
 
@@ -234,6 +235,13 @@ local function BuildDialogBody(Player: Player, NPC: string, DialogBody: { [strin
 	}
 end
 
+local function LockDialogAttacks(Character: Model?)
+	if Character then
+		Character:SetAttribute("InDialog", true)
+		SkillService:TryCancelSkillData(Character, true)
+	end
+end
+
 function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt: Model?): { [string]: any }?
 	if self:IsInDialog(Player) then
 		return nil
@@ -268,6 +276,7 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 		Tree = Tree,
 		DialogBody = 1,
 	}
+	LockDialogAttacks(Character)
 	if Root and NPCModel and NPCModel:IsA("Model") then
 		BeginConversation(NPCModel, Root, Player)
 	end
@@ -284,6 +293,7 @@ function DialogService:StartModelDialog(Player: Player, NPC: Model, Tree: { [num
 
 	self:LeaveDialog(Player)
 	DialogData[Player] = { npc = NPC.Name, Character = Character, NPCModel = NPC, Target = NPC, Tree = Tree, DialogBody = 1 }
+	LockDialogAttacks(Character)
 	BeginConversation(NPC, Root, Player)
 	self.Client.StartDialogEvent:Fire(Player, BuildDialogBody(Player, NPC.Name, Tree[1], NPC))
 	return true
@@ -307,7 +317,14 @@ end
 function DialogService:LeaveDialog(Player: Player)
 	local State = DialogData[Player]
 	DialogData[Player] = nil
-	if State and State.NPCModel then
+	if not State then
+		return
+	end
+
+	if State.Character then
+		State.Character:SetAttribute("InDialog", nil)
+	end
+	if State.NPCModel then
 		EndConversation(State.NPCModel, Player)
 	end
 end
@@ -378,6 +395,7 @@ function DialogService.KnitInit()
 	ItemService = Knit.GetService("ItemService")
 	InteractionService = Knit.GetService("InteractionService")
 	NpcRoutineService = Knit.GetService("NpcRoutineService")
+	SkillService = Knit.GetService("SkillService")
 end
 
 function DialogService.KnitStart()

@@ -22,6 +22,7 @@ local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
+local DashSlashService
 local NpcPathService
 local AssignedTarget: ObjectValue?
 local LastChasePosition: Vector3?
@@ -271,6 +272,10 @@ function Bandit:CheckDistanceFromSpawn()
 end
 
 function Bandit:TryAttack()
+	if DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
+		return
+	end
+
 	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
 
 	if Distance <= Config.AttackDistance then
@@ -412,6 +417,7 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	DashSlashService = Knit.GetService("DashSlashService")
 	NpcPathService = Knit.GetService("NpcPathService")
 
 	Character = script.Parent

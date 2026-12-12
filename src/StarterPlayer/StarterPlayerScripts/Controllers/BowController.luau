@@ -134,7 +134,8 @@ local function StopEquipmentAnimations(Target: Model?)
 end
 
 local function IsBlocked(): boolean
-	if Player:GetAttribute("EditingMobileControls") or (Character and Character:GetAttribute("RealmEditing"))
+	if Player:GetAttribute("EditingMobileControls") or Player:GetAttribute("InDialog")
+		or (Character and Character:GetAttribute("RealmEditing"))
 		or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
 		return true
 	end
@@ -700,7 +701,7 @@ local function InputAction(Action: string, State: Enum.UserInputState, Input: In
 		return Enum.ContextActionResult.Pass
 	end
 
-	if Character and Character:GetAttribute("RealmEditing") then
+	if Character and (Character:GetAttribute("RealmEditing") or Validate:IsInDialog(Character)) then
 		BowController:CancelDraw()
 		return Enum.ContextActionResult.Pass
 	end

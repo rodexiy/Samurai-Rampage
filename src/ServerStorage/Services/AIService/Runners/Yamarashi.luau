@@ -22,6 +22,7 @@ local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
+local DashSlashService
 
 
 local TimeOffset = math.random(1, 10000)
@@ -179,6 +180,11 @@ function Yamarashi:TryAttack()
 		return
 	end
 
+	if Character:GetAttribute("Rolling") or Character:GetAttribute("DashSlashing")
+		or DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
+		return
+	end
+
 	if Config.Skills and math.random(0, 100) <= Config.SkillChance and tick() > GeneralSkillDebounce then
 		local SkillToUse = Config.Skills[math.random(1, #Config.Skills)]
 
@@ -322,6 +328,7 @@ function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	DashSlashService = Knit.GetService("DashSlashService")
 
 	Character = script.Parent
 

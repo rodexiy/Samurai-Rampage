@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local Player = Players.LocalPlayer
 local Character = Player.Character
@@ -9,7 +10,7 @@ local WeaponService
 local DeviceController = Knit.GetController("DeviceController")
 local StrongAttack = {
 	callback = function(inputState: Enum.UserInputState, _InputObject: InputObject?)
-		if inputState ~= Enum.UserInputState.Begin then
+		if inputState ~= Enum.UserInputState.Begin or Validate:IsInDialog(Character) then
 			return
 		end
 		if not Character:GetAttribute("WeaponEquipped")

@@ -8,6 +8,7 @@ return function(Source: string): string
 	local Targets: { Model } = {}
 	local Doors: { Model } = {}
 	local Hits: { { Character: Model, Velocity: Vector3 } } = {}
+	local PendingConversion: Model?
 	local Checks, Connections = 0, 0
 	local Offset = 0
 	local Base = Vector3.new(20000, 20000, 20000)
@@ -55,6 +56,18 @@ return function(Source: string): string
 				return Value
 			end,
 			GetService = function(Name: string): any
+				if Name == "DashSlashService" then
+					return {
+						HasRollWindow = function(_Self: any, Character: Model): boolean
+							return PendingConversion == Character
+						end,
+						CancelConversion = function(_Self: any, Character: Model)
+							if PendingConversion == Character then
+								PendingConversion = nil
+							end
+						end,
+					}
+				end
 				if Name == "DamageService" then
 					return {
 						CanDamage = function(_Self: any, Character: Model): boolean
@@ -215,11 +228,13 @@ return function(Source: string): string
 		Target:SetAttribute("ForceField", true)
 		local Dodging = Character(Vector3.new(0, 0, -5))
 		Dodging:SetAttribute("RollIFrame", true)
+		PendingConversion = Dodging
 		MovingDoor = Door(Attacker, Vector3.new(0, 0, -35))
 		Service:CaptureMotion()
 		Move(MovingDoor, Vector3.new(0, 0, -7))
 		Service:Step(0.1)
 		Check(#Hits == 0, "Protected characters, dodge frames and the kicker remain immune")
+		Check(PendingConversion == nil and Dodging:GetAttribute("RollIFrame"), "A dodged door impact commits the roll")
 
 		Attacker = NewCase()
 		Target = Character(Vector3.new(0, 0, -3))

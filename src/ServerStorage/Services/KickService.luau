@@ -38,7 +38,7 @@ type KickState = {
 local Active: { [Model]: KickState } = {}
 local LastSides: { [Model]: string } = setmetatable({}, { __mode = "k" })
 local CancelAttributes =
-	{ "Died", "Downed", "Ragdoll", "BeenHitted", "PostureBreak", "BeenDeflected", "RealmEditing", "Mounted" }
+	{ "Died", "Downed", "Ragdoll", "BeenHitted", "PostureBreak", "BeenDeflected", "RealmEditing", "Mounted", "InDialog" }
 
 function KickService:HitTarget(Attacker: Model, Character: Model)
 	if

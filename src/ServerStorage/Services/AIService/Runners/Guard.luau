@@ -24,6 +24,7 @@ local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
+local DashSlashService
 
 local CustomPathfinding = require(ServerStorage.Services.Services.AIService.CustomPathfinding)
 
@@ -359,6 +360,10 @@ function Guard:CheckDistance()
 end
 
 function Guard:TryAttack()
+	if DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
+		return
+	end
+
 	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
 
 	if Distance <= Config.AttackDistance then
@@ -527,6 +532,7 @@ function Guard.Start(_Config: { Lifes: { [string]: any } })
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	DashSlashService = Knit.GetService("DashSlashService")
 
 	Character = script.Parent
 

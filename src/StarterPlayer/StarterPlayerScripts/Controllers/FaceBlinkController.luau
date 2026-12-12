@@ -9,7 +9,7 @@ local FaceBlinkController = Knit.CreateController({ Name = "FaceBlinkController"
 local FACE_TAG = "PlayerFaceHead"
 local BLINK_DURATION = 0.15
 local BLINK_UV_SCALE = 1.12
-local LOOK_DISTANCE = 0.018
+local LOOK_DISTANCE = 0.023
 local LOOK_HOLD_DURATION = 1.5
 local SHRINK = TweenInfo.new(0.075, Enum.EasingStyle.Quad)
 local RECOVER = TweenInfo.new(0.1, Enum.EasingStyle.Quad)

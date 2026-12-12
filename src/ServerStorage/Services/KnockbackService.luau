@@ -15,15 +15,15 @@ local FlingForceDuration = 0.2
 local FlingRagdollDuration = 1
 local MaxAcceleration = 900
 
-function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: number)
+function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: number): Attachment?
 	local Root = Character.PrimaryPart
 	if not Root or Root.Anchored then
-		return
+		return nil
 	end
 
 	local Mass = GetAssemblyMass(Character)
 	if Mass <= 0 or not (Velocity.Magnitude < math.huge) then
-		return
+		return nil
 	end
 
 	local Previous = Root:FindFirstChild("Knockback")
@@ -44,6 +44,7 @@ function KnockbackService:Push(Character: Model, Velocity: Vector3, Duration: nu
 	Force.Parent = Attachment
 	Attachment.Parent = Root
 	Debris:AddItem(Attachment, Duration)
+	return Attachment
 end
 
 local function PrepareFling(Character: Model, ShouldRagdoll: boolean?): boolean

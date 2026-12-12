@@ -324,6 +324,11 @@ end
 
 function BowService:BeginDraw(Player: Player, Aim: any)
 	local Character = Player.Character
+	if Character and Validate:IsInDialog(Character) then
+		self.Client.Feedback:Fire(Player, "Cancel")
+		return
+	end
+
 	if Character and Character:FindFirstChild("ShapeshiftAppearance") then
 		Knit.GetService("ShapeshiftService"):Clear(Character)
 	end

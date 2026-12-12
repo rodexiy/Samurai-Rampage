@@ -1,12 +1,14 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local Player = Players.LocalPlayer
 local Character = Player.Character
 local Mouse = Player:GetMouse()
 
 local WeaponService
+local TryDashSlash: (() -> boolean)?
 local DeviceController = Knit.GetController("DeviceController")
 
 local function IsClickingShapeshift(): boolean
@@ -27,6 +29,7 @@ end
 local Attack = {
 	callback = function(inputState: Enum.UserInputState, Input: (InputObject | Enum.UserInputType)?)
 		if inputState ~= Enum.UserInputState.Begin
+			or Validate:IsInDialog(Character)
 			or (Input == Enum.UserInputType.MouseButton1 and IsClickingShapeshift()) then
 			return
 		end
@@ -36,6 +39,10 @@ local Attack = {
 			if Character:FindFirstChild("ShapeshiftAppearance") then
 				Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
 			end
+			return
+		end
+
+		if Input and TryDashSlash and TryDashSlash() then
 			return
 		end
 
@@ -64,8 +71,9 @@ else
 	table.insert(Attack.keys, Enum.UserInputType.MouseButton1)
 end
 
-function Attack.Start()
+function Attack.Start(Actions: { Roll: { TryDashSlash: () -> boolean } })
 	WeaponService = Knit.GetService("WeaponService")
+	TryDashSlash = Actions.Roll.TryDashSlash
 end
 
 return Attack

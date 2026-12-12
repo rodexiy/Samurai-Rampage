@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local SkillService = Knit.CreateService({
@@ -66,7 +67,7 @@ end
 
 function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any })
 	local Player = Players:GetPlayerFromCharacter(Character)
-	if Player and Player:GetAttribute("InIntroCutscene") then
+	if Validate:IsInDialog(Character) or (Player and Player:GetAttribute("InIntroCutscene")) then
 		return
 	end
 
@@ -104,7 +105,7 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 end
 function SkillService.Client:UseSkill(Player: Player, SkillName: string, Data: { any })
 	local Character = Player.Character
-	if not Character then
+	if not Character or Validate:IsInDialog(Character) then
 		return
 	end
 
@@ -152,10 +153,14 @@ function SkillService:SetSkillData(Character: Model, skillName: string, state: s
 end
 
 --skill no state Charge poderão ser canceladas
-function SkillService:TryCancelSkillData(Character: Model)
-	local SkillData = SkillService:GetSkillsDataForCharacter(Character)
+function SkillService:TryCancelSkillData(Character: Model, IncludeCharged: boolean?)
+	local SkillData = SkillDatas[Character]
+	if not SkillData then
+		return
+	end
+
 	for skill, state in pairs(SkillData) do
-		if state == "Charge" then
+		if state == "Charge" or (IncludeCharged and state == "Charged") then
 			Character:SetAttribute("SkillLockMovement", false)
 			Character:SetAttribute("UnlockMouse", true)
 			task.delay(0.25, function()

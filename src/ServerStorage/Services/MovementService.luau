@@ -5,7 +5,7 @@ local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local MovementService = Knit.CreateService({
 	Name = "MovementService",
-	Client = {},
+	Client = { RollInput = Knit.CreateSignal() },
 })
 
 local DebounceService
@@ -16,6 +16,7 @@ local BuffService
 local SkillTreeService
 local QuestService
 local StatService
+local DashSlashService
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local TalentService
@@ -122,23 +123,25 @@ function MovementService.Client:Run(Player: Player, State: boolean)
 	end
 end
 
-function MovementService:Roll(Character: Model, Direction: string, StartCFrame: CFrame)
+function MovementService:Roll(Character: Model, Direction: string, StartCFrame: CFrame, Id: number?): boolean
 	if not table.find({ "Forward", "Backward", "Left", "Right" }, Direction) or typeof(StartCFrame) ~= "CFrame" then
-		return
+		return false
 	end
-	if not Character:GetAttribute("IsAI") then
-		if not Validate:CanRoll(Character) then
-			Character:SetAttribute("Rolling", false)
-			return
-		end
+	if not Character:GetAttribute("IsAI") and not Validate:CanRoll(Character) then
+		return false
 	end
 
 	BuffService:RemoveBuffsByType(Character, "Burn")
 
-	--SoundEffectService:PlaySoundEffect("Roll", true, Character)
 	AnimationService:StopAttackAnimations(Character)
+	local Player = Players:GetPlayerFromCharacter(Character)
+	local RollCost = TalentService:GetRollCost(Character)
+	if Direction == "Forward" and Id then
+		DashSlashService:OpenRollWindow(Player, Character, Id, RollCost)
+	end
+
 	Character:SetAttribute("RollDirection", Direction)
-	StaminaService:RemoveStamina(Character, TalentService:GetRollCost(Character))
+	StaminaService:RemoveStamina(Character, RollCost)
 	local RollingDuration = TalentConfig.GetRollProfile(
 		TalentService:Has(Character, "Long Roll"), TalentService:Has(Character, "Short Roll")
 	)
@@ -151,7 +154,6 @@ function MovementService:Roll(Character: Model, Direction: string, StartCFrame: 
 	end
 	DebounceService:AddDebounce(Character, "RollDebounce", 1.65)
 
-	local Player = Players:GetPlayerFromCharacter(Character)
 	if Player then
 		QuestService:CallQuestFunction(Player, "CombatAction", "Roll")
 		StatService:GiveXP(Player, "Agility", Progression.Training.Roll)
@@ -160,12 +162,19 @@ function MovementService:Roll(Character: Model, Direction: string, StartCFrame: 
 	RenderService:RenderForAllPlayers(
 		"Combat",
 		"Roll",
-		{ Character = Character, Direction = Direction, StartCFrame = StartCFrame }
+		{
+			Character = Character,
+			Direction = Direction,
+			StartCFrame = StartCFrame,
+			PlayAnimation = Id ~= nil and Character:GetAttribute("IsAI") == true,
+		}
 	)
 
 	task.delay(RollingDuration, function()
 		Character:SetAttribute("RollDirection", nil)
 	end)
+
+	return true
 end
 
 function MovementService:Climb(Character: Model, State: boolean)
@@ -182,13 +191,6 @@ function MovementService.Client:Climb(Player: Player, State: boolean)
 	end
 end
 
-function MovementService.Client:Roll(Player: Player, Direction: string, StartCFrame: CFrame)
-	local Character = Player.Character
-	if Character then
-		self.Server:Roll(Character, Direction, StartCFrame)
-	end
-end
-
 function MovementService.KnitInit()
 	DebounceService = Knit.GetService("DebounceService")
 	StaminaService = Knit.GetService("StaminaService")
@@ -199,8 +201,33 @@ function MovementService.KnitInit()
 	QuestService = Knit.GetService("QuestService")
 	StatService = Knit.GetService("StatService")
 	TalentService = Knit.GetService("TalentService")
+	DashSlashService = Knit.GetService("DashSlashService")
 end
 
-function MovementService.KnitStart() end
+function MovementService.KnitStart()
+	-- Use the same reliable signal for both inputs so the click follows its roll on the server.
+	MovementService.Client.RollInput:Connect(function(
+		Player: Player, Action: string, Character: Model, Id: number, Direction: string?, StartCFrame: CFrame?
+	)
+		if not Player.Character or Character ~= Player.Character or typeof(Id) ~= "number"
+			or Id ~= Id or math.abs(Id) == math.huge then
+			return
+		end
+
+		local Accepted
+		if Action == "Roll" then
+			Accepted = typeof(Direction) == "string" and typeof(StartCFrame) == "CFrame"
+				and MovementService:Roll(Character, Direction, StartCFrame, Id)
+		elseif Action == "DashSlash" then
+			Accepted = DashSlashService:TryStart(Player, Character, Id)
+		else
+			return
+		end
+
+		if not Accepted then
+			MovementService.Client.RollInput:Fire(Player, Action, Character, Id)
+		end
+	end)
+end
 
 return MovementService

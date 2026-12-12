@@ -99,6 +99,82 @@ function Combat.AttackSlash(Data)
 	Debris:AddItem(Model, 2)
 end
 
+function Combat.NpcDashSlash(Data: { Character: Model, Started: number, EndsAt: number })
+	local Character = Data.Character
+	local Now = workspace:GetServerTimeNow()
+	if not Character.Parent or Now >= Data.EndsAt then
+		return
+	end
+
+	AnimationController:StopAnimationFind(Character, "DashSlashRoll")
+	local Animation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
+	local Track = AnimationController:PlayAnimation(Character, Animation)
+	if not Track then
+		return
+	end
+
+	Track.Priority = Enum.AnimationPriority.Action2
+	Track.Looped = false
+	if Track.Length > 0 then
+		local Elapsed = math.max(0, Now - Data.Started)
+		if Elapsed >= Track.Length then
+			Track:Stop()
+			return
+		end
+		Track.TimePosition = Elapsed
+	end
+
+	local function Stop()
+		if Track.IsPlaying then
+			Track:Stop(0.05)
+		end
+	end
+	local StateChanged = Character:GetAttributeChangedSignal("DashSlashing"):Connect(function()
+		if not Character:GetAttribute("DashSlashing") then
+			Stop()
+		end
+	end)
+	Track.Stopped:Once(function()
+		StateChanged:Disconnect()
+	end)
+	task.delay(Data.EndsAt - Now, Stop)
+end
+
+function Combat.DashSlashTrail(Data: { Character: Model, EndsAt: number })
+	local Character = Data.Character
+	local Remaining = Data.EndsAt - workspace:GetServerTimeNow()
+	if Remaining <= 0 or not Character:GetAttribute("DashSlashing") then
+		return
+	end
+
+	local Assets = Character:FindFirstChild("Assets")
+	local WeaponFolder = Assets and Assets:FindFirstChild("Weapon")
+	local Weapon = WeaponFolder and WeaponFolder:FindFirstChild("Weapon")
+	local Trail = Weapon and Weapon:FindFirstChild("SwordTrail", true)
+	if not Trail or not Trail:IsA("Trail") then
+		return
+	end
+
+	local StateChanged: RBXScriptConnection?
+	local function Stop()
+		if not StateChanged then
+			return
+		end
+
+		StateChanged:Disconnect()
+		StateChanged = nil
+		Trail.Enabled = false
+	end
+
+	Trail.Enabled = true
+	StateChanged = Character:GetAttributeChangedSignal("DashSlashing"):Connect(function()
+		if not Character:GetAttribute("DashSlashing") then
+			Stop()
+		end
+	end)
+	task.delay(Remaining, Stop)
+end
+
 function Combat.ScreenParticle(RenderData)
 	local CharacterToRender = RenderData.Character
 
@@ -338,6 +414,15 @@ function Combat.Roll(Data)
 	local StartCFrame = Data.StartCFrame
 	if not CharacterToRender then
 		return
+	end
+
+	if Data.PlayAnimation then
+		local Animation = ReplicatedStorage.Assets.Animations.Combat.Roll.Forward
+		local Track = AnimationController:PlayAnimation(CharacterToRender, Animation)
+		if Track then
+			Track.Name = "DashSlashRoll"
+			Track.Priority = Enum.AnimationPriority.Action
+		end
 	end
 
 	Knit.GetController("FootstepsController"):PlayArmorSound(CharacterToRender)

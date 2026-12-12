@@ -24,6 +24,7 @@ local IntroCombatTutorialService
 local HorseService
 local LagCompensationService
 local PartyService
+local DashSlashService
 
 local CLASH_WINDOW = 0.05
 
@@ -226,6 +227,12 @@ function HitService:MeleeHit(
 		Publish(self:ResolveHitResult(Character, Attacker, Damage, Data, "HeavyParry"))
 	end
 
+	-- A contact during the roll window must resolve before a later click can convert it.
+	if Character ~= Attacker and Character:GetAttribute("RollIFrame") and DashSlashService:HasRollWindow(Character) then
+		ResolveNormally()
+		return
+	end
+
 	local Compensation = LagCompensationService:GetCompensation(Character)
 	if Character == Attacker or Damage <= 0 or not CanLandMeleeHit(Character, Attacker) or not CanClash(Attacker) then
 		task.delay(Compensation, ResolveNormally)
@@ -325,6 +332,7 @@ function HitService.KnitInit()
 	HorseService = Knit.GetService("HorseService")
 	LagCompensationService = Knit.GetService("LagCompensationService")
 	PartyService = Knit.GetService("PartyService")
+	DashSlashService = Knit.GetService("DashSlashService")
 end
 
 function HitService.KnitStart() end

@@ -8,6 +8,7 @@ local Config = require(ReplicatedStorage.Shared.DoorConfig)
 local DoorImpactService = Knit.CreateService({ Name = "DoorImpactService", Client = {} })
 local DamageService
 local KnockbackService
+local DashSlashService
 
 type Motion = { Frame: CFrame, Linear: Vector3, Angular: Vector3, Center: Vector3 }
 type FlyingDoor = {
@@ -121,7 +122,7 @@ local function CanHit(State: FlyingDoor, Character: Model): boolean
 		and Character.Parent ~= workspace.NPCs
 		and not Character:GetAttribute("InCell")
 		and not Character:GetAttribute("InLabor")
-		and not Character:GetAttribute("RollIFrame")
+		and (not Character:GetAttribute("RollIFrame") or DashSlashService:HasRollWindow(Character))
 		and DamageService:CanDamage(Character, State.Attacker)
 end
 
@@ -158,6 +159,11 @@ function DoorImpactService:TryImpact(
 		if workspace:Raycast(BeforePoint, Travel, Params) then
 			return false
 		end
+	end
+
+	if Character:GetAttribute("RollIFrame") then
+		DashSlashService:CancelConversion(Character)
+		return false
 	end
 
 	State.HitCharacters[Character] = true
@@ -301,6 +307,7 @@ end
 function DoorImpactService.KnitInit()
 	DamageService = Knit.GetService("DamageService")
 	KnockbackService = Knit.GetService("KnockbackService")
+	DashSlashService = Knit.GetService("DashSlashService")
 end
 
 return DoorImpactService

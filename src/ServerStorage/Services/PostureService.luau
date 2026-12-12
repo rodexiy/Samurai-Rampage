@@ -30,6 +30,7 @@ local SkillTreeService
 local QuestService
 local TalentService
 local PartyService
+local DashSlashService
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
@@ -404,6 +405,7 @@ function PostureService:Dodged(Character: Model, _Attacker: Model)
 		return
 	end
 
+	DashSlashService:CancelConversion(Character)
 	RenderService:RenderForAllPlayers("Combat", "Dodge", { Character = Character })
 	return "Dodge"
 end
@@ -588,6 +590,7 @@ function PostureService.KnitInit()
 	QuestService = Knit.GetService("QuestService")
 	TalentService = Knit.GetService("TalentService")
 	PartyService = Knit.GetService("PartyService")
+	DashSlashService = Knit.GetService("DashSlashService")
 end
 
 function PostureService.KnitStart()

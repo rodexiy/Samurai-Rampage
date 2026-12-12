@@ -697,7 +697,8 @@ function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any
 end
 function WeaponService.Client:WeaponInput(Player: Player, Action: string, Data: { any })
 	local Character = Player.Character
-	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) then
+	if not Character or Validate:IsInDialog(Character) or Character:GetAttribute("RealmEditing")
+		or Water.BlocksActions(Character) then
 		return
 	end
 
@@ -723,7 +724,7 @@ WeaponService.CancelM1Attributes = {
 	"Clashed",
 }
 function WeaponService:DidCancel(Attacker: Model)
-	if Attacker:GetAttribute("Clashed") or Water.BlocksActions(Attacker) then
+	if Attacker:GetAttribute("Clashed") or Validate:IsInDialog(Attacker) or Water.BlocksActions(Attacker) then
 		return true
 	end
 
