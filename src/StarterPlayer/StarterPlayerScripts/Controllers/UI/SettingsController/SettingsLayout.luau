@@ -55,7 +55,7 @@ local function ApplyTextStroke(Label: TextLabel | TextButton | TextBox)
 	Outline.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
 	Outline.Thickness = TEXT_STROKE_THICKNESS
 	Outline.Color = TEXT_STROKE_COLOR
-	Outline.Transparency = 0
+	Outline.Transparency = Label.TextTransparency
 	Outline.Enabled = true
 	Outline.Parent = Label
 	Label.TextStrokeTransparency = 1

@@ -96,8 +96,15 @@ function KeybindButton.ShowText(self: KeybindButton, Text: string?, Color: Color
 		self.Label.Text = Text
 		self.Label.TextColor3 = Color or Theme.Accent
 	end
-	Theme.Tween(self.Label, Theme.Fast, { TextTransparency = if Text then 0 else 1 })
-	Theme.Tween(self.Icon, Theme.Fast, { ImageTransparency = if Text then 1 else 0 })
+
+	local Transparency = if Text then 0 else 1
+	Theme.Tween(self.Label, Theme.Fast, { TextTransparency = Transparency })
+	for _, Child in self.Label:GetChildren() do
+		if Child:IsA("UIStroke") and Child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+			Theme.Tween(Child, Theme.Fast, { Transparency = Transparency })
+		end
+	end
+	Theme.Tween(self.Icon, Theme.Fast, { ImageTransparency = 1 - Transparency })
 end
 
 function KeybindButton.Set(self: KeybindButton, Value: Input?)
