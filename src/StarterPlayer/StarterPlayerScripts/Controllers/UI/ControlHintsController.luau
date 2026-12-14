@@ -24,6 +24,44 @@ local HIGHLIGHT_COLOR = Color3.fromRGB(160, 131, 82)
 -- The bar hides while these player attributes are set; the tutorial callout stays.
 local HIDING_ATTRIBUTES = { "InDialog", "InIntroCutscene" }
 local PULSE = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+-- While any of these character attributes is set, the sword and the bow can't be drawn.
+local BUSY_ATTRIBUTES = {
+	"Died", "Downed", "Ragdoll", "Mounted", "Carried", "Meditating", "Climbing", "Fishing", "RealmEditing", "InWater",
+}
+
+local Combat = ControlBindings.Combat
+
+local function IsBusy(Character: Model): boolean
+	for _, Attribute in BUSY_ATTRIBUTES do
+		if Character:GetAttribute(Attribute) then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- Tools have to be put away before drawing a weapon, unless they're made to be held with one.
+local function CanDrawWeapon(Character: Model): boolean
+	local Tool = Character:FindFirstChildWhichIsA("Tool")
+
+	return not IsBusy(Character) and (Tool == nil or Tool:GetAttribute("CanBeEquippedWithWeapon") == true)
+end
+
+-- Bindings that can only be used in some situations. Hints for them are hidden otherwise.
+local CONDITIONS: { [Binding]: (Character: Model) -> boolean } = {
+	[Combat.EquipWeapon] = function(Character: Model): boolean
+		return Character:GetAttribute("Weapon") ~= nil and CanDrawWeapon(Character)
+	end,
+	[Combat.Ranged] = function(Character: Model): boolean
+		return Character:GetAttribute("Bow") ~= nil and CanDrawWeapon(Character)
+	end,
+	[ControlBindings.Tools.CoatBlade] = function(Character: Model): boolean
+		return Character:GetAttribute("WeaponEquipped") == true
+	end,
+}
+-- Character attributes the conditions read; hints refresh when they change.
+local CONDITION_ATTRIBUTES = { "Weapon", "Bow", "WeaponEquipped", table.unpack(BUSY_ATTRIBUTES) }
 
 local InputGlyphController
 local Gui: ScreenGui
@@ -120,6 +158,13 @@ local function BuildRow(
 	return { Binding = Binding, Frame = Frame }
 end
 
+local function CanUse(Binding: Binding): boolean
+	local Condition = CONDITIONS[Binding]
+	local Character = Player.Character
+
+	return Condition == nil or (Character ~= nil and Condition(Character))
+end
+
 local function IsBarHidden(): boolean
 	if SettingsConfig.Read(Player, "ControlHints") == false then
 		return true
@@ -159,7 +204,7 @@ local function Render()
 	if Context then
 		local IconSize = math.round(BAR_ICON_SIZE * Context.Scale)
 		for Index, Binding in Context.Entries do
-			local Row = BuildRow(Binding, IconSize, Bar, Index, false)
+			local Row = CanUse(Binding) and BuildRow(Binding, IconSize, Bar, Index, false)
 			if Row then
 				table.insert(Rows, Row)
 			end
@@ -222,6 +267,21 @@ function ControlHintsController:HideCallout()
 	end
 end
 
+local function WatchCharacter(Character: Model)
+	for _, Attribute in CONDITION_ATTRIBUTES do
+		Character:GetAttributeChangedSignal(Attribute):Connect(Render)
+	end
+
+	local function OnChild(Child: Instance)
+		if Child:IsA("Tool") then
+			Render()
+		end
+	end
+	Character.ChildAdded:Connect(OnChild)
+	Character.ChildRemoved:Connect(OnChild)
+	Render()
+end
+
 function ControlHintsController.KnitInit()
 	InputGlyphController = Knit.GetController("InputGlyphController")
 end
@@ -267,6 +327,10 @@ function ControlHintsController.KnitStart()
 		Player:GetAttributeChangedSignal(Attribute):Connect(Render)
 	end
 	Player:GetAttributeChangedSignal("ControlHints"):Connect(Render)
+	Player.CharacterAdded:Connect(WatchCharacter)
+	if Player.Character then
+		WatchCharacter(Player.Character)
+	end
 	Render()
 end
 

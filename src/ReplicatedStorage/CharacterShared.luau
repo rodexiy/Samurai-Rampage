@@ -111,6 +111,10 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 			change("Meditating", 0)
 		end,
 
+		Fishing = function()
+			change("Fishing", 0)
+		end,
+
 		HeavyDeflect = function()
 			change("HeavyDeflect", 0)
 		end,
@@ -199,6 +203,7 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 	if (Player and Player:GetAttribute("InIntroCutscene"))
 		or Character:GetAttribute("EgoCutscene")
 		or Character:GetAttribute("Meditating") or Character:GetAttribute("BowDrawing")
+		or Character:GetAttribute("Fishing")
 		or Character:GetAttribute("Kicking") then
 		humanoid.Jump = false
 		humanoid.JumpPower = 0

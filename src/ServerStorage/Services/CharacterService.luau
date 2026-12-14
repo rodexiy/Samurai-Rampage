@@ -249,6 +249,7 @@ end
 
 local UpdateBothAttributes = {
 	"Meditating",
+	"Fishing",
 	"Bandaging",
 	"TalentMobileGuard",
 	"Attack",

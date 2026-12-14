@@ -127,7 +127,68 @@ local Menus: { [string]: Binding } = {
 	Back = { Label = "Back", Gamepad = { Enum.KeyCode.ButtonB } },
 }
 
+local function UseTool(Label: string, Hold: boolean?): Binding
+	return { Label = Label, Keyboard = { Enum.UserInputType.MouseButton1 }, Gamepad = { Enum.KeyCode.ButtonR2 }, Hold = Hold }
+end
+
+local Tools: { [string]: Binding } = {
+	Use = UseTool("Use"),
+	Chop = UseTool("Chop"),
+	Mine = UseTool("Mine"),
+	Dig = UseTool("Dig"),
+	Eat = UseTool("Eat"),
+	Heal = UseTool("Heal"),
+	CoatBlade = UseTool("Coat blade"),
+	Place = UseTool("Place"),
+	Write = UseTool("Write"),
+	-- Prompt shown next to wanted players.
+	Cuff = { Label = "Cuff", Keyboard = { Enum.KeyCode.F }, Gamepad = { Enum.KeyCode.ButtonX } },
+}
+
+local Fishing: { [string]: Binding } = {
+	Cast = UseTool("Cast", true),
+	Release = UseTool("Release to cast"),
+	ReelIn = UseTool("Reel in"),
+	Hook = UseTool("Hook"),
+	RaiseBar = UseTool("Raise bar", true),
+}
+
+-- What each tool does while held, by tool name. Usable tools that aren't listed show Tools.Use;
+-- an empty list shows nothing.
+local ToolHints: { [string]: { Binding } } = {
+	Axe = { Tools.Chop },
+	Pickaxe = { Tools.Mine },
+	Shovel = { Tools.Dig },
+	FishingRod = { Fishing.Cast },
+	Handcuffs = { Tools.Cuff },
+	TradingSign = { Tools.Write },
+	["Fire Pit"] = { Tools.Place },
+	Apple = { Tools.Eat },
+	Blueberry = { Tools.Eat },
+	Bandage = { Tools.Heal },
+	Oil = { Tools.CoatBlade },
+	Confetti = { Tools.CoatBlade },
+	BuildingHammer = {},
+	PortableRug = {},
+}
+
+-- Classes whose tools are used with the tool's Activated input.
+local USABLE_CLASSES = { Usable = true, Health = true, Artifact = true }
+
+-- Bindings to show while the tool is held.
+local function GetToolHints(Tool: Tool): { Binding }
+	local Hints = ToolHints[Tool.Name]
+	if Hints then
+		return Hints
+	end
+
+	return if USABLE_CLASSES[Tool:GetAttribute("Class")] then { Tools.Use } else {}
+end
+
 return {
+	GetToolHints = GetToolHints,
+	Tools = Tools,
+	Fishing = Fishing,
 	Combat = Combat,
 	Realm = Realm,
 	Ranged = Ranged,
