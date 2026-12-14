@@ -140,9 +140,6 @@ function Carousel.Step(self: Carousel, Direction: number)
 	self.Index = (self.Index - 1 + Sign) % Count + 1
 	self:Render(Sign)
 
-	local Arrow = if Sign > 0 then self.Next else self.Previous
-	Theme.Pop(Arrow:FindFirstChildWhichIsA("UIScale") :: UIScale)
-
 	self.OnChanged(self.Options[self.Index].Value)
 end
 

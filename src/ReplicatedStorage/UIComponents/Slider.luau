@@ -4,13 +4,12 @@ local UserInputService = game:GetService("UserInputService")
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 
 -- A bar that picks a number between Min and Max, dragged with the mouse or a finger.
--- The knob grows under the pointer and while dragged; gamepad steps glide to the new value.
+-- Gamepad steps glide to the new value.
 local Slider = {}
 Slider.__index = Slider
 
 -- A gamepad or keyboard press moves the slider by this share of its range, at least one Step.
 local KEY_STEP_SHARE = 0.05
-local KNOB_SCALES = { Idle = 1, Hover = 1.15, Drag = 1.35 }
 
 export type Props = {
 	Value: number,
@@ -28,12 +27,8 @@ export type Slider = typeof(setmetatable(
 		Bar: Frame,
 		Fill: Frame,
 		Knob: Frame,
-		KnobScale: UIScale,
 		ValueLabel: TextLabel,
-		ValueScale: UIScale,
 		OnChanged: (number) -> (),
-		Hovered: boolean,
-		Focused: boolean,
 		Dragging: InputObject?,
 		DragConnections: { RBXScriptConnection },
 	},
@@ -47,22 +42,20 @@ end
 function Slider.new(Props: Props, OnChanged: (number) -> ()): Slider
 	local Container = Theme.Clone("Slider") :: Frame
 	local Bar = Container:WaitForChild("Bar") :: Frame
+	local Fill = Bar:WaitForChild("Fill") :: Frame
 	local Knob = Bar:WaitForChild("Knob") :: Frame
 	local ValueLabel = Container:WaitForChild("Value") :: TextLabel
+	Fill.BackgroundColor3 = Theme.Accent
 
 	local self = setmetatable({
 		Instance = Container,
 		Props = Props,
 		Value = Props.Value,
 		Bar = Bar,
-		Fill = Bar:WaitForChild("Fill") :: Frame,
+		Fill = Fill,
 		Knob = Knob,
-		KnobScale = Knob:FindFirstChildWhichIsA("UIScale") :: UIScale,
 		ValueLabel = ValueLabel,
-		ValueScale = ValueLabel:FindFirstChildWhichIsA("UIScale") :: UIScale,
 		OnChanged = OnChanged,
-		Hovered = false,
-		Focused = false,
 		Dragging = nil,
 		DragConnections = {},
 	}, Slider)
@@ -72,14 +65,6 @@ function Slider.new(Props: Props, OnChanged: (number) -> ()): Slider
 		if IsPointer(Input) and not self.Dragging then
 			self:BeginDrag(Input)
 		end
-	end)
-	HitArea.MouseEnter:Connect(function()
-		self.Hovered = true
-		self:RenderKnob()
-	end)
-	HitArea.MouseLeave:Connect(function()
-		self.Hovered = false
-		self:RenderKnob()
 	end)
 	Container.Destroying:Connect(function()
 		self:EndDrag()
@@ -111,15 +96,6 @@ function Slider.Render(self: Slider, Animate: boolean)
 	self.Knob.Position = KnobPosition
 end
 
-function Slider.RenderKnob(self: Slider)
-	local Scale = if self.Dragging then KNOB_SCALES.Drag
-		elseif self.Hovered or self.Focused then KNOB_SCALES.Hover
-		else KNOB_SCALES.Idle
-
-	Theme.Tween(self.KnobScale, Theme.Spring, { Scale = Scale })
-	Theme.Tween(self.ValueScale, Theme.Spring, { Scale = if self.Dragging then 1.12 else 1 })
-end
-
 function Slider.Snap(self: Slider, Value: number): number
 	local Props = self.Props
 	local Snapped = Props.Min + math.round((Value - Props.Min) / Props.Step) * Props.Step
@@ -140,9 +116,6 @@ function Slider.Change(self: Slider, Value: number)
 
 	self.Value = Snapped
 	self:Render(self.Dragging == nil)
-	if not self.Dragging then
-		Theme.Pop(self.ValueScale, 1.15)
-	end
 	self.OnChanged(Snapped)
 end
 
@@ -150,11 +123,6 @@ function Slider.Step(self: Slider, Direction: number)
 	local Props = self.Props
 	local Amount = math.max(Props.Step, (Props.Max - Props.Min) * KEY_STEP_SHARE)
 	self:Change(self.Value + Amount * math.sign(Direction))
-end
-
-function Slider.SetFocused(self: Slider, Focused: boolean)
-	self.Focused = Focused
-	self:RenderKnob()
 end
 
 function Slider.DragTo(self: Slider, X: number)
@@ -168,7 +136,6 @@ end
 
 function Slider.BeginDrag(self: Slider, Input: InputObject)
 	self.Dragging = Input
-	self:RenderKnob()
 	self:DragTo(Input.Position.X)
 
 	table.insert(self.DragConnections, UserInputService.InputChanged:Connect(function(Changed: InputObject)
@@ -195,10 +162,6 @@ function Slider.EndDrag(self: Slider)
 		Connection:Disconnect()
 	end
 	table.clear(self.DragConnections)
-
-	if self.Knob.Parent then
-		self:RenderKnob()
-	end
 end
 
 return Slider

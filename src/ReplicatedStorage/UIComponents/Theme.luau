@@ -26,7 +26,7 @@ Theme.SurfaceRaised = Color3.fromRGB(42, 42, 42)
 Theme.Track = Color3.fromRGB(64, 64, 64)
 Theme.Text = Color3.fromRGB(240, 240, 240)
 Theme.SubText = Color3.fromRGB(150, 150, 150)
-Theme.Accent = Color3.fromRGB(255, 205, 90)
+Theme.Accent = Color3.fromRGB(160, 131, 82)
 Theme.AccentText = Color3.fromRGB(20, 20, 20)
 Theme.Danger = Color3.fromRGB(235, 87, 87)
 

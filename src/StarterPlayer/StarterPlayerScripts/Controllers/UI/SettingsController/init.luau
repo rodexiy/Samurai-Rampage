@@ -116,13 +116,21 @@ local function CreateControl(Setting: SettingsConfig.Setting): Theme.Control
 			Min = Setting.Min or 0,
 			Max = Setting.Max or 100,
 			Step = Setting.Step or 1,
-			Suffix = Setting.Suffix,
+			Suffix = string.upper(Setting.Suffix or ""),
 		}, OnChanged)
-	elseif Setting.Kind == "Carousel" then
-		return Carousel.new({ Value = Value :: string, Options = Setting.Options or {} }, OnChanged)
 	end
 
-	return Dropdown.new({ Value = Value :: string, Options = Setting.Options or {} }, OnChanged)
+	local Options: { SettingsConfig.Option } = {}
+	for Index, Option in Setting.Options or {} do
+		Options[Index] = { Value = Option.Value, Label = string.upper(Option.Label) }
+	end
+
+	local Props = { Value = Value :: string, Options = Options }
+	if Setting.Kind == "Carousel" then
+		return Carousel.new(Props, OnChanged)
+	end
+
+	return Dropdown.new(Props, OnChanged)
 end
 
 -- A tab of SettingsConfig as a menu page.
@@ -170,10 +178,9 @@ end
 
 local function ScrollIntoView(View: SettingsLayout.Row)
 	local List = Layout.List
-	local Scale = math.max(Layout.Scale.Scale, 0.01)
-	local Top = (View.Button.AbsolutePosition.Y - List.AbsolutePosition.Y) / Scale + List.CanvasPosition.Y
-	local Bottom = Top + View.Button.AbsoluteSize.Y / Scale
-	local Height = List.AbsoluteSize.Y / Scale
+	local Top = View.Button.AbsolutePosition.Y - List.AbsolutePosition.Y + List.CanvasPosition.Y
+	local Bottom = Top + View.Button.AbsoluteSize.Y
+	local Height = List.AbsoluteSize.Y
 	local Margin = 12
 
 	if Top - Margin < List.CanvasPosition.Y then
@@ -229,7 +236,7 @@ local function AddRow(Spec: Page.RowSpec, Direction: number)
 	local View = SettingsLayout.CreateRow(Layout, Spec.Label, Spec.Description, Index)
 	SettingsLayout.PlayRowIn(View, Index, Direction)
 	local Control = Spec.Control
-	Control.Instance.Parent = View.ControlSlot
+	SettingsLayout.AttachControl(View, Control.Instance)
 
 	local Row: Row = { Spec = Spec, Control = Control, View = View }
 	table.insert(Rows, Row)
@@ -271,7 +278,7 @@ local function BuildRows(Direction: number)
 	end
 end
 
-local function SetIcon(Slot: Frame, Input: Enum.KeyCode?)
+local function SetIcon(Slot: GuiObject, Input: Enum.KeyCode?)
 	for _, Child in Slot:GetChildren() do
 		Child:Destroy()
 	end
@@ -372,7 +379,6 @@ end
 
 local function Refresh()
 	local PreviousFocus = Focus
-	SettingsLayout.Fit(Layout, GetDevice() == "Touch")
 	BuildIcons()
 	BuildTabs()
 
@@ -387,7 +393,6 @@ local function ResetTab()
 		ResetArmedUntil = os.clock() + RESET_CONFIRM_TIME
 		Layout.ResetLabel.Text = "PRESS AGAIN TO RESET"
 		Layout.ResetLabel.TextColor3 = Theme.Accent
-		Theme.Pop(Layout.Reset:FindFirstChildWhichIsA("UIScale") :: UIScale, 1.1)
 		task.delay(RESET_CONFIRM_TIME, function()
 			if os.clock() >= ResetArmedUntil then
 				Layout.ResetLabel.Text = "RESET TAB"
@@ -606,7 +611,6 @@ function SettingsController.KnitStart()
 	Layout.Reset.Activated:Connect(ResetTab)
 	Layout.Gui:GetPropertyChangedSignal("Enabled"):Connect(OnEnabledChanged)
 	Layout.Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		SettingsLayout.Fit(Layout, GetDevice() == "Touch")
 		SettingsLayout.MoveIndicator(Layout, TabButtons[TabIndex], false)
 	end)
 	KeybindPage.CaptureChanged:Connect(BuildHints)

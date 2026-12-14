@@ -2,18 +2,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 
--- Finds the parts of the settings menu built in Studio (ReplicatedStorage.Assets.UIS.Menu.Settings),
--- clones its templates and plays its transitions. Sizes are in pixels at the reference height and
--- a UIScale fits them to the screen.
+-- Binds the settings menu built in Studio, clones its templates and plays its transitions.
 local SettingsLayout = {}
 
 export type Layout = {
 	Gui: ScreenGui,
-	Root: CanvasGroup,
-	Scale: UIScale,
+	Root: GuiObject,
 	Content: Frame,
-	Close: TextButton,
-	CloseIcon: Frame,
+	Close: GuiButton,
+	CloseIcon: GuiObject,
 	Tabs: Frame,
 	Indicator: Frame,
 	PreviousTabIcon: Frame,
@@ -34,9 +31,6 @@ export type Row = {
 	ControlSlot: Frame,
 }
 
-local REFERENCE_HEIGHT = 1080
-local TOUCH_REFERENCE_HEIGHT = 620
-local MIN_WIDTH = 1300
 local ICON_SIZE = 36
 local PAGE_SLIDE = 60
 local ROW_SLIDE = 40
@@ -44,6 +38,28 @@ local ROW_STAGGER = 0.025
 local OPEN_RISE = 40
 local MARKER_OVERHANG = 36
 local BODY_TRANSPARENCY = 0.3
+local TEXT_STROKE_COLOR = Color3.fromRGB(12, 12, 12)
+local TEXT_STROKE_THICKNESS = 0.05
+
+local function ApplyTextStroke(Label: TextLabel | TextButton | TextBox)
+	local Stroke: UIStroke? = nil
+	for _, Child in Label:GetChildren() do
+		if Child:IsA("UIStroke") and Child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+			Stroke = Child
+			break
+		end
+	end
+
+	local Outline = Stroke or Instance.new("UIStroke")
+	Outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	Outline.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+	Outline.Thickness = TEXT_STROKE_THICKNESS
+	Outline.Color = TEXT_STROKE_COLOR
+	Outline.Transparency = 0
+	Outline.Enabled = true
+	Outline.Parent = Label
+	Label.TextStrokeTransparency = 1
+end
 
 -- Templates are hidden in Studio so they never draw; clones are shown.
 local function CloneTemplate(Layout: Layout, Name: string): GuiObject
@@ -53,39 +69,39 @@ local function CloneTemplate(Layout: Layout, Name: string): GuiObject
 	return Clone
 end
 
--- Gives a pill button a hover tint and a squash when pressed.
-local function AnimateButton(Button: TextButton)
-	local Scale = Button:FindFirstChildWhichIsA("UIScale") :: UIScale
+local function BindButtonHover(Button: GuiButton)
 	Button.MouseEnter:Connect(function()
 		Theme.Tween(Button, Theme.Fast, { BackgroundColor3 = Theme.Track })
 	end)
 	Button.MouseLeave:Connect(function()
 		Theme.Tween(Button, Theme.Fast, { BackgroundColor3 = Theme.SurfaceRaised })
 	end)
-	Button.Activated:Connect(function()
-		Theme.Pop(Scale, 0.9)
-	end)
 end
 
 function SettingsLayout.Bind(Gui: ScreenGui): Layout
-	local Root = Gui:WaitForChild("Root") :: CanvasGroup
+	local Root = Gui:WaitForChild("Root") :: GuiObject
 	local Content = Root:WaitForChild("Content") :: Frame
 	local TabBar = Content:WaitForChild("TabBar") :: Frame
 	local Page = Content:WaitForChild("Page") :: CanvasGroup
 	local Footer = Content:WaitForChild("Footer") :: Frame
-	local Close = Content:WaitForChild("Close") :: TextButton
+	local Close = Content:WaitForChild("Close") :: GuiButton
 	local Reset = Footer:WaitForChild("Reset") :: TextButton
 
-	AnimateButton(Close)
-	AnimateButton(Reset)
+	for _, Label in Gui:QueryDescendants("TextLabel, TextButton, TextBox") do
+		if Label ~= Close and not Label:IsDescendantOf(Close) then
+			ApplyTextStroke(Label :: TextLabel | TextButton | TextBox)
+		end
+	end
+
+	BindButtonHover(Close)
+	BindButtonHover(Reset)
 
 	return {
 		Gui = Gui,
 		Root = Root,
-		Scale = Root:FindFirstChildWhichIsA("UIScale") :: UIScale,
 		Content = Content,
 		Close = Close,
-		CloseIcon = Close:WaitForChild("Icon") :: Frame,
+		CloseIcon = Close:WaitForChild("Icon") :: GuiObject,
 		Tabs = TabBar:WaitForChild("Tabs") :: Frame,
 		Indicator = Content:WaitForChild("Indicator") :: Frame,
 		PreviousTabIcon = TabBar:WaitForChild("PreviousIcon") :: Frame,
@@ -100,26 +116,16 @@ function SettingsLayout.Bind(Gui: ScreenGui): Layout
 	}
 end
 
--- Fits the menu to the screen: touch screens use a smaller reference so everything is bigger.
-function SettingsLayout.Fit(Layout: Layout, Touch: boolean)
-	local Screen = Layout.Gui.AbsoluteSize
-	if Screen.X <= 0 or Screen.Y <= 0 then
-		return
-	end
-
-	local Reference = if Touch then TOUCH_REFERENCE_HEIGHT else REFERENCE_HEIGHT
-	local Scale = math.min(Screen.Y / Reference, Screen.X / MIN_WIDTH)
-	Layout.Scale.Scale = Scale
-	Layout.Root.Size = UDim2.fromOffset(Screen.X / Scale, Screen.Y / Scale)
-end
-
--- Fades the menu in while its content rises into place.
+-- Slides the content into place and fades the root when it is a CanvasGroup.
 function SettingsLayout.PlayOpen(Layout: Layout)
+	local Root = Layout.Root
 	local Content = Layout.Content
-	Layout.Root.GroupTransparency = 1
 	Content.Position = UDim2.new(0.5, 0, 0, OPEN_RISE)
 
-	Theme.Tween(Layout.Root, Theme.Smooth, { GroupTransparency = 0 })
+	if Root:IsA("CanvasGroup") then
+		Root.GroupTransparency = 1
+		Theme.Tween(Root, Theme.Smooth, { GroupTransparency = 0 })
+	end
 	Theme.Tween(Content, Theme.Smooth, { Position = UDim2.fromScale(0.5, 0) })
 end
 
@@ -169,12 +175,11 @@ function SettingsLayout.MoveIndicator(Layout: Layout, Tab: TextButton?, Animate:
 		return
 	end
 
-	local Scale = math.max(Layout.Scale.Scale, 0.01)
-	local X = (Tab.AbsolutePosition.X - Layout.Content.AbsolutePosition.X) / Scale
-	local Width = Tab.AbsoluteSize.X / Scale
+	local X = Tab.AbsolutePosition.X - Layout.Content.AbsolutePosition.X
+	local Width = Tab.AbsoluteSize.X
 	local Goal = {
-		Position = UDim2.fromOffset(X, Indicator.Position.Y.Offset),
-		Size = UDim2.fromOffset(Width, Indicator.Size.Y.Offset),
+		Position = UDim2.new(UDim.new(0, X), Indicator.Position.Y),
+		Size = UDim2.new(UDim.new(0, Width), Indicator.Size.Y),
 	}
 
 	if Animate then
@@ -192,10 +197,11 @@ function SettingsLayout.CreateRow(Layout: Layout, Label: string, Description: st
 
 	local Body = Button:WaitForChild("Body") :: Frame
 	local Text = Body:WaitForChild("Text") :: Frame
-	local DescriptionLabel = Text:WaitForChild("Description") :: TextLabel;
-	(Text:WaitForChild("Label") :: TextLabel).Text = Label
+	local DescriptionLabel = Text:WaitForChild("Description") :: TextLabel
+	local NameLabel = Text:WaitForChild("Label") :: TextLabel
+	NameLabel.Text = string.upper(Label)
 	if Description then
-		DescriptionLabel.Text = Description
+		DescriptionLabel.Text = string.upper(Description)
 	else
 		DescriptionLabel:Destroy()
 	end
@@ -207,6 +213,17 @@ function SettingsLayout.CreateRow(Layout: Layout, Label: string, Description: st
 		Marker = Body:WaitForChild("Marker") :: Frame,
 		ControlSlot = Body:WaitForChild("Control") :: Frame,
 	}
+end
+
+function SettingsLayout.AttachControl(Row: Row, Control: GuiObject)
+	for _, Descendant in Control:QueryDescendants("TextLabel, TextButton, TextBox") do
+		local Label = Descendant :: TextLabel | TextButton | TextBox
+		local Face = Label.FontFace
+		Label.FontFace = Font.new(Face.Family, Enum.FontWeight.Bold, Face.Style)
+		ApplyTextStroke(Label)
+	end
+
+	Control.Parent = Row.ControlSlot
 end
 
 -- Slides a new row in from the side the page came from, each row a moment after the one above.

@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 
 -- Shows the input bound to an action. Activating it asks for a new input: the outline pulses until
--- the player presses one, a refused input shakes the button, and a new input pops in.
+-- the player presses one, and a refused input shakes the button.
 local KeybindButton = {}
 KeybindButton.__index = KeybindButton
 
@@ -28,7 +28,6 @@ export type KeybindButton = typeof(setmetatable(
 		Value: Input?,
 		Button: TextButton,
 		Stroke: UIStroke,
-		Scale: UIScale,
 		Icon: ImageLabel,
 		Label: TextLabel,
 		Render: (ImageLabel, Input) -> (),
@@ -51,7 +50,6 @@ function KeybindButton.new(Params: Params, OnActivate: () -> ()): KeybindButton
 		Value = Params.Value,
 		Button = Button,
 		Stroke = Button:FindFirstChildWhichIsA("UIStroke") :: UIStroke,
-		Scale = Button:FindFirstChildWhichIsA("UIScale") :: UIScale,
 		Icon = Button:WaitForChild("Icon") :: ImageLabel,
 		Label = Button:WaitForChild("Label") :: TextLabel,
 		Render = Params.Render,
@@ -109,7 +107,6 @@ function KeybindButton.Set(self: KeybindButton, Value: Input?)
 
 	self.Value = Value
 	self:RenderValue()
-	Theme.Pop(self.Scale, 1.15)
 end
 
 function KeybindButton.Step(_self: KeybindButton, _Direction: number) end
@@ -137,7 +134,6 @@ function KeybindButton.SetListening(self: KeybindButton, Listening: boolean)
 	if Listening then
 		self.Stroke.Transparency = 0
 		self.Pulse = Theme.Tween(self.Stroke, PULSE, { Transparency = 0.75 })
-		Theme.Pop(self.Scale, 0.92)
 	else
 		Theme.Tween(self.Stroke, Theme.Fast, { Transparency = 1 })
 	end
