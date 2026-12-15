@@ -31,6 +31,8 @@ type Routine = {
 	SleepExit: CFrame?,
 }
 
+local StageRetrySeconds = 10
+
 local Routines: { [Model]: Routine } = {}
 local NextSchedule: thread?
 local RefreshQueued = false
@@ -140,6 +142,10 @@ local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
 	local SleepFrame = Stage.SleepFrame
 	local ArrivalActivity = if SleepFrame then "Idle" else Definition.Activity
 	if not Visit(Routine, Revision, Stop, ArrivalActivity, Definition.FaceMarker ~= false) then
+		-- A blocked walk is tried again for as long as this is still the NPC's stage.
+		if IsCurrent(Routine, Revision) then
+			task.delay(StageRetrySeconds, RunStage, Routine, Revision, Stage)
+		end
 		return
 	end
 
