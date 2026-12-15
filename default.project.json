@@ -120,6 +120,9 @@
           "$ignoreUnknownInstances": true,
           "Bow": {
             "$path": "src/SoundService/Bow.model.json"
+          },
+          "OneMind": {
+            "$path": "src/SoundService/OneMind.model.json"
           }
         }
       }

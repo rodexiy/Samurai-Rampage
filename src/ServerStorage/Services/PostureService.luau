@@ -19,6 +19,7 @@ local Effects = TalentConfig.Effects
 local BlockSequences: { [Model]: number } = setmetatable({}, { __mode = "k" })
 local PendingBlocks: { [Model]: RBXScriptConnection } = setmetatable({}, { __mode = "k" })
 local BlockObservers: { [Model]: RBXScriptConnection } = setmetatable({}, { __mode = "k" })
+local ParryRefreshAvailable: { [Model]: boolean } = setmetatable({}, { __mode = "k" })
 
 local DebounceService
 local AnimationService
@@ -284,12 +285,17 @@ function PostureService:Clash(First: Model, Second: Model)
 end
 
 function PostureService:Deflected(Character: Model, Attacker: Model, Damage: number, Data: { any })
+	local HadParryWindow = Character:GetAttribute("DeflectTime") == true
 	if Data.ExtendDeflectTime and Character:GetAttribute("Blocking") then
 		DebounceService:AddDebounce(Character, "DeflectTime", Data.ExtendDuration or 0.125)
 	end
 
 	if Character:GetAttribute("ForceField") then
 		return
+	end
+
+	if HadParryWindow and Players:GetPlayerFromCharacter(Character) then
+		ParryRefreshAvailable[Character] = true
 	end
 
 	local IsCounter = false
@@ -417,6 +423,7 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 	Attacker:SetAttribute("ComboCounter", math.max(0, Attacker:GetAttribute("ComboCounter") - 2))
 	DebounceService:RemoveDebounce(Attacker, "ComboDebounce")
 
+	ParryRefreshAvailable[Character] = nil
 	DebounceService:RemoveDebounce(Character, "BlockDebounce")
 
 	DebounceService:AddDebounce(Character, "PostureBreak", TalentService:GetPostureBreakDuration(Character))
@@ -470,9 +477,12 @@ function PostureService:Block(Character: Model, State: boolean): boolean
 		end
 
 		local AlreadyDeflecting = Character:GetAttribute("DeflectTime") == true
-		if not AlreadyDeflecting then
+		local CanRefreshParry = ParryRefreshAvailable[Character] == true
+		ParryRefreshAvailable[Character] = nil
+
+		if CanRefreshParry or not AlreadyDeflecting then
 			local TimeSinceRelease = tick() - (Character:GetAttribute("StopBlockingTick") or 0)
-			if not IsAI and TimeSinceRelease < 0.07 then
+			if not CanRefreshParry and not IsAI and TimeSinceRelease < 0.07 then
 				Character:SetAttribute("AppliedPenality", true)
 			else
 				DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
@@ -545,6 +555,7 @@ function PostureService:RequestBlock(Player: Player, Character: Model, State: bo
 			BlockSequences[Character] = nil
 			PendingBlocks[Character] = nil
 			BlockObservers[Character] = nil
+			ParryRefreshAvailable[Character] = nil
 		end)
 	end
 

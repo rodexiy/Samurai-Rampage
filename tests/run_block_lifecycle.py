@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
     "Server": "src/ServerStorage/Services/PostureService.luau",
+    "Debounce": "src/ServerStorage/Services/DebounceService.luau",
     "Client": "src/StarterPlayer/StarterPlayerScripts/Controllers/BlockController.luau",
     "Kick": "src/StarterPlayer/StarterPlayerScripts/Controllers/KickController.luau",
     "Validate": "src/ReplicatedStorage/Validate.luau",

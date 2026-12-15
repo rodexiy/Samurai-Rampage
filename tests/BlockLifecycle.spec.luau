@@ -86,6 +86,15 @@ return function(Sources: { [string]: string }): string
 	local function Fixture(MovementBindings: boolean?): any
 		local F = { Requests = {}, Results = {}, Jobs = {}, Playing = false, Starts = 0, KickRequests = 0 }
 		local Now = 100
+		local Frame = setmetatable({
+			Position = {},
+			LookVector = {},
+			ToOrientation = function() return 0, 0, 0 end,
+		}, {
+			__mul = function(First: any): any
+				return First
+			end,
+		})
 		local ClientPlayer = Object("Player")
 		local ServerPlayer = Object("Player")
 		local ClientCharacter = Object("Model")
@@ -95,6 +104,11 @@ return function(Sources: { [string]: string }): string
 		ClientPlayer:SetAttribute("FovEffects", true)
 		ClientCharacter:SetAttribute("WeaponEquipped", true)
 		ServerCharacter:SetAttribute("WeaponEquipped", true)
+		ServerCharacter:SetAttribute("Posture", 0)
+		ServerCharacter:SetAttribute("MaxPosture", 100)
+		function ServerCharacter:GetPivot(): any
+			return Frame
+		end
 		for _, Character in { ClientCharacter, ServerCharacter } do
 			Character:SetAttribute("Weapon", "Katana")
 			Character:SetAttribute("DefaultWalkSpeed", 12)
@@ -112,10 +126,12 @@ return function(Sources: { [string]: string }): string
 		local EnumMock = {
 			UserInputState = { Begin = "Begin", End = "End", Cancel = "Cancel" },
 			KeyCode = { F = "F", ButtonL2 = "ButtonL2" }, EasingStyle = { Sine = "Sine" }, EasingDirection = { Out = "Out" },
+			AnimationPriority = { Action3 = "Action3" },
 		}
 		local Noop = setmetatable({}, { __index = function(): any
 			return function() end
 		end })
+		local Debounce
 		local KnitServer = {
 			CreateService = function(Service: any): any
 				return Service
@@ -123,17 +139,27 @@ return function(Sources: { [string]: string }): string
 			CreateSignal = Signal,
 			GetService = function(Name: string): any
 				if Name == "DebounceService" then
-					return { AddDebounce = function(_Self: any, Character: any, Attribute: string, Duration: number)
-						Character:SetAttribute(Attribute, true)
-						table.insert(F.Jobs, { At = Now + Duration, Run = function()
-							Character:SetAttribute(Attribute, false)
-						end })
-					end }
+					return Debounce
 				end
 				if Name == "AnimationService" then
-					return { StopAttackAnimations = function()
-						F.Starts += 1
-					end }
+					return {
+						StopAttackAnimations = function() F.Starts += 1 end,
+						StopAnimationFind = function() end,
+						PlayAnimation = function() return {} end,
+					}
+				end
+				if Name == "WeaponService" then
+					return {
+						GetCombatAnimationFolder = function()
+							return {
+								Deflected = {
+									GetChildren = function()
+										return { {} }
+									end,
+								},
+							}
+						end,
+					}
 				end
 				if Name == "QuestService" then
 					return { CallQuestFunction = function()
@@ -174,9 +200,16 @@ return function(Sources: { [string]: string }): string
 				TweenInfo = { new = function(): any return {} end },
 				UDim2 = { fromScale = function(): any return {} end },
 				Vector3 = { new = function(): any return {} end },
-				task = { spawn = function(Callback: () -> ())
-					Callback()
-				end },
+				CFrame = {
+					new = function() return Frame end,
+					Angles = function() return Frame end,
+				},
+				task = {
+					spawn = function(Callback: () -> ()) Callback() end,
+					delay = function(Duration: number, Callback: () -> ())
+						table.insert(F.Jobs, { At = Now + Duration, Run = Callback })
+					end,
+				},
 				tick = function(): number return Now end,
 				typeof = function(Value: any): string
 					return if type(Value) == "table" and Value.ClassName then "Instance" else typeof(Value)
@@ -187,10 +220,17 @@ return function(Sources: { [string]: string }): string
 			return Chunk()
 		end
 
-		F.Validate = Load(Sources.Validate, KnitServer, Noop)
+		F.Validate = Load(Sources.Validate, KnitServer, {
+			LocalPlayer = ClientPlayer,
+			GetPlayerFromCharacter = function(_Self: any, Character: any)
+				return if Character == ClientPlayer.Character then ClientPlayer
+					elseif Character == ServerPlayer.Character then ServerPlayer else nil
+			end,
+		})
 		local ServerPlayers = { GetPlayerFromCharacter = function(): any
 			return ServerPlayer
 		end }
+		Debounce = Load(Sources.Debounce, KnitServer, ServerPlayers)
 		F.Movement = Load(Sources.Movement, KnitServer, ServerPlayers)
 		if MovementBindings then
 			local CharacterService = Load(Sources.Character, KnitServer, ServerPlayers)
@@ -235,11 +275,22 @@ return function(Sources: { [string]: string }): string
 			end,
 			StopAnimationFind = function() F.Playing = false end,
 		}
+		local Keybinds = {
+			Matches = function(_Self: any, Event: any): boolean return Event.KeyCode == "F" end,
+			IsKeyboardDown = function(): boolean return F.KeyDown == true end,
+			IsGamepadDown = function(): boolean return F.ButtonDown == true end,
+		}
+		local Camera = {
+			GetDefaultFieldOfView = function(): number
+				return 70
+			end,
+		}
 		local KnitClient = {
 			CreateController = function(Controller: any): any return Controller end,
 			GetService = function(Name: string): any return if Name == "KickService" then ClientKick else ClientPosture end,
 			GetController = function(Name: string): any
 				return if Name == "AnimationController" then Animation elseif Name == "DeviceController" then Device
+					elseif Name == "KeybindController" then Keybinds elseif Name == "CameraController" then Camera
 					elseif Name == "BlockController" then F.Client else Noop
 			end,
 		}
@@ -409,6 +460,44 @@ return function(Sources: { [string]: string }): string
 		F:Advance(0.175)
 		Check(F.ServerCharacter:GetAttribute("DeflectTime") == false, "Original parry duration must expire")
 	end
+
+	F = Fixture()
+	F:Press()
+	F:Request()
+	F:Advance(0.10)
+	local ParryResult = F.Server:Deflected(F.ServerCharacter, Object("Model"), 10, { Ranged = true, DontApplyForce = true })
+	Check(ParryResult == "Deflect", "A confirmed parry should grant one refresh")
+	F.Server:Block(F.ServerCharacter, true)
+	F:Release()
+	F:Request()
+	F:Press()
+	F:Request()
+	F:Advance(0.10)
+	Check(F.ServerCharacter:GetAttribute("DeflectTime") == true, "Repress after a parry must survive the old window's expiry")
+	F:Release()
+	F:Request()
+	F:Press()
+	F:Request()
+	F:Advance(0.074)
+	Check(F.ServerCharacter:GetAttribute("DeflectTime") == true, "The refreshed window must last the full 175 ms")
+	F:Advance(0.002)
+	Check(F.ServerCharacter:GetAttribute("DeflectTime") == false, "Repress without another parry must not extend the refreshed window")
+
+	F = Fixture()
+	F:Press()
+	F:Request()
+	F:Advance(0.18)
+	F:Release()
+	F:Request()
+	F:Press()
+	F:Request()
+	Check(F.ServerCharacter:GetAttribute("DeflectTime") == false, "A missed parry still requires 70 ms after release")
+	F:Release()
+	F:Request()
+	F:Advance(0.071)
+	F:Press()
+	F:Request()
+	Check(F.ServerCharacter:GetAttribute("DeflectTime") == true, "A fresh press after the release delay must open a new window")
 
 	F = Fixture()
 	F:SetBoth("BeenDeflected", true)

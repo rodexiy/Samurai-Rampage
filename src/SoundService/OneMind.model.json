@@ -1,0 +1,75 @@
+{
+  "ClassName": "Folder",
+  "Children": [
+    {
+      "Name": "Escorregando",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://114013757676571",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "FirstSlash",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://72530291530237",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "Barrage1",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://94086773543358",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "Barrage2",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://138034833098524",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "Barrage3",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://90512135002275",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "Star",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://110352785166694",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    },
+    {
+      "Name": "FinalSlash",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://120055247658941",
+        "Volume": 0.55,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 150
+      }
+    }
+  ]
+}
