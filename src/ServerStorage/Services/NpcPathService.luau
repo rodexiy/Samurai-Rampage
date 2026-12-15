@@ -119,6 +119,23 @@ local function FindPortal(A: Guide, B: Guide): Vector3?
 	return Vector3.new(Center.X, (Bottom + Top) * 0.5, Center.Z)
 end
 
+-- A sub-folder holding only parts is a set of areas (MainRoad, SmallVillage...) and joins the
+-- network of the folder that holds it; it is still a network on its own when passed in, as the
+-- Ronins do with MainRoad. Sub-folders holding folders are an NPC's route markers.
+local function IsAreaFolder(Child: Instance): boolean
+	if not Child:IsA("Folder") or Child.Name == "FreeMove" then
+		return false
+	end
+
+	local Children = Child:GetChildren()
+	for _, Area in Children do
+		if not Area:IsA("BasePart") then
+			return false
+		end
+	end
+	return #Children > 0
+end
+
 local function BuildNetwork(Folder: Folder): Network
 	local Guides: { Guide } = {}
 	for _, Child in Folder:GetChildren() do
@@ -127,6 +144,10 @@ local function BuildNetwork(Folder: Folder): Network
 		elseif Child:IsA("Folder") and Child.Name == "FreeMove" then
 			for _, Area in Child:QueryDescendants("BasePart") do
 				table.insert(Guides, ReadGuide(Area, true))
+			end
+		elseif IsAreaFolder(Child) then
+			for _, Area in Child:GetChildren() do
+				table.insert(Guides, ReadGuide(Area :: BasePart, false))
 			end
 		end
 	end

@@ -16,6 +16,7 @@ local GeneralCantAttributes = {
 	"PostureBreak",
 	"HeavyDeflect",
 	"Meditating",
+	"Fishing",
 	"RealmEditing",
 	"BeenDeflected",
 	"InCell",

@@ -14,6 +14,8 @@ type State = {
 	Priority: number,
 	Entries: { Binding } | (Holder: Instance) -> { Binding },
 	Watch: { string }?,
+	-- Also refresh when the holder equips or unequips a tool.
+	WatchTools: boolean?,
 }
 
 local GameplayHintsController = Knit.CreateController({ Name = "GameplayHintsController" })
@@ -33,26 +35,30 @@ local function GetRangedHints(Holder: Instance): { Binding }
 	return { Ranged.Draw, Ranged.Cancel, Ranged.Focus, Ranged.Holster }
 end
 
+local function GetToolHints(Holder: Instance): { Binding }
+	local Tool = Holder:FindFirstChildWhichIsA("Tool")
+
+	return if Tool then ControlBindings.GetToolHints(Tool) else {}
+end
+
 -- What the player can do while walking around; drawing the sword expands it into the combat controls.
+-- The held tool's controls come first.
 local function GetBaseHints(Holder: Instance): { Binding }
+	local Hints = table.clone(GetToolHints(Holder))
 	local LockHint = if Holder:GetAttribute("LockedOnEnemy") then Movement.Unlock else Combat.LockOn
 	if Holder:GetAttribute("WeaponEquipped") then
-		return {
-			Combat.Attack, Combat.StrongAttack, Combat.Block, Combat.Roll,
-			Combat.KickClimb, LockHint, Combat.Sheathe,
-		}
+		for _, Binding in { Combat.Attack, Combat.StrongAttack, Combat.Block, Combat.Roll, Combat.KickClimb, LockHint, Combat.Sheathe } do
+			table.insert(Hints, Binding)
+		end
+		return Hints
 	end
 
-	local Hints = {}
 	if LockHint == Movement.Unlock then
 		table.insert(Hints, LockHint)
 	end
-	if Holder:GetAttribute("Weapon") then
-		table.insert(Hints, Combat.EquipWeapon)
-	end
-	if Holder:GetAttribute("Bow") then
-		table.insert(Hints, Combat.Ranged)
-	end
+	-- ControlHintsController hides these when there's no weapon or it can't be drawn right now.
+	table.insert(Hints, Combat.EquipWeapon)
+	table.insert(Hints, Combat.Ranged)
 	table.insert(Hints, Combat.Roll)
 	table.insert(Hints, Menus.ActionWheel)
 	table.insert(Hints, Menus.Hotbar)
@@ -61,7 +67,13 @@ local function GetBaseHints(Holder: Instance): { Binding }
 end
 
 local CHARACTER_STATES: { State } = {
-	{ Id = "Base", Priority = 0, Entries = GetBaseHints, Watch = { "WeaponEquipped", "Weapon", "Bow", "LockedOnEnemy" } },
+	{
+		Id = "Base",
+		Priority = 0,
+		Entries = GetBaseHints,
+		Watch = { "WeaponEquipped", "Weapon", "Bow", "LockedOnEnemy" },
+		WatchTools = true,
+	},
 	{ Id = "Climbing", Attribute = "Climbing", Priority = 3, Entries = { Movement.Climb, Movement.LetGo } },
 	{ Id = "Meditating", Attribute = "Meditating", Priority = 3, Entries = { Movement.StopMeditating } },
 	{ Id = "Ranged", Attribute = "BowEquipped", Priority = 2, Entries = GetRangedHints, Watch = { "Bow" } },
@@ -105,6 +117,15 @@ local function Watch(States: { State }, Holder: Instance)
 		end
 		for _, Attribute in State.Watch or {} do
 			Holder:GetAttributeChangedSignal(Attribute):Connect(Update)
+		end
+		if State.WatchTools then
+			local function OnChild(Child: Instance)
+				if Child:IsA("Tool") then
+					Update()
+				end
+			end
+			Holder.ChildAdded:Connect(OnChild)
+			Holder.ChildRemoved:Connect(OnChild)
 		end
 		Update()
 	end
