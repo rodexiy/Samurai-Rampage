@@ -85,7 +85,6 @@ local function FinishRecovery(Character: Model, State: Handoff)
 	Handoffs[Character] = nil
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid") :: Humanoid
 	Humanoid.AutoRotate = true
-	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, Character:GetAttribute("IsAI") ~= true)
 	Character:SetAttribute("Ragdoll", false)
 	Character:SetAttribute("RagdollRecoveryId", nil)
 	if not State.Player then

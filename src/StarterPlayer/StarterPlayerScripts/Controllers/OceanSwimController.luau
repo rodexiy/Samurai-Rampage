@@ -205,10 +205,10 @@ local function BindCharacter(Character: Model)
 				end
 			end
 			local Speed = (Motion * HORIZONTAL).Magnitude
-			local TargetTrack = if Speed > 1 and MoveTrack then MoveTrack else IdleTrack
+			local TargetTrack = if Jumping then nil elseif Speed > 1 and MoveTrack then MoveTrack else IdleTrack
 			if TargetTrack ~= CurrentTrack then
 				if CurrentTrack then
-					CurrentTrack:Stop(0.2)
+					CurrentTrack:Stop(if Jumping then 0.1 else 0.2)
 				end
 				CurrentTrack = TargetTrack
 				if CurrentTrack then
@@ -247,10 +247,6 @@ local function BindCharacter(Character: Model)
 		local Travel = Motion * DeltaTime - Vector3.yAxis * (workspace.Gravity * DeltaTime * DeltaTime * 0.5)
 		local Hit = workspace:Raycast(Position + Vector3.yAxis * 0.5, Travel - Vector3.yAxis, Params)
 		if Hit and Hit.Material == Enum.Material.Water then
-			-- Enter Terrain water just far enough for the Humanoid to take over.
-			local EntryY = Hit.Position.Y - SWIM_DEPTH
-			local FallSpeed = math.min(-2, (EntryY - Position.Y) / DeltaTime)
-			Root.AssemblyLinearVelocity = Motion * HORIZONTAL + Vector3.yAxis * math.max(Motion.Y, FallSpeed)
 			return
 		end
 
@@ -267,28 +263,7 @@ local function BindCharacter(Character: Model)
 		end
 	end
 
-	local function BoostTerrainJump(Previous: Enum.HumanoidStateType, Current: Enum.HumanoidStateType)
-		if Previous ~= Enum.HumanoidStateType.Swimming or Current ~= Enum.HumanoidStateType.Jumping then
-			return
-		end
-
-		-- Let the Humanoid apply its native jump before increasing the upward speed.
-		RunService.PostSimulation:Once(function()
-			if Player.Character ~= Character or Humanoid:GetState() ~= Enum.HumanoidStateType.Jumping
-				or not CanSwim(Character, Humanoid, Root) then
-				return
-			end
-
-			local Motion = Root.AssemblyLinearVelocity
-			local Lift = GetSwimJumpSpeed(Humanoid)
-			if Motion.Y > 0 and Motion.Y < Lift then
-				Root.AssemblyLinearVelocity = Motion * HORIZONTAL + Vector3.yAxis * Lift
-			end
-		end)
-	end
-
 	table.insert(Connections, RunService.PreSimulation:Connect(CheckEntry))
-	table.insert(Connections, Humanoid.StateChanged:Connect(BoostTerrainJump))
 	for _, Attribute in IncompatibleAttributes do
 		table.insert(Connections, Character:GetAttributeChangedSignal(Attribute):Connect(Refresh))
 	end

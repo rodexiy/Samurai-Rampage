@@ -14,6 +14,26 @@
           "$className": "Folder",
           "$ignoreUnknownInstances": true
         },
+        "Presets": {
+          "$className": "Configuration",
+          "$ignoreUnknownInstances": true,
+          "Default": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "swim": {
+              "$className": "Animation",
+              "$properties": {
+                "AnimationId": "rbxassetid://113162360431608"
+              }
+            },
+            "swimidle": {
+              "$className": "Animation",
+              "$properties": {
+                "AnimationId": "rbxassetid://113162360431608"
+              }
+            }
+          }
+        },
         "Animals": {
           "$path": "assets/animals"
         }

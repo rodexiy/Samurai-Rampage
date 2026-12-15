@@ -1,9 +1,14 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
-Knit.OnStart():await()
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local Character = script.Parent
+local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
+Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+
+Knit.OnStart():await()
+
 local RootPart = Character:WaitForChild("HumanoidRootPart")
-local Humanoid = Character:WaitForChild("Humanoid")
 
 local Controllers = {}
 
@@ -15,7 +20,6 @@ Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
 
 local Player = game.Players.LocalPlayer
 Player.CameraMaxZoomDistance = 24

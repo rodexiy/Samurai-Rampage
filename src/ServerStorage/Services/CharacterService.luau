@@ -476,7 +476,7 @@ function CharacterService:SetStates(Character: Model)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, Character:GetAttribute("IsAI") ~= true)
+	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
 end
 
 function CharacterService:EnableForceField(Character: Model, state: boolean)
