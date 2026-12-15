@@ -24,9 +24,6 @@ local function PrepareRig(Character: Model)
 end
 
 local BedsideOffset = CFrame.new(0, 0, 4)
--- The remedies marker is on the low table, which she can't walk onto; she stops at the cushion
--- in front of it.
-local RemediesSeatOffset = CFrame.new(0, 0, 4.5)
 
 local Definition: Types.Definition = {
 	ModelNames = { "Takehime", "Taki-hime", "Take-Hime" },
@@ -64,7 +61,6 @@ local Definition: Types.Definition = {
 			Activity = "PreparingRemedies",
 			Marker = "PreparingRemedies",
 			MarkerAliases = { "Preparing remedies" },
-			LocalOffset = RemediesSeatOffset,
 		},
 		{
 			Minute = 11 * 60,
@@ -76,7 +72,6 @@ local Definition: Types.Definition = {
 			Activity = "Idle",
 			Marker = "PreparingRemedies",
 			MarkerAliases = { "Preparing remedies" },
-			LocalOffset = RemediesSeatOffset,
 		},
 		{
 			Minute = 20 * 60,
