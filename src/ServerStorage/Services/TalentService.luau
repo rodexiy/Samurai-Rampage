@@ -10,6 +10,7 @@ local SkillTreeService
 local StaminaService
 local DebounceService
 local AnimationService
+local HitboxService
 local States: { [Model]: any } = setmetatable({}, { __mode = "k" })
 
 type AttackState = {
@@ -53,7 +54,7 @@ function TalentService:Step(Character: Model, Distance: number)
 	Params.FilterDescendantsInstances = { Character }
 	Params.RespectCanCollide = true
 	local Clearance = math.max(Root.Size.X, Root.Size.Z) / 2 + 0.2
-	local Hit = workspace:Raycast(Root.Position, Direction * (Distance + Clearance), Params)
+	local Hit = HitboxService:LayerRaycast(Character, Root.Position, Direction * (Distance + Clearance), Params)
 	if Hit then
 		Distance = math.min(Distance, math.max(0, Hit.Distance - Clearance))
 	end
@@ -301,6 +302,7 @@ function TalentService.KnitInit()
 	StaminaService = Knit.GetService("StaminaService")
 	DebounceService = Knit.GetService("DebounceService")
 	AnimationService = Knit.GetService("AnimationService")
+	HitboxService = Knit.GetService("HitboxService")
 end
 
 function TalentService.KnitStart()

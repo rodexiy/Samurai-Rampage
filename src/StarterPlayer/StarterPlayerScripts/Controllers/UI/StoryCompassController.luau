@@ -1,7 +1,9 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local StoryCompassController = Knit.CreateController({
 	Name = "StoryCompassController",
@@ -274,7 +276,7 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 		end
 
 		local Position = GetWorldPosition(Target)
-		if not Position or Target.Name:find("DONTSHOW") then
+		if not Position or Target.Name:find("DONTSHOW") or not LayerUtil.CanLocalPlayerSee(Target) then
 			continue
 		end
 

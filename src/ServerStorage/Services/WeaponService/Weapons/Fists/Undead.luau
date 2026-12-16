@@ -13,6 +13,7 @@ local AnimationService = Knit.GetService("AnimationService")
 local ExecutionService = Knit.GetService("ExecutionService")
 local HitService = Knit.GetService("HitService")
 local DamageService = Knit.GetService("DamageService")
+local LayerService = Knit.GetService("LayerService")
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
@@ -56,6 +57,7 @@ Undead.Attack = function(Attacker: Model, Data: { any })
 
 	local StartTime = tick()
 	local AttackDuration = AttackAnimation.Length
+	local AttackLayer = LayerService:GetLayer(Attacker)
 
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost")
 
@@ -128,6 +130,7 @@ Undead.Attack = function(Attacker: Model, Data: { any })
 			Cancel,
 			{
 				HandHitbox = M1Animation:GetAttribute("HandHitbox"),
+				Layer = AttackLayer,
 			}
 		)
 	end)
@@ -145,6 +148,7 @@ Undead.StrongAttack = function(Attacker: Model, _Data: { any })
 	local AttackDuration = AttackAnimation.Length
 	local M2Config = GetM2Config(Attacker)
 	local AttackDelay = (M2Config and (M2Config.HitboxDelay or M2Config.Delay)) or AttackDuration * 0.35
+	local AttackLayer = LayerService:GetLayer(Attacker)
 
 	local Damage = Attacker:GetAttribute("SwordDamage") * 2
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost") * 2
@@ -206,6 +210,7 @@ Undead.StrongAttack = function(Attacker: Model, _Data: { any })
 				Cancel,
 				{
 					HandHitbox = HandHitbox,
+					Layer = AttackLayer,
 				}
 			)
 

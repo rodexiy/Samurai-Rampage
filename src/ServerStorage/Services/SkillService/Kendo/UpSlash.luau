@@ -75,6 +75,7 @@ function UpSlash.Release(Attacker: Model, Data: { any })
 		HitboxService:CreatePartHitbox(Attacker, {
 			Size = Vector3.new(1.5, 8.5, 8.5),
 			CFrame = Attacker:GetPivot() * CFrame.new(0, 0, -4) * CFrame.Angles(0, 0, math.rad(-45)),
+			Layer = Data.Layer,
 		}, function(Character: Model)
 			local Damage = DamageService:CalculateDamage(Attacker, Character, 10, { "Weapon" })
 			task.delay((Character:GetAttribute("Ping") or 0), function()

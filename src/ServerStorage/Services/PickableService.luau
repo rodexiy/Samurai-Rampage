@@ -1,6 +1,8 @@
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(game.ReplicatedStorage.Packages.Knit)
 local Items = require(game.ReplicatedStorage.Shared.Index.Items)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local PickableService = Knit.CreateService({
 	Name = "PickableService",
@@ -12,6 +14,7 @@ local InventoryService
 local RenderService
 local DebounceService
 local QuestService
+local LayerService
 
 local PICK_ANIMATION_DURATION = 1
 local PICK_PROMPT_NAME = "PickPrompt"
@@ -40,12 +43,17 @@ local Pickables = {
 }
 
 function PickableService:Pick(Player: Player, Pickable: Model)
+	if not LayerService:CanInteract(Player, Pickable) then
+		return
+	end
+
 	task.spawn(function()
 		if Pickable.Parent == nil then
 			return
 		end
 
 		local OldParent = Pickable.Parent
+		local Layer = LayerService:GetLayer(Pickable)
 
 		Pickable.Parent = nil
 
@@ -79,6 +87,11 @@ function PickableService:Pick(Player: Player, Pickable: Model)
 		end)
 		task.wait(RespawnTime)
 
+		-- A private copy is destroyed with its Layer and must not come back.
+		if Layer ~= nil and LayerService:GetLayer(Pickable) == nil then
+			return
+		end
+
 		Pickable.Parent = OldParent
 
 	end)
@@ -109,6 +122,14 @@ function PickableService:BindPickable(Pickable: Model)
 	Prompt:SetAttribute("Rarity", Rarity)
 end
 
+-- Pickables placed in the map belong to the public world. Private copies are registered in their
+-- own Layer (LayerService:RegisterTemporaryEntity) before they enter the Workspace and keep it.
+function PickableService:RegisterPickable(Pickable: Instance)
+	if LayerService:GetLayer(Pickable) == nil then
+		LayerService:SetLayer(Pickable, LayerUtil.PublicLayerId)
+	end
+end
+
 function PickableService.KnitInit()
 	for _, Pickable in CollectionService:GetTagged("Pickable") do
 		PickableService:BindPickable(Pickable)
@@ -133,6 +154,15 @@ function PickableService.KnitStart()
 	RenderService = Knit.GetService("RenderService")
 	DebounceService = Knit.GetService("DebounceService")
 	QuestService = Knit.GetService("QuestService")
+	LayerService = Knit.GetService("LayerService")
+
+	-- Layer 0 only exists once every KnitInit has run, so classification happens here.
+	for _, Pickable in CollectionService:GetTagged("Pickable") do
+		PickableService:RegisterPickable(Pickable)
+	end
+	CollectionService:GetInstanceAddedSignal("Pickable"):Connect(function(Pickable: Instance)
+		PickableService:RegisterPickable(Pickable)
+	end)
 end
 
 return PickableService

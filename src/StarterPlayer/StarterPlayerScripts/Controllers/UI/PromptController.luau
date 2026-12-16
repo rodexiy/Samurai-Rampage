@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local PromptController = Knit.CreateController({ Name = "PromptController" })
 
@@ -159,7 +160,7 @@ function PromptController.KnitStart()
 			for Index = #ShownPrompts, 1, -1 do
 				local Prompt = ShownPrompts[Index]
 				local Target = GetTarget(Prompt)
-				if Target and Prompt.Enabled and Prompt:IsDescendantOf(workspace) then
+				if Target and Prompt.Enabled and Prompt:IsDescendantOf(workspace) and LayerUtil.CanLocalPlayerSee(Prompt) then
 					if Prompt ~= CurrentPrompt or Target ~= Billboard.Adornee then
 						HidePrompt()
 						ShowPrompt(Prompt, Target)
@@ -181,7 +182,7 @@ function PromptController.KnitStart()
 
 	Button.InputBegan:Connect(function(Input: InputObject)
 		local Prompt = CurrentPrompt
-		if not Prompt or HeldInput or not Billboard.Enabled or not Prompt.Enabled then
+		if not Prompt or HeldInput or not Billboard.Enabled or not Prompt.Enabled or not LayerUtil.CanLocalPlayerSee(Prompt) then
 			return
 		end
 

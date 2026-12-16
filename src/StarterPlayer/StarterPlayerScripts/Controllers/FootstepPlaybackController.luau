@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local FootstepConfig = require(ReplicatedStorage.Shared.FootstepConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local FootstepPlaybackController = {}
 local Randomizer = Random.new()
@@ -164,7 +165,8 @@ function FootstepPlaybackController.CanStep(State: State, Listener: Vector3, Now
 	if not Character:IsDescendantOf(workspace) or State.Root ~= Character.PrimaryPart or State.Root.Anchored
 		or State.Humanoid.Health <= 0 or State.Humanoid.Sit or State.Humanoid.PlatformStand
 		or (State.Root.Position - Listener).Magnitude > FootstepConfig.AudibleDistance
-		or Now - State.LastStep < FootstepConfig.MinimumStepInterval then
+		or Now - State.LastStep < FootstepConfig.MinimumStepInterval
+		or not LayerUtil.CanLocalPlayerSee(Character) then
 		return false
 	end
 
@@ -291,7 +293,8 @@ end
 function FootstepPlaybackController.PlayArmor(State: State, Listener: Vector3): boolean
 	if not State.Character:GetAttribute("HasMetalArmor") or not State.Character:IsDescendantOf(workspace)
 		or State.Root ~= State.Character.PrimaryPart
-		or (State.Root.Position - Listener).Magnitude > FootstepConfig.AudibleDistance then
+		or (State.Root.Position - Listener).Magnitude > FootstepConfig.AudibleDistance
+		or not LayerUtil.CanLocalPlayerSee(State.Character) then
 		return false
 	end
 

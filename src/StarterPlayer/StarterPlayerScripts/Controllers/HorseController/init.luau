@@ -9,6 +9,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local HorseGrounding = require(ReplicatedStorage.Shared.HorseGrounding)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local HorseSteeringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseSteeringController)
 local HorseGaitController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseGaitController)
 local HorseAvoidanceController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseAvoidanceController)
@@ -39,6 +40,7 @@ local function UpdatePrompt(Model: Model)
 		local Slot = if OwnHorse then "RiderUserId" else "PassengerUserId"
 		Prompt.ActionText = if OwnHorse then "Mount" else ""
 		Prompt.Enabled = MountedHorse == nil and Owner ~= nil and Model:GetAttribute(Slot) == nil
+			and LayerUtil.CanLocalPlayerSee(Model)
 	end
 end
 
@@ -150,6 +152,7 @@ local function TrackHorse(Instance: Instance)
 		Model:GetAttributeChangedSignal("OwnerUserId"):Connect(Update),
 		Model:GetAttributeChangedSignal("RiderUserId"):Connect(Update),
 		Model:GetAttributeChangedSignal("PassengerUserId"):Connect(Update),
+		Model:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(Update),
 		Model:GetPropertyChangedSignal("PrimaryPart"):Connect(Update),
 	}
 	HorseConnections[Model] = Connections
@@ -278,6 +281,11 @@ function HorseController.KnitStart()
 
 	LocalPlayer.CharacterRemoving:Connect(function()
 		SetMountedHorse(nil)
+	end)
+	LocalPlayer:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(function()
+		for Horse in HorseConnections do
+			UpdatePrompt(Horse)
+		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(ShiftKeys)

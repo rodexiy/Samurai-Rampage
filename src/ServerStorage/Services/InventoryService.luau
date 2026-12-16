@@ -30,6 +30,7 @@ local StanceService
 local BowService
 local InventoryGridService
 local FloorDropService
+local LayerService
 local InventoryStackService
 
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
@@ -517,7 +518,7 @@ function InventoryService:DropItem(
 	end
 
 	local Position = Root.Position + Root.CFrame.LookVector * 4
-	if not FloorDropService:DropInventoryItem(Raw, Amount, Position) then
+	if not FloorDropService:DropInventoryItem(Raw, Amount, Position, LayerService:GetLayer(Player)) then
 		return false, "The item could not be dropped."
 	end
 	self:RemoveItemFromPlayer(Player, Raw.Name, Amount, false, ItemName)
@@ -950,6 +951,7 @@ function InventoryService.KnitInit()
 	BowService = Knit.GetService("BowService")
 	InventoryGridService = Knit.GetService("InventoryGridService")
 	FloorDropService = Knit.GetService("FloorDropService")
+	LayerService = Knit.GetService("LayerService")
 	InventoryStackService = Knit.GetService("InventoryStackService")
 end
 

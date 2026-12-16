@@ -10,8 +10,13 @@ local CarryService = Knit.CreateService({
 
 local CharacterService
 local WeldService
+local LayerService
 
 function CarryService:Carry(Carrier : Model, Carried : Model)
+    if not LayerService:CanInteract(Carrier, Carried) then
+        return
+    end
+
     local Offset = CFrame.new(0, 0, 1)
     local CarriedOBV = Instance.new("ObjectValue", Carrier)
     CarriedOBV.Name = "Carried"
@@ -68,6 +73,7 @@ end
 function CarryService.KnitInit() 
     CharacterService = Knit.GetService("CharacterService")
     WeldService = Knit.GetService("WeldService")
+    LayerService = Knit.GetService("LayerService")
     
     CarryService.Client.Release:Connect(function(Player : Player)
         local Character = Player.Character or Player.CharacterAdded:Wait()

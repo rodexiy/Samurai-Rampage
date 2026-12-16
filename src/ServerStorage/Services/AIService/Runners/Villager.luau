@@ -31,6 +31,7 @@ local Paths: Folder
 local Wander: Wander = DefaultWander
 
 local CrimeService
+local FinderService
 local NpcCrowdService
 local NpcPathService
 
@@ -112,6 +113,10 @@ end
 
 -- An attack is a crime CrimeService spreads; one that is not (a guard's stray hit) still scares.
 local function OnAttacked(Attacker: Model)
+	if not FinderService:IsValidTarget(Character, Attacker) then
+		return
+	end
+
 	if not CrimeService:Report(Character, Attacker) then
 		Flee(Attacker:GetPivot().Position)
 	end
@@ -119,6 +124,7 @@ end
 
 function Villager.Start(Config: { Wander: Wander? })
 	CrimeService = Knit.GetService("CrimeService")
+	FinderService = Knit.GetService("FinderService")
 	NpcCrowdService = Knit.GetService("NpcCrowdService")
 	NpcPathService = Knit.GetService("NpcPathService")
 

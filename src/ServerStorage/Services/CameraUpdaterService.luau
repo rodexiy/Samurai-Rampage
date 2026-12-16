@@ -7,6 +7,7 @@ local CameraReplication = require(ReplicatedStorage.Shared.CameraReplication)
 local CameraUpdaterService = Knit.CreateService({ Name = "CameraUpdaterService", Client = {} })
 local CameraEvent: UnreliableRemoteEvent
 local LastUpdate: { [Player]: number } = {}
+local LayerService
 
 function CameraUpdaterService:UpdateCamera(Player: Player, Camera: any, Movement: any, Active: any)
 	local Now = os.clock()
@@ -25,7 +26,7 @@ function CameraUpdaterService:UpdateCamera(Player: Player, Camera: any, Movement
 
 	-- Identity and proximity come from server-owned player/character references.
 	local ServerTime = workspace:GetServerTimeNow()
-	for _, Observer in Players:GetPlayers() do
+	for _, Observer in LayerService:GetObservers(Player) do
 		local ObserverCharacter = Observer.Character
 		local ObserverRoot = ObserverCharacter and ObserverCharacter.PrimaryPart
 		if Observer ~= Player and ObserverRoot and ObserverRoot:IsDescendantOf(workspace)
@@ -36,6 +37,8 @@ function CameraUpdaterService:UpdateCamera(Player: Player, Camera: any, Movement
 end
 
 function CameraUpdaterService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
+
 	local Public = ReplicatedStorage.Assets:FindFirstChild("Public")
 	if not Public then
 		Public = Instance.new("Folder")

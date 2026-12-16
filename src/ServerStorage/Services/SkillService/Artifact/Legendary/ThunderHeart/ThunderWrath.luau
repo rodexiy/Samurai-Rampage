@@ -39,7 +39,7 @@ function ThunderWrath.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	end)
 end
 
-function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
+function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame, Layer: number? })
 	if Validate:IsInDialog(Character)
 		or (SkillService:GetSkillState(Character, "ThunderWrath") ~= "Charged" and not Character:GetAttribute("IsAI")) then
 		return
@@ -57,7 +57,7 @@ function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
 	)
 
 	local MaxPosition = SkillService:GetPositionInRange(Data.RootCFrame.Position, Data.MousePosition, 80)
-	local End = SkillService:GetGroundInMousePosition(MaxPosition) or MaxPosition
+	local End = SkillService:GetGroundInMousePosition(MaxPosition, nil, Character) or MaxPosition
 
 	RenderService:RenderNearby("ThunderWrath", "Strike", { Attacker = Character, End = End }, End)
 
@@ -69,6 +69,7 @@ function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
 		Size = Size,
 		DontWeld = true,
 		Frames = 5,
+		Layer = Data.Layer,
 	}, function(Enemy: Model)
 		RenderService:RenderForPlayer(Enemy, "Combat", "IncomingHit", { Character = Character })
 	end)
@@ -81,8 +82,14 @@ function ThunderWrath.Strike(Character: Model, Data: { RootCFrame: CFrame })
 			Size = Size,
 			DontWeld = true,
 			Frames = 5,
+			Layer = Data.Layer,
 		}, function(Enemy: Model)
 			task.delay(LagCompensationService:GetCompensation(Enemy), function()
+				-- The buff below does not go through HitService, so the delayed hit is checked here.
+				if not HitboxService:CanHit(Character, Enemy, Data.Layer) then
+					return
+				end
+
 				local Damage = DamageService:CalculateDamage(Character, Enemy, 10, { "Artifact" })
 				HitService:NormalHit(Enemy, Character, Damage, { By = "Skill", DontApplyForce = true, Ranged = true })
 				BuffService:AddBuff(Enemy, "Electrified", "Electrified", 0, 0.5, "int")

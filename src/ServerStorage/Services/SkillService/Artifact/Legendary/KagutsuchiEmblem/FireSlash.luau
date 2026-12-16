@@ -55,6 +55,7 @@ function FireSlash.Release(Attacker: Model, Data: { any })
 			CFrame = RootCFrame,
 			DontWeld = true,
 			Hitted = Hitted,
+			Layer = Data.Layer,
 		}, function(Enemy: Model)
 			task.delay(LagCompensationService:GetCompensation(Enemy), function()
 				task.defer(function()

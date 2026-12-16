@@ -4,6 +4,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
+local LayerRaycast = require(ReplicatedStorage.Shared.Utils.LayerRaycast)
 
 local HitboxService = Knit.CreateService({
 	Name = "HitboxService",
@@ -13,9 +14,58 @@ local HitboxService = Knit.CreateService({
 local WeaponService
 local DebounceService
 local AnimalService
+local LayerService
 
-function HitboxService:GetHumanoidsInTable(tabela)
+-- Layer rule of an attack. Layer is the one captured when the attack started: the attacker must still
+-- be in it and the target must exist for it, so a delayed hit never follows its caster to another Layer.
+function HitboxService:CanHit(Attacker: Player | Instance, Target: Instance, Layer: number?): boolean
+	if Layer ~= nil then
+		local Current = LayerService:GetLayer(Attacker)
+		if (Current ~= nil and Current ~= Layer) or not LayerService:IsVisibleToLayer(Layer, Target) then
+			return false
+		end
+	end
+
+	return LayerService:CanInteract(Attacker, Target)
+end
+
+-- Rule for casts made on behalf of Source: the acting instance, or a Layer id captured earlier.
+function HitboxService:GetLayerFilter(Source: Instance | number): LayerRaycast.CanHit
+	if typeof(Source) == "number" then
+		return function(Target: Instance): boolean
+			return LayerService:IsVisibleToLayer(Source, Target)
+		end
+	end
+
+	return function(Target: Instance): boolean
+		return LayerService:CanInteract(Source, Target)
+	end
+end
+
+-- Exclude-filtered raycast that goes through entities Source cannot interact with.
+function HitboxService:LayerRaycast(
+	Source: Instance | number,
+	Origin: Vector3,
+	Direction: Vector3,
+	Params: RaycastParams
+): RaycastResult?
+	return LayerRaycast.Raycast(Origin, Direction, Params, self:GetLayerFilter(Source))
+end
+
+function HitboxService:LayerBlockcast(
+	Source: Instance | number,
+	Frame: CFrame,
+	Size: Vector3,
+	Direction: Vector3,
+	Params: RaycastParams
+): RaycastResult?
+	return LayerRaycast.Blockcast(Frame, Size, Direction, Params, self:GetLayerFilter(Source))
+end
+
+-- Observer, when given, drops the characters it cannot interact with because of their Layer.
+function HitboxService:GetHumanoidsInTable(tabela, Observer: (Player | Instance)?)
 	local Characters = {}
+	local Rejected: { [Model]: boolean } = {}
 
 	for i, v: BasePart in tabela do
 		local Character = v:FindFirstAncestorWhichIsA("Model")
@@ -25,7 +75,11 @@ function HitboxService:GetHumanoidsInTable(tabela)
 		if not Character:FindFirstChild("Humanoid") then
 			continue
 		end
-		if table.find(Characters, Character) then
+		if table.find(Characters, Character) or Rejected[Character] then
+			continue
+		end
+		if Observer and not LayerService:CanInteract(Observer, Character) then
+			Rejected[Character] = true
 			continue
 		end
 
@@ -34,11 +88,11 @@ function HitboxService:GetHumanoidsInTable(tabela)
 
 	return Characters
 end
-function HitboxService.Client:GetHumanoidsInTable(_, table)
-	return self.Server:GetHumanoidsInTable(table)
+function HitboxService.Client:GetHumanoidsInTable(Player: Player, table)
+	return self.Server:GetHumanoidsInTable(table, Player)
 end
 
-function HitboxService:GetCharactersInBoxArea(cframe, size, Params)
+function HitboxService:GetCharactersInBoxArea(cframe, size, Params, Observer: (Player | Instance)?)
 	local Params = Params or OverlapParams.new()
 
 	if not cframe then
@@ -50,19 +104,19 @@ function HitboxService:GetCharactersInBoxArea(cframe, size, Params)
 
 	local Parts = game.Workspace:GetPartBoundsInBox(cframe, size, Params)
 
-	local Characters = HitboxService:GetHumanoidsInTable(Parts)
+	local Characters = HitboxService:GetHumanoidsInTable(Parts, Observer)
 
 	return Characters
 end
-function HitboxService:GetCharactersInPart(part: Part, Params: OverlapParams)
+function HitboxService:GetCharactersInPart(part: Part, Params: OverlapParams, Observer: (Player | Instance)?)
 	local Params = Params or OverlapParams.new()
 	local Parts = game.Workspace:GetPartsInPart(part, Params)
-	local Characters = HitboxService:GetHumanoidsInTable(Parts)
+	local Characters = HitboxService:GetHumanoidsInTable(Parts, Observer)
 	return Characters
 end
 
 function HitboxService.Client:GetCharactersInBoxArea(player, cframe, size, Params)
-	return self.Server:GetCharactersInRoundArea(cframe, size, Params)
+	return self.Server:GetCharactersInBoxArea(cframe, size, Params, player)
 end
 
 function HitboxService:LoadR6Hitbox(Character: Model)
@@ -94,7 +148,7 @@ end
 
 local Params = OverlapParams.new()
 Params.FilterType = Enum.RaycastFilterType.Include
-function HitboxService:GetCharactersInCircleArea(position, radius)
+function HitboxService:GetCharactersInCircleArea(position, radius, Observer: (Player | Instance)?)
 	Params.FilterDescendantsInstances = { CollectionService:GetTagged("HitboxDetectable") }
 
 	if not position then
@@ -106,12 +160,12 @@ function HitboxService:GetCharactersInCircleArea(position, radius)
 
 	local Parts = game.Workspace:GetPartBoundsInRadius(position, radius, Params)
 
-	local Characters = HitboxService:GetHumanoidsInTable(Parts)
+	local Characters = HitboxService:GetHumanoidsInTable(Parts, Observer)
 
 	return Characters
 end
-function HitboxService.Client:GetCharactersInCircleArea(player, position, radius, Params)
-	return self.Server:GetCharactersInCircleArea(position, radius, Params)
+function HitboxService.Client:GetCharactersInCircleArea(player, position, radius)
+	return self.Server:GetCharactersInCircleArea(position, radius, player)
 end
 
 type HitboxData = {
@@ -122,6 +176,8 @@ type HitboxData = {
 	DontWeld: boolean,
 	IgnoreCheck: boolean,
 	AnimalDamage: (() -> number)?,
+	-- Layer the attack started in, for hitboxes created after a delay. See HitboxService:CanHit.
+	Layer: number?,
 }
 
 local function GetAttackFilter(IncludeAnimals: boolean): { Instance }
@@ -132,6 +188,18 @@ local function GetAttackFilter(IncludeAnimals: boolean): { Instance }
 	end
 
 	return Included
+end
+
+-- Stops an Include-filtered hitbox from detecting an entity, so it no longer shields what is behind it.
+local function RemoveFromFilter(RayParams: RaycastParams, Entity: Instance)
+	local Kept: { Instance } = {}
+	for _, Item in RayParams.FilterDescendantsInstances do
+		if Item ~= Entity and not Item:IsDescendantOf(Entity) then
+			table.insert(Kept, Item)
+		end
+	end
+
+	RayParams.FilterDescendantsInstances = Kept
 end
 
 function HitboxService:CreateHitbox(Character: Model, HitboxSize: Vector3, CheckFrames: number, callback)
@@ -145,7 +213,8 @@ function HitboxService:CreateHitbox(Character: Model, HitboxSize: Vector3, Check
 			local Hitbox = HitboxService:GetCharactersInBoxArea(
 				RootPart.CFrame * CFrame.new(0, 0, -(HitboxSize.Z / 2)),
 				HitboxSize,
-				Params
+				Params,
+				Character
 			)
 
 			for i, char in ipairs(Hitbox) do
@@ -245,6 +314,9 @@ function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?,
 				if table.find(Hitted, char) then
 					continue
 				end
+				if not HitboxService:CanHit(Character, char, HitboxData.Layer) then
+					continue
+				end
 
 				if not HitboxData.IgnoreCheck then
 					if not Check(Character) then
@@ -319,6 +391,9 @@ function HitboxService:CreateCircleHitbox(Character: Model, HitboxData: HitboxDa
 				if table.find(Hitted, char) then
 					continue
 				end
+				if not HitboxService:CanHit(Character, char, HitboxData.Layer) then
+					continue
+				end
 				if not HitboxData.IgnoreCheck then
 					if not Check(Character) then
 						break
@@ -354,7 +429,7 @@ function HitboxService:RaycastHitbox(Attacker: Model, Duration: number, callback
 	Hitbox:HitStart(Duration)
 
 	Hitbox.OnHit:Connect(function(hit, humanoid)
-		if humanoid.Parent == Attacker then
+		if humanoid.Parent == Attacker or not HitboxService:CanHit(Attacker, humanoid.Parent) then
 			return
 		end
 
@@ -377,6 +452,7 @@ function HitboxService:CharacterRaycastHitbox(
 	local Data = Settings or {}
 	local HandHitbox = Data.HandHitbox
 	local CanContinue: (() -> boolean)? = Data.CanContinue
+	local Layer: number? = Data.Layer
 	local Assets = Character:FindFirstChild("Assets")
 	local WeaponFolder = Assets and Assets:FindFirstChild("Weapon")
 	if not WeaponFolder then
@@ -451,6 +527,11 @@ function HitboxService:CharacterRaycastHitbox(
 			return
 		end
 
+		if not HitboxService:CanHit(Character, hit, Layer) then
+			RemoveFromFilter(RayParams, LayerService:GetEntity(hit) or hit)
+			return
+		end
+
 		if AnimalDamage and hit:HasTag(AnimalConfig.RootTag) then
 			if ShouldCancel() then
 				DisconnectAll(true)
@@ -502,6 +583,7 @@ function HitboxService.KnitInit()
 	WeaponService = Knit.GetService("WeaponService")
 	DebounceService = Knit.GetService("DebounceService")
 	AnimalService = Knit.GetService("AnimalService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function HitboxService.KnitStart() end

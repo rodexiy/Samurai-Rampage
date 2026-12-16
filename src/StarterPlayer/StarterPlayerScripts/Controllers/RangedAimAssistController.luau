@@ -8,6 +8,8 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowRaycast = require(ReplicatedStorage.Shared.Utils.BowRaycast)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
@@ -82,7 +84,11 @@ local function GetAssistAngle(Settings: Settings, Distance: number): number
 end
 
 local function IsVisible(Character: Model, Eye: Vector3, Candidate: Target): boolean
-	local Excluded = BowRaycast.GetExclusions(Character)
+	if not LayerUtil.CanLocalPlayerSee(Candidate.Instance) then
+		return false
+	end
+
+	local Excluded = LayerQuery.AppendHidden(BowRaycast.GetExclusions(Character))
 	table.insert(Excluded, Candidate.Instance)
 	local AnimalVisuals = workspace:FindFirstChild("LocalAnimalVisuals")
 	if AnimalVisuals then

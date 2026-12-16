@@ -111,7 +111,7 @@ end
 function Yamarashi:MoveToTarget()
 	local Noise = math.noise(os.clock() + TimeOffset)
 
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10)
+	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
 
 	local AllyOffset = Vector3.zero
 
@@ -252,6 +252,11 @@ function Yamarashi:Run()
 		return
 	end
 
+	if Target and not FinderService:IsValidTarget(Character, Target) then
+		Target = nil
+		self:UnbindTarget()
+	end
+
 	local _Target = FinderService:GetClosestTarget(
 		Character,
 		Config.DetectionDistanceFromSpawn,
@@ -380,7 +385,7 @@ function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 
 	if HitboxDetected then
 		HitboxDetected.Event:Connect(function(Attacker: Model, Data: { Action: string?, TimeUntilHit: number? })
-			if Character:GetAttribute("IntroTutorialActive") then
+			if Character:GetAttribute("IntroTutorialActive") or not FinderService:IsValidTarget(Character, Attacker) then
 				return
 			end
 

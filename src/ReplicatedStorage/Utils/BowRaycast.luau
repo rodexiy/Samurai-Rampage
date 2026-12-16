@@ -4,8 +4,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local BowRaycast = {}
+
+-- Layer rule of a projectile or aim ray. The server builds it from the Layer the shot was launched
+-- from; the client uses what the local player can see.
+export type CanHit = (Target: Instance) -> boolean
 
 function BowRaycast.GetCharacter(Part: Instance): Model?
 	local Current: Instance? = Part
@@ -61,6 +66,11 @@ end
 
 function BowRaycast.CanPierce(Cast: any, Result: RaycastResult, _Velocity: Vector3): boolean
 	local Data = Cast.UserData
+	-- Entities of another Layer do not exist for this projectile: it flies through them.
+	if Data and Data.CanHit and not Data.CanHit(Result.Instance) then
+		return true
+	end
+
 	if Data and Data.Harmless and Result.Instance:HasTag(AnimalConfig.RootTag) then
 		return true
 	end
@@ -78,9 +88,15 @@ function BowRaycast.CanPierce(Cast: any, Result: RaycastResult, _Velocity: Vecto
 	return BowRaycast.ShouldIgnore(Result.Instance)
 end
 
-function BowRaycast.Aim(Origin: Vector3, Direction: Vector3, Params: RaycastParams): RaycastResult?
+-- CanHit defaults to what the local player can see, which is everything on the server.
+function BowRaycast.Aim(Origin: Vector3, Direction: Vector3, Params: RaycastParams, CanHit: CanHit?): RaycastResult?
+	local Visible: CanHit = CanHit or LayerUtil.CanLocalPlayerSee
+	local function ShouldSkip(Part: Instance): boolean
+		return BowRaycast.ShouldIgnore(Part) or not Visible(Part)
+	end
+
 	local Hit = workspace:Raycast(Origin, Direction, Params)
-	if not Hit or not BowRaycast.ShouldIgnore(Hit.Instance) then
+	if not Hit or not ShouldSkip(Hit.Instance) then
 		return Hit
 	end
 
@@ -89,9 +105,14 @@ function BowRaycast.Aim(Origin: Vector3, Direction: Vector3, Params: RaycastPara
 	local Excluded = table.clone(OriginalFilter)
 	repeat
 		table.insert(Excluded, Hit.Instance)
+		if not Visible(Hit.Instance) then
+			-- Drop the whole entity at once instead of one body part per cast.
+			table.insert(Excluded, LayerUtil.FindEntity(Hit.Instance) or Hit.Instance)
+		end
+
 		Params.FilterDescendantsInstances = Excluded
 		Hit = workspace:Raycast(Origin, Direction, Params)
-	until not Hit or not BowRaycast.ShouldIgnore(Hit.Instance)
+	until not Hit or not ShouldSkip(Hit.Instance)
 
 	Params.FilterDescendantsInstances = OriginalFilter
 	return Hit

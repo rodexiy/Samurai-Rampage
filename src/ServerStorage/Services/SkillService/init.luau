@@ -15,6 +15,8 @@ local RaceService
 local ArtifactService
 local DataService
 local StatService
+local LayerService
+local HitboxService
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
 
 local Skills = {}
@@ -25,13 +27,17 @@ function SkillService:GetAttackOverwrite(Character: Model)
 	return AttackOverwrites[Character]
 end
 
-function SkillService:GetGroundInMousePosition(MousePosition: Vector3, AmountDown: number)
+-- Source is the caster (or a captured Layer id): ground that only exists for another Layer is ignored.
+function SkillService:GetGroundInMousePosition(MousePosition: Vector3, AmountDown: number, Source: (Instance | number)?)
 	AmountDown = AmountDown or 10
 	local Params = RaycastParams.new()
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = { workspace.Entity, workspace.FaceHeadFolder }
 
-	local RaycastResult = workspace:Raycast(MousePosition, Vector3.new(0, -AmountDown, 0), Params)
+	local Direction = Vector3.new(0, -AmountDown, 0)
+	local RaycastResult = if Source ~= nil
+		then HitboxService:LayerRaycast(Source, MousePosition, Direction, Params)
+		else workspace:Raycast(MousePosition, Direction, Params)
 
 	if RaycastResult then
 		return RaycastResult.Position, RaycastResult
@@ -100,6 +106,9 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 			Data.MousePosition = Character:GetAttribute("MousePosition")
 		end
 	end
+
+	-- Skills hand this to their hitboxes, so a delayed hit stays in the Layer the cast started in.
+	Data.Layer = LayerService:GetLayer(Character)
 
 	return Skills[SkillName].Caller(Character, Data)
 end
@@ -249,6 +258,8 @@ function SkillService.KnitInit()
 	RaceService = Knit.GetService("RaceService")
 	ArtifactService = Knit.GetService("ArtifactService")
 	StatService = Knit.GetService("StatService")
+	LayerService = Knit.GetService("LayerService")
+	HitboxService = Knit.GetService("HitboxService")
 end
 
 function SkillService.KnitStart()

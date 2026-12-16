@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
 local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local Chain = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Chain)
 local Environment = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Environment)
 
@@ -155,6 +156,10 @@ local function Start(State: Mirror)
 	local Sound = State.Sound
 	local Position = GetSourcePosition(Sound)
 	if not Position or not Sound:IsDescendantOf(workspace) or Sound.SoundId == "" then
+		return
+	end
+	-- The Sound stays muted and nothing is mirrored for sources in a Layer this player is not in.
+	if not LayerUtil.CanLocalPlayerSee(Sound) then
 		return
 	end
 
@@ -379,6 +384,29 @@ local function Follow()
 			Following[State] = nil
 		elseif Position and Anchor.WorldPosition ~= Position then
 			Anchor.WorldPosition = Position
+		end
+	end
+end
+
+-- Cuts what is playing from a source that just became hidden for the local player, and brings
+-- its looped sounds back when it is visible again.
+function SoundMirror.SetSourceVisible(Root: Instance, Visible: boolean)
+	for Sound, State in Mirrors do
+		if Sound ~= Root and not Sound:IsDescendantOf(Root) then
+			continue
+		end
+
+		if not Visible then
+			if State.CancelPlay then
+				State.CancelPlay()
+				State.CancelPlay = nil
+			end
+			if State.Nodes then
+				State.Nodes.Player:Stop()
+			end
+			Following[State] = nil
+		elseif Sound.Playing and Sound.Looped then
+			Start(State)
 		end
 	end
 end

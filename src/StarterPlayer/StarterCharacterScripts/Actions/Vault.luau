@@ -16,6 +16,7 @@ local VaultAnimRight: AnimationTrack =
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 local Vaulting = false
 local ForwardCheckDistance = 6
@@ -136,8 +137,10 @@ local vault = {
 			return
 		end
 	
-		RayParams.FilterDescendantsInstances = { CollectionService:GetTagged("Entity"), workspace.NPCs }
-		OverParams.FilterDescendantsInstances = { CollectionService:GetTagged("Entity"), workspace.NPCs  }
+		local Filter = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
+		table.insert(Filter, workspace.NPCs)
+		RayParams.FilterDescendantsInstances = Filter
+		OverParams.FilterDescendantsInstances = Filter
 
 		local hit, obstacleTop = CheckVaultable()
 		if not hit or not obstacleTop then

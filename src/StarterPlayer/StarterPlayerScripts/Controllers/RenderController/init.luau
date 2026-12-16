@@ -3,12 +3,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local RenderController = Knit.CreateController({
 	Name = "RenderController",
 })
 
 local RenderService
+local LayerController
 local Player = game.Players.LocalPlayer
 
 --[[
@@ -218,7 +220,43 @@ function RenderController:ExecuteForCharacter(CharacterToRender, callback)
 	end
 end
 
+-- The server already filters recipients; this covers events that were in transit while the local
+-- player or the source switched Layers.
+local function IsFromAnotherLayer(RenderData: { [string]: any }): boolean
+	local LocalLayer = LayerUtil.GetReplicatedLayer(Player) or LayerUtil.PublicLayerId
+	if typeof(RenderData.Layer) == "number" and RenderData.Layer ~= LocalLayer then
+		return true
+	end
+
+	for _, Key in { "Attacker", "Character" } do
+		local Subject = RenderData[Key]
+		if typeof(Subject) == "Instance" and not LayerUtil.CanLayerSee(LocalLayer, Subject) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Effects already playing belong to the Layer the player just left. They are short-lived, so
+-- they are hidden in place instead of destroyed under the modules that still animate them.
+local function HideStaleEffects()
+	local Folder = workspace:FindFirstChild("VFX")
+	if not Folder then
+		return
+	end
+
+	for _, Effect in Folder:GetChildren() do
+		if not LayerUtil.FindEntity(Effect) then
+			LayerController:HideDetached(Effect)
+		end
+	end
+end
+
 function RenderController.Render(RenderData)
+	if IsFromAnotherLayer(RenderData) then
+		return
+	end
+
 	local ModuleToRender = RenderData.Module
 	local Character = RenderData.Character
 
@@ -389,6 +427,7 @@ end
 
 function RenderController.KnitInit()
 	RenderService = Knit.GetService("RenderService")
+	LayerController = Knit.GetController("LayerController")
 end
 
 function RenderController.KnitStart()
@@ -407,6 +446,7 @@ function RenderController.KnitStart()
 	RenderService.Render:Connect(RenderController.Render)
 	local CosmeticEvent = ReplicatedStorage.Assets:WaitForChild("Events"):WaitForChild("CombatCosmetics") :: UnreliableRemoteEvent
 	CosmeticEvent.OnClientEvent:Connect(RenderController.Render)
+	LayerController:OnLocalLayerChanged(HideStaleEffects)
 
 	RenderController:BindRenderingTags()
 end

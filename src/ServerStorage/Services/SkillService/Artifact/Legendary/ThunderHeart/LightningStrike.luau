@@ -36,7 +36,7 @@ function LightningStrike.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	LightningStrike.Strike(Character, Data)
 end
 
-function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
+function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame, Layer: number? })
 	if SkillService:GetSkillState(Character, "LightningStrike") ~= "Charge" then
 		return
 	end
@@ -56,7 +56,8 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 	Params.FilterDescendantsInstances = { workspace.Entity, workspace.FaceHeadFolder }
 
 	local FinalHeight = MouseHit.Y + 25
-	local cast: RaycastResult = workspace:Blockcast(
+	local cast: RaycastResult = HitboxService:LayerBlockcast(
+		Character,
 		CFrame.new(Character:GetPivot().Position, MouseHit),
 		Vector3.new(2, 2, 2),
 		CFrame.new(Character:GetPivot().Position, MouseHit).LookVector * (RootCFrame.Position - MouseHit).Magnitude,
@@ -94,7 +95,8 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 		local Start = Character:GetPivot()
 		End = Start * Offset
 
-		local cast: RaycastResult = workspace:Blockcast(
+		local cast: RaycastResult = HitboxService:LayerBlockcast(
+			Character,
 			CFrame.new(Character:GetPivot().Position, End.Position),
 			Vector3.new(2, 2, 2),
 			CFrame.new(Character:GetPivot().Position, End.Position).LookVector
@@ -136,7 +138,7 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 
 	task.wait(0.1)
 
-	local ray = workspace:Raycast(Character:GetPivot().Position, Vector3.new(0, -250, 0), Params)
+	local ray = HitboxService:LayerRaycast(Character, Character:GetPivot().Position, Vector3.new(0, -250, 0), Params)
 
 	local HitboxSize = Vector3.new(15, 15, 15)
 	if ray then
@@ -154,6 +156,7 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame })
 			DontWeld = true,
 			Frames = 3,
 			IgnoreCheck = true,
+			Layer = Data.Layer,
 		}, function(Enemy: Model)
 			task.delay(LagCompensationService:GetCompensation(Enemy), function()
 				local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact" })

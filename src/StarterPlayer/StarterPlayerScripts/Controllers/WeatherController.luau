@@ -128,6 +128,12 @@ function WeatherController:AddBreathEffect(Character: Model)
 		return
 	end
 
+	-- The effect is a visual anchor welded to the head. Left collidable, it would keep its character
+	-- bumping into the bodies of other Layers, which the character's own parts go through.
+	for _, Part in BreathEffect:QueryDescendants("BasePart") :: { BasePart } do
+		Part.CanCollide = false
+	end
+
 	local Weld = Instance.new("WeldConstraint")
 	Weld.Part0 = Head
 	Weld.Part1 = BreathEffect.PrimaryPart

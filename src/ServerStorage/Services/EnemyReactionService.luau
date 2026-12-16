@@ -13,6 +13,7 @@ local MovementService
 local KnockbackService
 local PostureService
 local RenderService
+local HitboxService
 local DODGE_EFFECT_RADIUS = 150
 
 type ReactionConfig = {
@@ -27,7 +28,8 @@ type DodgeDirection = "Left" | "Right" | "Backward"
 local function CanReact(Character: Model, Attacker: Model): boolean
 	if not Character:IsDescendantOf(workspace) or not Attacker:IsDescendantOf(workspace)
 		or not Character.PrimaryPart or not Attacker.PrimaryPart
-		or not Attacker:GetAttribute("Kicking") or Character:GetAttribute("IntroTutorialActive") then
+		or not Attacker:GetAttribute("Kicking") or Character:GetAttribute("IntroTutorialActive")
+		or not HitboxService:CanHit(Attacker, Character) then
 		return false
 	end
 
@@ -56,7 +58,7 @@ function EnemyReactionService:Dodge(Character: Model, Direction: DodgeDirection?
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = { Character }
 	Params.RespectCanCollide = true
-	if workspace:Raycast(Root.Position, Offset, Params) then
+	if HitboxService:LayerRaycast(Character, Root.Position, Offset, Params) then
 		return
 	end
 
@@ -104,6 +106,7 @@ function EnemyReactionService.KnitInit()
 	MovementService = Knit.GetService("MovementService")
 	KnockbackService = Knit.GetService("KnockbackService")
 	PostureService = Knit.GetService("PostureService")
+	HitboxService = Knit.GetService("HitboxService")
 end
 
 return EnemyReactionService

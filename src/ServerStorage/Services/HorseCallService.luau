@@ -23,6 +23,7 @@ type Call = {
 
 local Settings = HorseConfig.Call
 local Calls: { [Model]: Call } = {}
+local LayerService
 
 local function Flat(Vector: Vector3): Vector3
 	return Vector * Vector3.new(1, 0, 1)
@@ -97,7 +98,7 @@ end
 function HorseCallService:Call(Player: Player, Model: Model, Waypoints: { Vector3 }?)
 	local Root = Model.PrimaryPart
 	local PlayerRoot = GetPlayerRoot(Player)
-	if not Root or not PlayerRoot then
+	if not Root or not PlayerRoot or not LayerService:CanInteract(Player, Model) then
 		return
 	end
 
@@ -159,7 +160,8 @@ function HorseCallService:Step(Model: Model, Heading: Vector3, TopSpeed: number)
 
 	local Now = os.clock()
 	local PlayerRoot = GetPlayerRoot(Call.Player)
-	if not PlayerRoot or Now - Call.StartedAt > Settings.Timeout or Call.Failures > Settings.MaximumFailures then
+	if not PlayerRoot or Now - Call.StartedAt > Settings.Timeout or Call.Failures > Settings.MaximumFailures
+		or not LayerService:CanInteract(Call.Player, Model) then
 		Calls[Model] = nil
 		return Vector3.zero, nil
 	end
@@ -187,6 +189,10 @@ function HorseCallService:Step(Model: Model, Heading: Vector3, TopSpeed: number)
 	local Alignment = math.max(Heading:Dot(Direction.Unit), Settings.MinimumAlignment)
 
 	return Heading * Speed * Alignment, Direction
+end
+
+function HorseCallService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
 end
 
 return HorseCallService

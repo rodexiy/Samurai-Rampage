@@ -55,6 +55,7 @@ function WindVault:Release(Attacker: Model, Data: { any })
 		HitboxService:CreatePartHitbox(Attacker, {
 			DontWeld = true,
 			CFrame = Attacker:GetPivot() * CFrame.new(0, 0, -(HITBOX_SIZE / 2)),
+			Layer = Data.Layer,
 		}, function(Enemy: Model)
 			if table.find(Hitted, Enemy) then
 				return

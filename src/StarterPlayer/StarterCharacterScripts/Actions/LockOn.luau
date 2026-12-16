@@ -11,6 +11,7 @@ assert(RootPart, "Character must have a PrimaryPart")
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Connections = Collector.new()
 
@@ -36,7 +37,7 @@ local function getClosestEnemy(): (Model?, { Model })
 				continue
 			end
 			local diff = (Primary.CFrame.Position - RootPart.CFrame.Position).Magnitude
-			if diff < 50 then
+			if diff < 50 and LayerUtil.CanLocalPlayerSee(enemy) then
 				table.insert(EnemiesInArea, enemy)
 				if diff <= dist then
 					dist = diff
@@ -333,6 +334,7 @@ LockOn.callback = function(
 						or Water.BlocksActions(Character)
 						or enemyLocked:GetAttribute("Died")
 						or enemyLocked:GetAttribute("Downed")
+						or not LayerUtil.CanLocalPlayerSee(enemyLocked)
 						or workspace.CurrentCamera ~= Camera
 					then
 						Unlock()

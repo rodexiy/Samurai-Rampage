@@ -20,6 +20,7 @@ local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local SkillTreeService
 local TalentService
+local LayerService
 
 function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
 	local Event = DamageApplied or Instance.new("BindableEvent")
@@ -28,6 +29,10 @@ function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScript
 end
 
 function DamageService:CanDamage(Character: Model, Attacker: Model?): boolean
+	if Attacker and not LayerService:CanInteract(Attacker, Character) then
+		return false
+	end
+
 	if Attacker and Attacker:GetAttribute("AssignedTargetAI") then
 		local Target = Attacker:FindFirstChild("RoninTarget") :: ObjectValue?
 		if not Target or Target.Value ~= Character or Attacker:GetAttribute("Downed")
@@ -236,6 +241,7 @@ function DamageService.KnitInit()
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	TalentService = Knit.GetService("TalentService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function DamageService.KnitStart() end

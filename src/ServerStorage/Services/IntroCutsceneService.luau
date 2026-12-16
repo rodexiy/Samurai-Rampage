@@ -44,6 +44,7 @@ type Session = {
 local DataService
 local PlaceService
 local MobService
+local LayerService
 local AIService
 local WeaponService
 local InCombatService
@@ -420,7 +421,7 @@ function IntroCutsceneService:StartOpening(Player: Player, Character: Model)
 	Character:PivotTo(CFrame.lookAt(PlayerPosition, Vector3.new(EnemyPosition.X, PlayerPosition.Y, EnemyPosition.Z)))
 	EnemyFrame = CFrame.lookAt(EnemyPosition, Vector3.new(PlayerPosition.X, EnemyPosition.Y, PlayerPosition.Z))
 
-	local Boss = MobService:CreateMob(IntroCutsceneConfig.BossName, IntroCutsceneConfig.BossConfig)
+	local Boss = MobService:CreateMob(IntroCutsceneConfig.BossName, IntroCutsceneConfig.BossConfig, LayerService:GetLayer(Player))
 	assert(Boss and Boss.PrimaryPart, "Intro boss could not be created")
 	Boss.Name = "IntroBoss_" .. Player.UserId
 	Boss:SetAttribute("DisplayName", IntroCutsceneConfig.BossName)
@@ -696,6 +697,7 @@ function IntroCutsceneService.KnitInit()
 	DataService = Knit.GetService("DataService")
 	PlaceService = Knit.GetService("PlaceService")
 	MobService = Knit.GetService("MobService")
+	LayerService = Knit.GetService("LayerService")
 	AIService = Knit.GetService("AIService")
 	WeaponService = Knit.GetService("WeaponService")
 	InCombatService = Knit.GetService("InCombatService")

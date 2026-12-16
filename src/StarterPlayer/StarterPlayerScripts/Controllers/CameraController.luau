@@ -13,6 +13,7 @@ local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local ShouldFaceAim = require(ReplicatedStorage.Shared.Utils.ShouldFaceAim)
 local MountedAim = require(ReplicatedStorage.Shared.Utils.MountedAim)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local FirstPersonController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FirstPersonController)
 local HorseCameraFollowController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseCameraFollowController)
@@ -243,6 +244,23 @@ local CollisionParams = RaycastParams.new()
 CollisionParams.FilterType = Enum.RaycastFilterType.Exclude
 CollisionParams.RespectCanCollide = true
 CollisionParams.IgnoreWater = true
+
+-- Entities hidden by the Layer system must not push the camera in.
+local function RefreshCollisionFilter()
+	if not Character then
+		return
+	end
+
+	local Excluded: { Instance } = LayerQuery.AppendHidden({ Character })
+	for _, Name in { "Entity", "VFX" } do
+		local Folder = workspace:FindFirstChild(Name)
+		if Folder then
+			table.insert(Excluded, Folder)
+		end
+	end
+
+	CollisionParams.FilterDescendantsInstances = Excluded
+end
 
 local function SmoothingAlpha(Response: number, DeltaTime: number): number
 	return 1 - math.exp(-Response * math.max(DeltaTime, 0))
@@ -1100,14 +1118,7 @@ local function UpdateCharacter(NewCharacter: Model)
 	HeadSubject.CanTouch = false
 	HeadSubject.CanQuery = false
 
-	local Excluded: { Instance } = { NewCharacter }
-	for _, Name in { "Entity", "VFX" } do
-		local Folder = workspace:FindFirstChild(Name)
-		if Folder then
-			table.insert(Excluded, Folder)
-		end
-	end
-	CollisionParams.FilterDescendantsInstances = Excluded
+	RefreshCollisionFilter()
 	SmoothedOffset = CameraController:GetDefaultCameraSubjectCFrameOffset().Position
 	HeadSubject.CFrame = CFrame.new(NewRootPart.Position + SmoothedOffset)
 
@@ -1141,6 +1152,7 @@ function CameraController.KnitStart()
 	Camera.FieldOfView = CameraController:GetDefaultFieldOfView()
 	BindFieldOfViewSetting()
 	Player.CharacterAdded:Connect(UpdateCharacter)
+	LayerQuery.OnHiddenChanged(RefreshCollisionFilter)
 	UserInputService.InputBegan:Connect(DetectInputBegan)
 	UserInputService.InputChanged:Connect(DetectInputChanged)
 	SetUsingGamepad(UserInputService.PreferredInput == Enum.PreferredInput.Gamepad)

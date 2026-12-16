@@ -3,6 +3,7 @@ local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 -- Plays the whistle a player gives when calling their horse, from that player's head.
 local HorseWhistleController = Knit.CreateController({ Name = "HorseWhistleController" })
@@ -28,7 +29,7 @@ end
 local function PlayWhistle(Character: Model, Index: number)
 	local Asset = Settings.Sounds[Index]
 	local Head = (Character:FindFirstChild("Head") :: BasePart?) or Character.PrimaryPart
-	if not Asset or Asset == EMPTY_SOUND or not Head then
+	if not Asset or Asset == EMPTY_SOUND or not Head or not LayerUtil.CanLocalPlayerSee(Character) then
 		return
 	end
 

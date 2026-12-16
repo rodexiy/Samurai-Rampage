@@ -46,7 +46,7 @@ function Fireball.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = { Workspace.Entity, Workspace.FaceHeadFolder }
 
-	local result = workspace:Raycast(Origin, Direction, Params)
+	local result = HitboxService:LayerRaycast(Character, Origin, Direction, Params)
 
 	AnimationService:PlayAnimation(Character, "Fireball")
 	DebounceService:AddDebounce(Character, "SkillLockMovement", 1)
@@ -86,7 +86,7 @@ function Fireball.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	end
 end
 
-function Fireball.Throw(Character: Model, Data: { RootCFrame: CFrame, GroundFireCFrame: CFrame })
+function Fireball.Throw(Character: Model, Data: { RootCFrame: CFrame, GroundFireCFrame: CFrame, Layer: number? })
 	if SkillService:GetSkillState(Character, "Fireball") ~= "Charge" then
 		return
 	end
@@ -131,12 +131,14 @@ function Fireball.Throw(Character: Model, Data: { RootCFrame: CFrame, GroundFire
 				Size = hitbox.Size,
 				CFrame = Data.GroundFireCFrame * CFrame.new(0, 0, hitbox.Offset),
 				Hitted = Hitted,
+				Layer = Data.Layer,
 			}, EnemyHitted)
 		elseif hitbox.Type == "Circle" then
 			HitboxService:CreateCircleHitbox(Character, {
 				Radius = hitbox.Radius,
 				CFrame = Data.GroundFireCFrame * CFrame.new(0, 0, hitbox.Offset),
 				Hitted = Hitted,
+				Layer = Data.Layer,
 			}, EnemyHitted)
 		end
 

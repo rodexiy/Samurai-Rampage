@@ -4,6 +4,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local DummyTemplate = require(ServerStorage.Services.Services.AIService.DummyTemplate)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local MobService = Knit.CreateService({
 	Name = "MobService",
@@ -15,6 +16,7 @@ local ValuesService
 local WeaponService
 local EquipmentService
 local HitboxService
+local LayerService
 local MobData = require(ReplicatedStorage.Shared.Index.Mobs)
 
 local function ScaleModel(Model: Model, Scale: number)
@@ -79,7 +81,19 @@ function MobService:LoadRandomFace(Character: Model, Gender: string)
 	FaceHolder:Destroy()
 end
 
-function MobService:CreateMob(MobName: string, Equipment: string?): Model?
+-- Every mob is a layered entity: public world (Layer 0) unless LayerId names a private Layer.
+-- Mobs created inside a temporary Layer are destroyed together with it.
+local function AssignLayer(Mob: Model, LayerId: number?): boolean
+	local Target = LayerId or LayerUtil.PublicLayerId
+	local Info = LayerService:GetLayerInfo(Target)
+	if Info and not Info.Permanent then
+		return (LayerService:RegisterTemporaryEntity(Mob, Target))
+	end
+
+	return (LayerService:SetLayer(Mob, Target))
+end
+
+function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: number?): Model?
 	local Mobs = ServerStorage.ServerAssets:FindFirstChild("Mobs") :: Folder?
 	if not Mobs then
 		return nil
@@ -114,6 +128,12 @@ function MobService:CreateMob(MobName: string, Equipment: string?): Model?
 
 	local RootPart = MobClone.PrimaryPart
 	if not RootPart then
+		MobClone:Destroy()
+		return nil
+	end
+
+	-- The Layer comes first so the mob never exists in the Workspace for another Layer.
+	if not AssignLayer(MobClone, LayerId) then
 		MobClone:Destroy()
 		return nil
 	end
@@ -189,8 +209,8 @@ function MobService:CreateMob(MobName: string, Equipment: string?): Model?
 	return MobClone
 end
 
-function MobService:SpawnMob(MobName: string, Location: CFrame, Equipment: string?): Model?
-	local MobClone = MobService:CreateMob(MobName, Equipment)
+function MobService:SpawnMob(MobName: string, Location: CFrame, Equipment: string?, LayerId: number?): Model?
+	local MobClone = MobService:CreateMob(MobName, Equipment, LayerId)
 	if not MobClone then
 		return nil
 	end
@@ -207,6 +227,7 @@ function MobService.KnitInit()
 	WeaponService = Knit.GetService("WeaponService")
 	EquipmentService = Knit.GetService("EquipmentService")
 	HitboxService = Knit.GetService("HitboxService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function MobService.KnitStart() end

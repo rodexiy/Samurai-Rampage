@@ -1,6 +1,7 @@
 local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.RagdollConfig)
 
 local RagdollRig = {}
@@ -33,7 +34,7 @@ function RagdollRig.ConfigureCollision()
 	if not PhysicsService:IsCollisionGroupRegistered(ColliderGroup) then
 		PhysicsService:RegisterCollisionGroup(ColliderGroup)
 	end
-	for _, Group in { ColliderGroup, "Entity", "BigEntity", "ForceField", "Carried", "Debris", "WanderingNpc" } do
+	for _, Group in { ColliderGroup, "Entity", "BigEntity", "ForceField", "Carried", "Debris", "WanderingNpc", "LayerEntity", "LayerHorseMount" } do
 		if PhysicsService:IsCollisionGroupRegistered(Group) then
 			PhysicsService:CollisionGroupSetCollidable(ColliderGroup, Group, false)
 		end
@@ -64,6 +65,10 @@ local function CreateCollider(Part: BasePart): BasePart
 	Weld.Part1 = Collider
 	Weld.Parent = Collider
 	Collider.Parent = Part
+
+	-- Resolved after parenting: the collider of a character in a private Layer uses its private group.
+	Knit.GetService("LayerService"):SetCollisionGroup(Collider, ColliderGroup)
+
 	return Collider
 end
 

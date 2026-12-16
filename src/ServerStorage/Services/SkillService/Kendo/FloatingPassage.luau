@@ -132,11 +132,12 @@ function FloatingPassage.Release(Attacker: Model, Data: { any })
 				CFrame = RootPart:GetPivot() * CFrame.new(0, -3, -7) * CFrame.Angles(math.rad(-35), 0, 0),
 				Frames = 16,
 				IgnoreCheck = true,
+				Layer = Data.Layer,
 			}, Hitted)
 		else
 			HitboxService:CreatePartHitbox(
 				Attacker,
-				{ Size = Vector3.new(7.5, 7.5, 7.5), Frames = 16, IgnoreCheck = true },
+				{ Size = Vector3.new(7.5, 7.5, 7.5), Frames = 16, IgnoreCheck = true, Layer = Data.Layer },
 				Hitted
 			)
 		end

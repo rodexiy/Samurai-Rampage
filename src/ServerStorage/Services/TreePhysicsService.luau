@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.TreeCuttingConfig)
 local Geometry = require(ReplicatedStorage.Shared.Utils.TreeCuttingGeometry)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local Math = require(ReplicatedStorage.Shared.Utils.TreeCuttingMath)
 local MeshData = require(ReplicatedStorage.Shared.Utils.TreeMeshData)
 local Work = require(ReplicatedStorage.Shared.Utils.TreeMeshWork)
@@ -30,7 +31,9 @@ local function ConfigureGroups()
 			PhysicsService:CollisionGroupSetCollidable(
 				Ignored,
 				Group.name,
-				Group.name ~= "WanderingNpc" and PhysicsService:CollisionGroupsAreCollidable("Default", Group.name)
+				Group.name ~= "WanderingNpc"
+					and not LayerUtil.IsPrivateCollisionGroup(Group.name)
+					and PhysicsService:CollisionGroupsAreCollidable("Default", Group.name)
 			)
 		end
 		PhysicsService:CollisionGroupSetCollidable(Fallen, Group.name, Group.name == "Default")

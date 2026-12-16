@@ -22,6 +22,7 @@ local AnimLeftJump: AnimationTrack =
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 local running = false
 local sideRunning = nil
@@ -141,6 +142,9 @@ local wallrun = {
 				return
 			end
 		end
+
+		-- Characters and horses of another Layer are not walls.
+		RayParams.FilterDescendantsInstances = LayerQuery.AppendHidden({ Character })
 
 		local side, ray = checkWall()
 		if not side or not ray then

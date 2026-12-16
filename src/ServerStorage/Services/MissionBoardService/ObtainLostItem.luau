@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local AlertService = Knit.GetService("AlertService")
 local InteractionService = Knit.GetService("InteractionService")
 local ObjectiveService = Knit.GetService("ObjectiveService")
+local LayerService = Knit.GetService("LayerService")
 
 local Vases = ReplicatedStorage.Assets.Models.Vases:GetChildren()
 local AllEnemies = {}
@@ -109,7 +110,7 @@ function ObtainLostItem:Select(Player: Player, Mission: { any })
 		end
 
 		local Character = Player.Character
-		if not Character then
+		if not Character or not LayerService:CanInteract(Player, Prompt) then
 			return
 		end
 

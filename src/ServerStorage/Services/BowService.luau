@@ -44,6 +44,8 @@ local AlertService
 local ExecutionService
 local AnimalService
 local RenderService
+local LayerService
+local HitboxService
 local AimEvent: UnreliableRemoteEvent
 local Caster = FastCast.new()
 local States: { [Player]: BowState } = {}
@@ -67,7 +69,8 @@ local function GetFlightObservers(
 	Acceleration: Vector3,
 	MaxTime: number,
 	MaxDistance: number,
-	Character: Model
+	Character: Model,
+	Layer: number?
 ): Recipients
 	local Duration = math.min(MaxTime, MaxDistance / math.max(Velocity.Magnitude, 1))
 	local Travel = (Velocity.Magnitude + Acceleration.Magnitude * Duration) * Duration
@@ -78,12 +81,14 @@ local function GetFlightObservers(
 		Positions[Index + 1] = Origin + Velocity * Time + Acceleration * (0.5 * Time * Time)
 	end
 
-	return RenderService:GetNearbyPlayers(Positions, PROJECTILE_RADIUS, { Character })
+	return RenderService:GetNearbyPlayers(Positions, PROJECTILE_RADIUS, { Character }, Layer)
 end
 
-local function SendProjectile(Recipients: Recipients, Action: string, Id: number, ...: any)
+-- Layer is the one the projectile was launched from. Recipients are collected along the flight, so
+-- anyone who left that Layer in the meantime is dropped here.
+local function SendProjectile(Recipients: Recipients, Layer: number?, Action: string, Id: number, ...: any)
 	for Player in Recipients do
-		if Player.Parent == Players then
+		if Player.Parent == Players and LayerService:CanPlayerSee(Player, Layer) then
 			BowService.Client.Projectile:Fire(Player, Action, Id, ...)
 		end
 	end
@@ -92,8 +97,11 @@ end
 local function SendImpact(Data: any, Position: Vector3, Velocity: Vector3, Part: BasePart, Kind: string, Impact: BodyImpact?)
 	local Recipients = Data.Recipients :: Recipients
 	local Target = BowRaycast.GetCharacter(Part)
-	IncludeObservers(Recipients, RenderService:GetNearbyPlayers({ Position }, PROJECTILE_RADIUS, if Target then { Target } else nil))
-	SendProjectile(Recipients, "Hit", Data.Id, Position, Velocity, Part, Kind, Impact, Data.Config.WeaponName)
+	IncludeObservers(
+		Recipients,
+		RenderService:GetNearbyPlayers({ Position }, PROJECTILE_RADIUS, if Target then { Target } else nil, Data.Layer)
+	)
+	SendProjectile(Recipients, Data.Layer, "Hit", Data.Id, Position, Velocity, Part, Kind, Impact, Data.Config.WeaponName)
 end
 
 local function GetState(Player: Player): BowState?
@@ -510,9 +518,13 @@ function BowService:Release(Player: Player, Aim: any?, Focused: boolean?)
 	-- Launch toward the cursor, then let gravity bend the trajectory downward.
 	Behavior.Acceleration = Vector3.new(0, -workspace.Gravity, 0)
 	Behavior.MaxDistance = Config.MaxDistance
-	local Recipients = GetFlightObservers(Origin, Velocity, Behavior.Acceleration, Config.MaxFlightTime, Config.MaxDistance, State.Character)
+	-- The projectile belongs to the Layer it was shot from until it lands, deflections included.
+	local Layer = LayerService:GetLayer(State.Character)
+	local Recipients = GetFlightObservers(
+		Origin, Velocity, Behavior.Acceleration, Config.MaxFlightTime, Config.MaxDistance, State.Character, Layer
+	)
 	if Config.IsFirearm then
-		IncludeObservers(Recipients, RenderService:GetNearbyPlayers({ Origin }, Config.ShotSoundMaxDistance))
+		IncludeObservers(Recipients, RenderService:GetNearbyPlayers({ Origin }, Config.ShotSoundMaxDistance, nil, Layer))
 	end
 	ShotId += 1
 	local Cast = Caster:Fire(Origin, Velocity.Unit, Velocity, Behavior)
@@ -525,6 +537,8 @@ function BowService:Release(Player: Player, Aim: any?, Focused: boolean?)
 		Shooter = Player,
 		Recipients = Recipients,
 		ExpiresAt = Now + Config.MaxFlightTime,
+		Layer = Layer,
+		CanHit = Layer and HitboxService:GetLayerFilter(Layer),
 	}
 	task.delay(Config.MaxFlightTime, function()
 		if Cast.StateInfo and Cast.StateInfo.UpdateConnection then
@@ -534,6 +548,7 @@ function BowService:Release(Player: Player, Aim: any?, Focused: boolean?)
 	self.Client.Feedback:Fire(Player, "Shot", Charge, nil, Config.WeaponName, Now + Cooldown)
 	SendProjectile(
 		Recipients,
+		Layer,
 		"Launch",
 		ShotId,
 		Player,
@@ -602,7 +617,9 @@ function BowService:DeflectProjectile(Cast: any, Result: RaycastResult, Velocity
 	Behavior.CanPierceFunction = BowRaycast.CanPierce
 	Behavior.Acceleration = Vector3.new(0, -workspace.Gravity, 0)
 	Behavior.MaxDistance = RemainingDistance
-	local Recipients = GetFlightObservers(Origin, DeflectedVelocity, Behavior.Acceleration, Remaining, RemainingDistance, Target)
+	local Recipients = GetFlightObservers(
+		Origin, DeflectedVelocity, Behavior.Acceleration, Remaining, RemainingDistance, Target, Data.Layer
+	)
 	IncludeObservers(Recipients, Data.Recipients)
 	ShotId += 1
 	local NewCast = Caster:Fire(Origin, Direction, DeflectedVelocity, Behavior)
@@ -610,13 +627,14 @@ function BowService:DeflectProjectile(Cast: any, Result: RaycastResult, Velocity
 		Id = ShotId, Character = Target, Shooter = Shooter, Origin = Origin, Distance = Distance,
 		Charge = Data.Charge, Config = Data.Config, ExpiresAt = Now + Remaining, Recipients = Recipients,
 		ProtectedCharacters = ProtectedCharacters, ProtectedPlayers = ProtectedPlayers, Harmless = Harmless,
+		Layer = Data.Layer, CanHit = Data.CanHit,
 	}
 	task.delay(Remaining, function()
 		if NewCast.StateInfo and NewCast.StateInfo.UpdateConnection then
 			NewCast:Terminate()
 		end
 	end)
-	SendProjectile(Recipients, "Deflect", Data.Id, ShotId, Shooter, Origin, DeflectedVelocity,
+	SendProjectile(Recipients, Data.Layer, "Deflect", Data.Id, ShotId, Shooter, Origin, DeflectedVelocity,
 		Behavior.Acceleration, Now, Data.Config.WeaponName, {
 			Character = Target, ProtectedCharacters = ProtectedCharacters, ProtectedPlayers = ProtectedPlayers,
 			Harmless = Harmless, MaxDistance = RemainingDistance, MaxFlightTime = Remaining,
@@ -649,7 +667,7 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 	end
 
 	if IsAnimal then
-		if not Data.Harmless and Data.Character.Parent then
+		if not Data.Harmless and Data.Character.Parent and HitboxService:CanHit(Data.Character, HitPart, Data.Layer) then
 			local Distance = (Data.Distance or 0) + (Result.Position - Data.Origin).Magnitude
 			AnimalService:ApplyDamage(HitPart, Data.Config.GetDamage(Data.Charge, Distance), Data.Character, Result.Position)
 		end
@@ -659,7 +677,8 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 
 	if Target and not Data.Harmless and typeof(Target:GetAttribute("Health")) == "number"
 		and Target ~= Data.Character and Data.Character.Parent and not Target:GetAttribute("Died")
-		and not (Data.ProtectedCharacters and table.find(Data.ProtectedCharacters, Target)) then
+		and not (Data.ProtectedCharacters and table.find(Data.ProtectedCharacters, Target))
+		and HitboxService:CanHit(Data.Character, Target, Data.Layer) then
 		local Player = Players:GetPlayerFromCharacter(Target)
 		if not (Player and Data.ProtectedPlayers and table.find(Data.ProtectedPlayers, Player)) then
 			local Distance = (Data.Distance or 0) + (Result.Position - Data.Origin).Magnitude
@@ -742,6 +761,8 @@ function BowService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	ExecutionService = Knit.GetService("ExecutionService")
 	AnimalService = Knit.GetService("AnimalService")
+	LayerService = Knit.GetService("LayerService")
+	HitboxService = Knit.GetService("HitboxService")
 
 	local Events = ReplicatedStorage.Assets:FindFirstChild("Events")
 	if not Events then

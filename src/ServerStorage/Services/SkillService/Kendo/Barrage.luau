@@ -77,6 +77,7 @@ function Barrage.Release(Attacker: Model, Data: { any })
 				Size = Vector3.new(6, 6, 6),
 				Frames = 1,
 				IgnoreCheck = true,
+				Layer = Data.Layer,
 			}, function(Character: Model)
 				task.delay(LagCompensationService:GetCompensation(Character), function()
 					local Damage = DamageService:CalculateDamage(Attacker, Character, 35, { "Weapon" }) / AttacksAmount

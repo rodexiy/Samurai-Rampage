@@ -12,6 +12,7 @@ local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local RollDirection = require(ReplicatedStorage.Shared.Utils.RollDirection)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 local ROLL_MOVEMENT_DURATION = 0.15
 local DASH_SLASH_MOVEMENT_DURATION = 0.3
@@ -185,7 +186,7 @@ local Roll = {
 
 		local Params = RaycastParams.new()
 		Params.RespectCanCollide = true
-		Params.FilterDescendantsInstances = CollectionService:GetTagged("Entity")
+		Params.FilterDescendantsInstances = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
 		Params:AddToFilter(Character)
 		Params.FilterType = Enum.RaycastFilterType.Exclude
 

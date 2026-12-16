@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local HorseRigController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseRigController)
 local HorseHoofSoundController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseHoofSoundController)
 
@@ -12,6 +13,8 @@ local HorseAnimationController = Knit.CreateController({ Name = "HorseAnimationC
 local Settings = HorseConfig.Animation
 local Tracked: { [Model]: boolean } = {}
 local Rigs: { [Model]: HorseRigController.Rig } = {}
+local Hidden: { [Model]: boolean } = {}
+local LayerController
 local LocalMountedRig: HorseRigController.Rig?
 local TargetFolder: Folder
 local LookEvent: UnreliableRemoteEvent
@@ -46,9 +49,48 @@ local function GetRiderLook(Model: Model, Root: BasePart, Camera: Camera, DeltaT
 	return Direction
 end
 
+local function RemoveRig(Model: Model): HorseRigController.Rig?
+	local Rig = Rigs[Model]
+	if not Rig then
+		return nil
+	end
+
+	if LocalMountedRig == Rig then
+		LocalMountedRig = nil
+	end
+	HorseRigController.Destroy(Rig)
+	Rigs[Model] = nil
+
+	return Rig
+end
+
+-- The rig's sounds and effects live outside the server model, so a horse in another Layer keeps no rig.
+local function RefreshVisibility(Model: Model)
+	if LayerUtil.CanLocalPlayerSee(Model) then
+		Hidden[Model] = nil
+		return
+	end
+
+	Hidden[Model] = true
+	local Rig = RemoveRig(Model)
+	if Rig then
+		-- Particles already emitted would otherwise outlive the horse in the Layer it left.
+		Rig.Targets:Destroy()
+	end
+end
+
+local function RefreshEntity(Entity: Instance)
+	for Model in Tracked do
+		if Model == Entity or Model:IsDescendantOf(Entity) then
+			RefreshVisibility(Model)
+		end
+	end
+end
+
 local function TrackHorse(Object: Instance)
 	if Object:IsA("Model") then
 		Tracked[Object] = true
+		RefreshVisibility(Object)
 	end
 end
 
@@ -57,15 +99,9 @@ local function RemoveHorse(Object: Instance)
 		return
 	end
 
-	local Rig = Rigs[Object]
-	if Rig then
-		if LocalMountedRig == Rig then
-			LocalMountedRig = nil
-		end
-		HorseRigController.Destroy(Rig)
-		Rigs[Object] = nil
-	end
+	RemoveRig(Object)
 	Tracked[Object] = nil
+	Hidden[Object] = nil
 end
 
 local function GetQuality(Root: BasePart, Camera: Camera): number
@@ -89,7 +125,7 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 
 	local Now = workspace:GetServerTimeNow()
 	for Model in Tracked do
-		if not Model:IsDescendantOf(workspace) then
+		if Hidden[Model] or not Model:IsDescendantOf(workspace) then
 			continue
 		end
 		local LocalRider = Model:GetAttribute("RiderUserId") == Players.LocalPlayer.UserId
@@ -143,6 +179,10 @@ function HorseAnimationController:GetRiderGaitBounce(RiderRoot: BasePart): numbe
 	return nil
 end
 
+function HorseAnimationController.KnitInit()
+	LayerController = Knit.GetController("LayerController")
+end
+
 function HorseAnimationController.KnitStart()
 	HorseHoofSoundController.Preload()
 	LookEvent = ReplicatedStorage.Assets.Events:WaitForChild("HorseLook") :: UnreliableRemoteEvent
@@ -155,6 +195,7 @@ function HorseAnimationController.KnitStart()
 	for _, Model in CollectionService:GetTagged(HorseConfig.Tag) do
 		TrackHorse(Model)
 	end
+	LayerController:OnVisibilityChanged(RefreshEntity)
 
 	RunService.PreSimulation:Connect(function(DeltaTime: number)
 		Animate(DeltaTime, false)

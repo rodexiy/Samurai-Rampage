@@ -31,6 +31,7 @@ local QuestService
 local TalentService
 local PartyService
 local DashSlashService
+local HitboxService
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
@@ -117,7 +118,13 @@ local function FinishHeavyRecoil(Character: Model, RootPart: BasePart, Recoil: H
 	end
 end
 
-local function GetWallHit(RootPart: BasePart, Direction: Vector3, Travel: number, Params: RaycastParams): (RaycastResult?, number)
+local function GetWallHit(
+	Character: Model,
+	RootPart: BasePart,
+	Direction: Vector3,
+	Travel: number,
+	Params: RaycastParams
+): (RaycastResult?, number)
 	local RootFrame = RootPart.CFrame
 	local Size = RootPart.Size
 	local Across = Vector3.new(-Direction.Z, 0, Direction.X)
@@ -131,7 +138,7 @@ local function GetWallHit(RootPart: BasePart, Direction: Vector3, Travel: number
 	local Probe = Vector3.new(math.max(Width, RECOIL_PROBE_DEPTH), Size.Y, RECOIL_PROBE_DEPTH)
 	local Frame = CFrame.lookAt(RootPart.Position, RootPart.Position + Direction)
 	Params.CollisionGroup = RootPart.CollisionGroup
-	return workspace:Blockcast(Frame, Probe, Direction * (Travel + Clearance), Params), Clearance
+	return HitboxService:LayerBlockcast(Character, Frame, Probe, Direction * (Travel + Clearance), Params), Clearance
 end
 
 function PostureService:GetClashDirection(First: Model, Second: Model): Vector3
@@ -218,7 +225,7 @@ function PostureService:PushHeavyDeflect(
 
 		local Velocity = RootPart.AssemblyLinearVelocity
 		local Travel = math.max(Speed, Velocity:Dot(Direction)) * DeltaTime
-		local Hit, Clearance = GetWallHit(RootPart, Direction, Travel, Params)
+		local Hit, Clearance = GetWallHit(Character, RootPart, Direction, Travel, Params)
 		local AllowedSpeed = if Hit then math.clamp((Hit.Distance - Clearance) / DeltaTime, 0, Speed) else Speed
 		local RecoilVelocity = Direction * AllowedSpeed
 		BodyVelocity.Velocity = RecoilVelocity
@@ -599,6 +606,7 @@ function PostureService.KnitInit()
 	TalentService = Knit.GetService("TalentService")
 	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
+	HitboxService = Knit.GetService("HitboxService")
 end
 
 function PostureService.KnitStart()

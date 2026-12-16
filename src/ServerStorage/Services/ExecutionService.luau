@@ -16,13 +16,15 @@ local RenderService
 local QuestService
 local SkillTreeService
 local KillStreakService
+local LayerService
 
 function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boolean?): boolean
 	if Attacker == Character or not Attacker.Parent or not Character.Parent
 		or (Attacker:GetAttribute("IsAI") and Character:GetAttribute("IsAI"))
 		or Attacker:GetAttribute("RoninDueling") or Attacker:GetAttribute("RoninDuelFinished")
 		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninDuelFinished")
-		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed") then
+		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed")
+		or not LayerService:CanInteract(Attacker, Character) then
 		return false
 	end
 
@@ -79,7 +81,9 @@ function ExecutionService:ExecuteInRange(Attacker: Model)
 
 	local Characters = HitboxService:GetCharactersInBoxArea(
 		Root.CFrame * CFrame.new(0, 0, -2.5),
-		Vector3.new(5, 7, 5)
+		Vector3.new(5, 7, 5),
+		nil,
+		Attacker
 	)
 	for _, Character in Characters do
 		self:Execute(Attacker, Character)
@@ -92,6 +96,7 @@ function ExecutionService.KnitInit()
 	QuestService = Knit.GetService("QuestService")
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	KillStreakService = Knit.GetService("KillStreakService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function ExecutionService.KnitStart() end

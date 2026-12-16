@@ -57,13 +57,26 @@ local LookEvent: UnreliableRemoteEvent
 local DataService
 local HorseCallService
 local KnockbackService
+local LayerService
 local WeaponService
 local CallSettings = HorseConfig.Call
+
+-- Bodies of a Layer the character cannot perceive are not obstacles for it or for its horse.
+local function GetObstacleFilter(Character: Model): { Instance }
+	local Filter: { Instance } = { Character, HorseFolder }
+	for _, Entity in workspace.Entity:GetChildren() do
+		if not LayerService:CanSee(Character, Entity) then
+			table.insert(Filter, Entity)
+		end
+	end
+
+	return Filter
+end
 
 local function GetGroundParams(Character: Model): RaycastParams
 	local Params = RaycastParams.new()
 	Params.FilterType = Enum.RaycastFilterType.Exclude
-	Params.FilterDescendantsInstances = { Character, HorseFolder }
+	Params.FilterDescendantsInstances = GetObstacleFilter(Character)
 	Params.RespectCanCollide = true
 
 	return Params
@@ -191,9 +204,12 @@ local function TryPlace(Model: Model, Size: Vector3, Character: Model, Position:
 	local Center = Ground.Position + Vector3.yAxis * (Size.Y * 0.5 + 0.25)
 	Model:PivotTo(CFrame.lookAt(Center, Center + Direction))
 
+	local Filter = Params.FilterDescendantsInstances
+	table.insert(Filter, Model)
+
 	local Overlap = OverlapParams.new()
 	Overlap.FilterType = Enum.RaycastFilterType.Exclude
-	Overlap.FilterDescendantsInstances = { Character, HorseFolder, Model }
+	Overlap.FilterDescendantsInstances = Filter
 	Overlap.RespectCanCollide = true
 	return #workspace:GetPartBoundsInBox((Model.PrimaryPart :: BasePart).CFrame, Size - Vector3.one * 0.2, Overlap) == 0
 end
@@ -368,7 +384,8 @@ end
 function HorseService:Mount(Player: Player, Model: Model)
 	local State = HorsesByModel[Model]
 	local Character = Player.Character
-	if not State or not Character or MountedHorses[Player] or not State.Root:IsDescendantOf(workspace) then
+	if not State or not Character or MountedHorses[Player] or not State.Root:IsDescendantOf(workspace)
+		or not LayerService:CanInteract(Player, Model) then
 		return
 	end
 
@@ -487,7 +504,7 @@ function HorseService:SetTier(Player: Player, Tier: any): (boolean, string?)
 	return true
 end
 
--- The owner whistles for the horse; every client plays it from the owner's character.
+-- The owner whistles for the horse; every client that can see the owner plays it from their character.
 -- Each whistle picks a different variation from the last one.
 local LastWhistles: { [Player]: number } = {}
 
@@ -505,7 +522,35 @@ local function Whistle(Player: Player)
 	end
 
 	LastWhistles[Player] = Index
-	HorseService.Client.Whistle:FireAll(Character, Index)
+	for _, Observer in LayerService:GetObservers(Character) do
+		HorseService.Client.Whistle:Fire(Observer, Character, Index)
+	end
+end
+
+-- Occupants that will not share the horse's Layer once Player has moved get off before the move:
+-- Player itself when riding someone else's horse, or the passenger of the horse Player owns.
+local function DismountBeforeLayerChange(Subject: Instance)
+	if not Subject:IsA("Player") then
+		return
+	end
+
+	local Mounted = MountedHorses[Subject]
+	if Mounted and Mounted.Owner ~= Subject then
+		HorseService:Dismount(Subject)
+	end
+
+	local Owned = Horses[Subject]
+	if Owned and Owned.Passenger then
+		HorseService:Dismount(Owned.Passenger.Player)
+	end
+end
+
+-- A horse belongs to its owner, so it follows them into their new Layer whether ridden or idle.
+local function MoveHorseWithOwner(Subject: Instance, _Old: number?, New: number?)
+	local Owned = if Subject:IsA("Player") then Horses[Subject] else nil
+	if Owned and New then
+		LayerService:SetLayer(Owned.Model, New)
+	end
 end
 
 -- Tier is chosen by server code only; requests from clients never accept a tier.
@@ -551,6 +596,12 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 		return
 	end
 	Orientation.CFrame = Root.CFrame.Rotation
+
+	-- Applied before the horse enters the Workspace, with the Layer the owner is in after the yields above.
+	if not LayerService:SetLayer(Model, LayerService:GetLayer(Player)) then
+		Model:Destroy()
+		return
+	end
 
 	self:Despawn(Player)
 	Model.Name = "Horse_" .. Player.UserId
@@ -705,6 +756,7 @@ function HorseService.KnitInit()
 	DataService = Knit.GetService("DataService")
 	HorseCallService = Knit.GetService("HorseCallService")
 	KnockbackService = Knit.GetService("KnockbackService")
+	LayerService = Knit.GetService("LayerService")
 	WeaponService = Knit.GetService("WeaponService")
 
 	local Events = ReplicatedStorage.Assets:FindFirstChild("Events")
@@ -736,6 +788,9 @@ function HorseService.KnitStart()
 	HorseFolder = Instance.new("Folder")
 	HorseFolder.Name = "Horses"
 	HorseFolder.Parent = workspace
+
+	LayerService:OnLayerChanging(DismountBeforeLayerChange)
+	LayerService:OnLayerChanged(MoveHorseWithOwner)
 
 	HorseService.Client.Request:Connect(function(Player: Player, Action: string)
 		if Action == "Toggle" then
