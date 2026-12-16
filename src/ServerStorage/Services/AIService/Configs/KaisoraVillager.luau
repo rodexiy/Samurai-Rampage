@@ -15,8 +15,17 @@ return {
 			RollChance = 30,
 
 			RunSpeed = 15,
-			CanRun = false,
+			CanRun = true,
 		},
+	},
+
+	Wander = {
+		MinTripDistance = 180,
+		RestSeconds = NumberRange.new(6, 18),
+		WalkSpeed = NumberRange.new(7, 10),
+		ActiveDistance = 450,
+		RetrySeconds = 3,
+		LaneSpread = NumberRange.new(-0.2, 0.85),
 	},
 
 	Equipment = {

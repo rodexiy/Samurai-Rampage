@@ -1,647 +1,612 @@
-local PathfindingService = game:GetService("PathfindingService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
-local Guard = {}
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
+
+-- Village guard. Post guards hold a post for a while and then move to the post that has been empty
+-- the longest; patrollers walk the streets. Either one drops its duty to hunt an attacker it has
+-- heard about through CrimeService, and goes back to it once the attacker is gone or lost.
+local Guard = {}
+
+type Duty = {
+	PostSeconds: NumberRange,
+	WalkSpeed: NumberRange,
+	MinTripDistance: number,
+	RestSeconds: NumberRange,
+	ActiveDistance: number,
+	RetrySeconds: number,
+	LaneSpread: NumberRange,
+	SightDistance: number,
+	SearchSeconds: number,
+}
+
+local DefaultDuty: Duty = {
+	PostSeconds = NumberRange.new(60, 120),
+	WalkSpeed = NumberRange.new(8, 10),
+	MinTripDistance = 180,
+	RestSeconds = NumberRange.new(4, 10),
+	ActiveDistance = 450,
+	RetrySeconds = 3,
+	LaneSpread = NumberRange.new(-0.2, 0.85),
+	SightDistance = 60,
+	SearchSeconds = 20,
+}
+
+local InactiveCheckSeconds = 5
+local SpotCheckSeconds = 0.3
+local LostCheckSeconds = 0.5
+local ArriveDistance = 3
+local LookDistance = 10
+local HolsterDelay = NumberRange.new(1, 5)
 
 local Character: Model
 local Humanoid: Humanoid
-local RootPart: BasePart
+local Root: BasePart
 local Align: AlignOrientation
-local Config = {}
-local Actions = {}
+local Paths: Folder
+local Posts: Folder? = nil
+local Role = "Patrol"
+local Duty: Duty = DefaultDuty
+local Config: { [string]: any } = {}
+local Actions: { [string]: any } = {}
+local CombatAnimations: any
 
-local CurrentNode
-local CombatAnimations
-local Nodes
-local FinderService
-local WeaponService
-local MovementService
-local PostureService
 local AnimationService
+local CrimeService
+local DashSlashService
+local EnemyReactionService
+local GuardPostService
 local HitboxService
+local MovementService
+local NpcCrowdService
+local NpcPathService
+local PostureService
 local RenderService
 local SkillService
-local EnemyReactionService
-local DashSlashService
+local WeaponService
 
-local CustomPathfinding = require(ServerStorage.Services.Services.AIService.CustomPathfinding)
+local Rolls = Random.new()
+local TimeOffset = Rolls:NextNumber(0, 10000)
+local Revision = 0
+local Target: Model? = nil
+local BoundTarget: Model? = nil
+local TargetConnections: { RBXScriptConnection } = {}
+local OnWatch: BasePart? = nil
 
-local TimeOffset = math.random(1, 10000)
+local DoDuty: (Expected: number) -> ()
+local Respond: (Attacker: Model) -> ()
 
-local JobConfig
-local TickSinceLastWorking = tick()
-local TickSinceStartingWorking
-local WorkStation
-local MovingToWork = false
-local working = false
-
-local Path = PathfindingService:CreatePath({
-	AgentRadius = 3,
-	AgentHeight = 5,
-	AgentCanJump = false,
-	WaypointSpacing = 10,
-})
-
-local Target: Model = nil
-local BindedTarget: Model = nil
-local TargetConnections = {}
-
-local UpdateWait = 0.5
-
-local function GetClosestNode(_Nodes)
-	local ClosestNode
-	local Distance = math.huge
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance < Distance then
-			Distance = NodeDistance
-			ClosestNode = Node
-		end
-	end
-
-	return ClosestNode, Distance
+local function Flat(Offset: Vector3): Vector3
+	return Vector3.new(Offset.X, 0, Offset.Z)
 end
 
-local function GetNodesInDistance(_Nodes, MaxDistance)
-	local InDistance = {}
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance <= MaxDistance then
-			table.insert(InDistance, Node)
-		end
-	end
-
-	return InDistance
+local function IsCurrent(Expected: number): boolean
+	return Revision == Expected and script:GetAttribute("Enabled") == true
+		and Character:IsDescendantOf(workspace) and not Character:GetAttribute("Died")
 end
 
-local function GetClosestJobNode(_Nodes, Job)
-	local ClosestNode
-	local Distance = math.huge
-
-	if not ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")]:FindFirstChild(Job) then
-		warn("No job nodes found for job: " .. Job)
-		return
-	end
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance < Distance and not Node:GetAttribute("Unavailable") then
-			Distance = NodeDistance
-			ClosestNode = Node
-		end
-	end
-	--print("Closest job node found: " .. ClosestNode.Name)
-	return ClosestNode, Distance
+local function CanMove(): boolean
+	return not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Downed")
 end
 
-function Guard:UnbindTarget()
-	MovementService:SetNpcRunning(Character, false)
+local function IsAlive(Other: Model): boolean
+	return Other:IsDescendantOf(workspace) and not Other:GetAttribute("Died")
+end
 
-	if not BindedTarget then
-		return
-	end
+local function IsAt(Position: Vector3): boolean
+	return Flat(Root.Position - Position).Magnitude <= ArriveDistance
+end
 
-	for _, Connection in TargetConnections do
-		Connection:Disconnect()
-		TargetConnections[_] = nil
-	end
+local function StopWalking()
+	NpcCrowdService:Cancel(Character)
+	NpcPathService:Cancel(Character)
+end
 
-	UpdateWait = 0.5
-	Character:MoveTo(RootPart.CFrame.Position)
+-- Off the road to the nearest street, along the streets with the crowd, then off the road again
+-- to spots like posts or the place a crime was seen.
+local function GoTo(Goal: Vector3, Run: boolean): boolean
 	Align.Enabled = false
-	BindedTarget = nil
+
+	local Exit = NpcPathService:GetNearestAreaPoint(Paths, Root.Position)
+	if Exit and not IsAt(Exit) and not NpcPathService:WalkToPosition(Character, Exit, nil, Run) then
+		return false
+	end
+
+	local Entry = NpcPathService:GetNearestAreaPoint(Paths, Goal) or Goal
+	local Lane = Rolls:NextNumber(Duty.LaneSpread.Min, Duty.LaneSpread.Max)
+	if not IsAt(Entry) and not NpcCrowdService:WalkTo(Character, Paths, Entry, Run, Lane) then
+		return false
+	end
+
+	if IsAt(Goal) then
+		return true
+	end
+
+	return NpcPathService:WalkToPosition(Character, Goal, nil, Run)
 end
 
-function Guard:BindTarget()
-	if Target and BindedTarget and Target == BindedTarget then
+local function FacePost(Post: BasePart)
+	local Facing = Flat(Post.CFrame.LookVector)
+	if Facing.Magnitude < 0.05 then
 		return
 	end
-	self:UnbindTarget()
 
-	BindedTarget = Target
-
-	table.insert(
-		TargetConnections,
-		Target:GetAttributeChangedSignal("Attack"):Connect(function()
-			if Target:GetAttribute("Attack") then
-				task.delay(0.2, function()
-					if
-						Character:GetAttribute("PostureBreak")
-						or Character:GetAttribute("Ragdoll")
-						or Character:GetAttribute("UsingSkillCantAttack")
-						or not Target
-					then
-						return
-					end
-
-					local Distance = (Character:GetPivot().Position - Target:GetPivot().Position).Magnitude
-
-					if Target:GetAttribute("Attack") and Distance <= Config.ActionDistance then
-						if math.random(0, 100) > Config.ActionChance then
-							return
-						end
-
-						if Actions.Roll and math.random(0, 100) < Config.RollChance then
-							local Direction = math.random(1, 2) == 1 and "Left" or "Right"
-							Direction = math.random(1, 2) == 1 and Direction or "Backward"
-
-							Actions.Roll:Roll(Direction)
-						end
-					end
-				end)
-			else
-				AnimationService:StopAnimationFind(Character, "Block")
-			end
-		end)
-	)
-
-	table.insert(
-		TargetConnections,
-		Target:GetAttributeChangedSignal("Died"):Connect(function()
-			Target = nil
-			Guard:UnbindTarget()
-		end)
-	)
-
-	Guard:LookAtTarget()
-
+	Align.LookAtPosition = Root.Position + Facing.Unit * LookDistance
 	Align.Enabled = true
-	UpdateWait = 0
 end
 
-function Guard:Block()
-	if Character:GetAttribute("UsingSkillCantAttack") then
+local function Patrol(Expected: number)
+	local Reached = false
+	if CanMove() then
+		local Goal = NpcPathService:GetRandomPoint(Paths, Root.Position, Duty.MinTripDistance)
+		if Goal then
+			Reached = GoTo(Goal, false)
+		end
+	end
+
+	if not IsCurrent(Expected) then
 		return
 	end
 
-	if Target then
-		if Character:GetAttribute("Rolling") then
-			return
-		end
-
-		if not AnimationService:GetAnimationFind(Character, "Block") then
-			if math.random(0, 100) < Config.ActionChance and math.random(0, 100) < Config.DeflectChance then
-				AnimationService:PlayAnimation(Character, CombatAnimations.Block)
-			end
-		end
-
-		if not AnimationService:GetAnimationFind(Character, "Block") then
-			return
-		end
-
-		PostureService:Block(Character, true)
-
-		task.delay(0.2, function()
-			PostureService:Block(Character, false)
-		end)
-	end
+	local Pause = if Reached then Rolls:NextNumber(Duty.RestSeconds.Min, Duty.RestSeconds.Max) else Duty.RetrySeconds
+	task.delay(Pause, DoDuty, Expected)
 end
 
-local function GetNextNode()
-	local NextNode
+local function StandWatch(Post: BasePart, Expected: number)
+	OnWatch = Post
+	FacePost(Post)
+	task.delay(Rolls:NextNumber(Duty.PostSeconds.Min, Duty.PostSeconds.Max), DoDuty, Expected)
+end
 
-	local NodesInFront = {}
-
-	local CharacterLookVector = Character:GetPivot().LookVector
-
-	for _, Node in Nodes do
-		local DirectionToNode = (Node.Position - Character:GetPivot().Position).Unit
-		local DotProduct = DirectionToNode:Dot(CharacterLookVector)
-
-		if DotProduct > 0 then
-			table.insert(NodesInFront, Node)
-		end
+-- Stands on the post it already holds (it spawned there or just walked there), otherwise claims
+-- the post that has been empty the longest and walks to it. With every post taken it patrols.
+local function KeepPost(Expected: number)
+	local Held = GuardPostService:GetPost(Character)
+	if Held and Held ~= OnWatch and IsAt(Held.Position) then
+		StandWatch(Held, Expected)
+		return
 	end
 
-	if #NodesInFront == 0 then
-		for _, Node in Nodes do
-			local DirectionToNode = (Node.Position - Character:GetPivot().Position).Unit
-			local DotProduct = DirectionToNode:Dot(CharacterLookVector)
-
-			if DotProduct < 0 then
-				table.insert(NodesInFront, Node)
-			end
-		end
+	local Post = if Posts then GuardPostService:Claim(Character, Posts, Root.Position) else nil
+	OnWatch = nil
+	if not Post then
+		Patrol(Expected)
+		return
 	end
 
-	local NodesInDistance = GetNodesInDistance(NodesInFront, 100)
-	if #NodesInDistance == 0 then
-		NextNode = GetClosestNode(NodesInFront) :: BasePart
+	local Reached = CanMove() and GoTo(Post.Position, false)
+	if not IsCurrent(Expected) then
+		return
+	end
+
+	if Reached then
+		StandWatch(Post, Expected)
 	else
-		local FilteredNodes = {}
-		for _, Node in NodesInDistance do
-			Path:ComputeAsync(Character:GetPivot().Position - Vector3.new(0, 4 / 0.75, 0), Node.Position)
-			if Path.Status ~= Enum.PathStatus.Success then
-				continue
-			end
-
-			table.insert(FilteredNodes, Node)
-		end
-		if #FilteredNodes == 0 then
-			NextNode = GetClosestNode(NodesInFront)
-		else
-			NextNode = FilteredNodes[math.random(1, #FilteredNodes)]
-		end
+		GuardPostService:Release(Character)
+		task.delay(Duty.RetrySeconds, DoDuty, Expected)
 	end
-
-	if not NextNode then
-		local NodesRandom = GetNodesInDistance(Nodes, 125)
-		NextNode = NodesRandom[math.random(1, #NodesRandom)]
-	end
-
-	Path:ComputeAsync(Character:GetPivot().Position - Vector3.new(0, 4 / 0.75, 0), NextNode.Position)
-
-	return NextNode
 end
 
-function Guard:MoveToRandomTarget()
-	if Character:GetAttribute("Ragdoll") then
+function DoDuty(Expected: number)
+	if not IsCurrent(Expected) or Target then
 		return
 	end
 
-	if Character:GetAttribute("Downed") then
-		return
-	end
-	if CustomPathfinding.Break then
-		return
-	end
-
-	local NextNode = GetNextNode()
-
-	if not NextNode or Path.Status ~= Enum.PathStatus.Success then
+	if not NpcPathService:IsPlayerNearAreas(Paths, Duty.ActiveDistance) then
+		task.delay(InactiveCheckSeconds, DoDuty, Expected)
 		return
 	end
 
-	local Waypoints = Path:GetWaypoints()
+	if Role == "Post" then
+		KeepPost(Expected)
+	else
+		Patrol(Expected)
+	end
+end
 
-	for _, Waypoint in Waypoints do
-		if typeof(Waypoint) == "PathWaypoint" then
-			if CustomPathfinding.Break then
-				break
-			end
-			Humanoid:MoveTo(Waypoint.Position)
-			Humanoid.MoveToFinished:Wait()
+local function Restart()
+	Revision += 1
+	StopWalking()
+
+	if script:GetAttribute("Enabled") and not Target then
+		task.defer(DoDuty, Revision)
+	end
+end
+
+local function UnbindTarget()
+	MovementService:SetNpcRunning(Character, false)
+	if not BoundTarget then
+		return
+	end
+
+	for Index, Connection in TargetConnections do
+		Connection:Disconnect()
+		TargetConnections[Index] = nil
+	end
+
+	Humanoid:MoveTo(Root.Position)
+	Align.Enabled = false
+	BoundTarget = nil
+end
+
+local function Roll()
+	local Direction = if Rolls:NextInteger(1, 2) == 1 then "Left" else "Right"
+	Direction = if Rolls:NextInteger(1, 2) == 1 then Direction else "Backward"
+	Actions.Roll:Roll(Direction)
+end
+
+local function LookAtTarget()
+	if not Target or not CanMove() then
+		return
+	end
+
+	local Pivot = Target:GetPivot()
+	Character:SetAttribute("MousePosition", Pivot.Position)
+	Align.LookAtPosition = Vector3.new(Pivot.Position.X, Root.Position.Y, Pivot.Position.Z)
+end
+
+-- Dodges the target's swings while it is bound.
+local function OnTargetAttack(Bound: Model)
+	if not Bound:GetAttribute("Attack") then
+		AnimationService:StopAnimationFind(Character, "Block")
+		return
+	end
+
+	task.delay(0.2, function()
+		if Character:GetAttribute("PostureBreak") or Character:GetAttribute("Ragdoll")
+			or Character:GetAttribute("UsingSkillCantAttack") or BoundTarget ~= Bound then
+			return
+		end
+
+		local Distance = (Character:GetPivot().Position - Bound:GetPivot().Position).Magnitude
+		if not Bound:GetAttribute("Attack") or Distance > Config.ActionDistance or Rolls:NextInteger(0, 100) > Config.ActionChance then
+			return
+		end
+
+		if Actions.Roll and Rolls:NextInteger(0, 100) < Config.RollChance then
+			Roll()
+		end
+	end)
+end
+
+local function BindTarget()
+	if not Target or Target == BoundTarget then
+		return
+	end
+	UnbindTarget()
+
+	local Bound = Target
+	BoundTarget = Bound
+
+	table.insert(TargetConnections, Bound:GetAttributeChangedSignal("Attack"):Connect(function()
+		OnTargetAttack(Bound)
+	end))
+
+	LookAtTarget()
+	Align.Enabled = true
+end
+
+local function Block()
+	if Character:GetAttribute("UsingSkillCantAttack") or not Target or Character:GetAttribute("Rolling") then
+		return
+	end
+
+	if not AnimationService:GetAnimationFind(Character, "Block") then
+		if Rolls:NextInteger(0, 100) < Config.ActionChance and Rolls:NextInteger(0, 100) < Config.DeflectChance then
+			AnimationService:PlayAnimation(Character, CombatAnimations.Block)
+		end
+	end
+
+	if not AnimationService:GetAnimationFind(Character, "Block") then
+		return
+	end
+
+	PostureService:Block(Character, true)
+	task.delay(0.2, function()
+		PostureService:Block(Character, false)
+	end)
+end
+
+-- Circles in on the target and keeps clear of the other AIs fighting it.
+local function MoveToTarget()
+	if not Target then
+		return
+	end
+
+	local Noise = math.noise(os.clock() + TimeOffset)
+	local TargetPosition = Target:GetPivot().Position
+
+	local Closest: Model? = nil
+	local ClosestDistance = math.huge
+	for _, Nearby in HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10) do
+		if Nearby == Target or Nearby == Character or not Nearby:GetAttribute("IsAI") or Nearby:GetAttribute("Downed") then
 			continue
 		end
+
+		local Distance = (Nearby:GetPivot().Position - TargetPosition).Magnitude
+		if Distance < ClosestDistance then
+			Closest, ClosestDistance = Nearby, Distance
+		end
 	end
-
-	CurrentNode = NextNode
-end
-
-function Guard:MoveToTarget()
-	local Noise = math.noise(os.clock() + TimeOffset)
-
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10)
 
 	local AllyOffset = Vector3.zero
-
-	local Closest = nil
-	local ClosestDistance = math.huge
-	for _, CharacterIn in CharactersIn do
-		if CharacterIn == Target or CharacterIn == Character then
-			continue
-		end
-
-		if CharacterIn:GetAttribute("IsAI") and not CharacterIn:GetAttribute("Downed") then
-			local Distance = (CharacterIn:GetPivot().Position - Target:GetPivot().Position).Magnitude
-			if Distance < ClosestDistance then
-				Closest = CharacterIn
-				ClosestDistance = Distance
-			end
-		end
-	end
-
 	if Closest then
 		AllyOffset = -(CFrame.new(Character:GetPivot().Position, Closest:GetPivot().Position).LookVector * 10)
 	end
 
-	local PositionToMove = (CFrame.new(Target:GetPivot().Position, RootPart.CFrame.Position) * CFrame.new(
-		Noise * 30,
-		0,
-		-(Config.TargetOffset * (math.abs(Noise) * 7.5))
-	)).Position + AllyOffset
-
-	Humanoid:MoveTo(PositionToMove)
+	local Approach = CFrame.new(TargetPosition, Root.Position)
+		* CFrame.new(Noise * 30, 0, -(Config.TargetOffset * (math.abs(Noise) * 7.5)))
+	Humanoid:MoveTo(Approach.Position + AllyOffset)
 end
 
-function Guard:LookAtTarget()
-	if Character:GetAttribute("Ragdoll") then
+local function TryAttack()
+	if not Target or DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
 		return
 	end
 
-	if Character:GetAttribute("Downed") then
+	local Distance = (Target:GetPivot().Position - Root.Position).Magnitude
+	if Distance > Config.AttackDistance then
 		return
 	end
 
-	Character:SetAttribute("MousePosition", Target:GetPivot().Position)
-	local Pivot = Target:GetPivot()
-	local PositionToLook = Vector3.new(Pivot.Position.X, RootPart.CFrame.Position.Y, Pivot.Position.Z)
-	Align.LookAtPosition = PositionToLook
-end
-
-function Guard:CheckDistance()
-	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
-
-	if Distance > Config.MaintainDistance then
-		self:UnbindTarget()
-		Target = nil
-		return true
-	end
-end
-
-function Guard:TryAttack()
-	if DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
+	if Target:GetAttribute("Downed") then
+		WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
 		return
 	end
 
-	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
-
-	if Distance <= Config.AttackDistance then
-		if not Target:GetAttribute("Downed") then
-			if math.random(1, 5) > 1 then
-				if Target:GetAttribute("PostureBreak") then
-					WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
-					return
-				end
-				task.wait(math.random(10, 40) / 100)
-				WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
-			else
-				if Config.Skills and math.random(0, 100) <= Config.SkillChance then
-					local SkillToUse = Config.Skills[math.random(1, #Config.Skills)]
-
-					if not SkillService:UseSkill(Character, SkillToUse) then
-						return
-					end
-				end
-
-				WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
-			end
-		else
-			WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
+	if Rolls:NextInteger(1, 5) > 1 then
+		if not Target:GetAttribute("PostureBreak") then
+			task.wait(Rolls:NextNumber(0.1, 0.4))
 		end
-	end
-end
-
-function Guard:Rest()
-	if CustomPathfinding.Break then
+		WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 		return
 	end
-	if working and not MovingToWork then
-		if TickSinceStartingWorking and tick() - TickSinceStartingWorking > JobConfig.WorkDuration then
-			CustomPathfinding:FindPlayersInRadius(Character, function(Player)
-				ReplicatedStorage.Assets.Public.BubbleEvent:FireClient(
-					Player,
-					"Cansei, vo baianar",
-					Character.PrimaryPart.Position
-				)
-			end)
-			working = false
-			MovingToWork = false
-			TickSinceStartingWorking = nil
-			TickSinceLastWorking = tick()
-			if WorkStation then
-				WorkStation:SetAttribute("Unavailable", nil)
-				WorkStation = nil
-			end
+
+	if Config.Skills and Rolls:NextInteger(0, 100) <= Config.SkillChance then
+		local Skill = Config.Skills[Rolls:NextInteger(1, #Config.Skills)]
+		if not SkillService:UseSkill(Character, Skill) then
+			return
 		end
 	end
 
-	if MovingToWork or working then
-		return
-	end
-
-	local Job = Character:GetAttribute("Job")
-	if Job and tick() - TickSinceLastWorking > JobConfig.RestDuration then
-		local JobNode = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")]:FindFirstChild(Job)
-		if JobNode then
-			local JobNodes = JobNode:GetChildren()
-			JobNode = GetClosestJobNode(JobNodes, Job)
-			if JobNode then
-				local temp =
-					table.clone(ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren())
-				table.insert(temp, JobNode)
-				local PathNodes = CustomPathfinding:FindPath(Character:GetPivot().Position, JobNode.Position, temp)
-				if PathNodes then
-					JobNode:SetAttribute("Unavailable", true)
-					CustomPathfinding:FindPlayersInRadius(Character, function(Player)
-						ReplicatedStorage.Assets.Public.BubbleEvent:FireClient(
-							Player,
-							"Ta na hora de trabaiar",
-							Character.PrimaryPart.Position
-						)
-					end)
-					MovingToWork = true
-					CustomPathfinding:MoveTo(Character.Humanoid, PathNodes, function()
-						Character:PivotTo(JobNode.CFrame)
-						WorkStation = JobNode
-					end)
-					MovingToWork = false
-					working = true
-					TickSinceStartingWorking = tick()
-				else
-					Guard:MoveToRandomTarget()
-				end
-			else
-				Guard:MoveToRandomTarget()
-			end
-		end
-	else
-		Guard:MoveToRandomTarget()
-	end
+	WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
 end
 
-function Guard:Run()
-	if Character:GetPivot().Y < 0 then
-		MovementService:SetNpcRunning(Character, false)
-		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
-		return
-	end
-	if Character:GetAttribute("Ragdoll") then
-		return
-	end
-
-	if Character:GetAttribute("Downed") then
-		return
-	end
-
-	local _Target = FinderService:GetClosestTarget(Character, Config.DetectionDistance)
-
-	if _Target and _Target:GetAttribute("Bounted") then
-		if not Target and _Target then
-			local TargetPlayer = game.Players:GetPlayerFromCharacter(_Target)
-			if TargetPlayer then
-				RenderService:RenderForPlayer(TargetPlayer, "Enemy", "Detect", { Character = Character })
-			end
-		end
-		Target = _Target
-	end
-
-	if not Target or Character:GetAttribute("Ragdoll") then
-		self:UnbindTarget()
-
-		if Character:GetAttribute("WeaponEquipped") then
-			Character:SetAttribute("WeaponEquipped", false)
-			task.delay(math.random(100, 500) / 100, function()
-				if Target then
-					return
-				end
-				Character:SetAttribute("InCombat", false)
-				WeaponService:Equip(Character, false, 1.5)
-				Guard:Rest()
-				CustomPathfinding.Break = false
-			end)
-		else
-			Guard:Rest()
-		end
-		return
-	end
-
-	self:BindTarget()
-
+local function Fight()
 	if not Character:GetAttribute("WeaponEquipped") then
 		WeaponService:Equip(Character, true)
 	end
 
-	if self:CheckDistance() then
+	BindTarget()
+	LookAtTarget()
+	MoveToTarget()
+	MovementService:RunTowardTarget(Character, Target, Config.RunDistance)
+	TryAttack()
+end
+
+local function Holster()
+	if not Character:GetAttribute("WeaponEquipped") then
 		return
 	end
 
-	self:LookAtTarget()
-	self:MoveToTarget()
-	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
-	self:TryAttack()
-end
-
-function Guard.Start(_Config: { Lifes: { [string]: any } })
-	MovementService = Knit.GetService("MovementService")
-	FinderService = Knit.GetService("FinderService")
-	WeaponService = Knit.GetService("WeaponService")
-	PostureService = Knit.GetService("PostureService")
-	AnimationService = Knit.GetService("AnimationService")
-	HitboxService = Knit.GetService("HitboxService")
-	RenderService = Knit.GetService("RenderService")
-	SkillService = Knit.GetService("SkillService")
-	EnemyReactionService = Knit.GetService("EnemyReactionService")
-	DashSlashService = Knit.GetService("DashSlashService")
-
-	Character = script.Parent
-
-	if Character:GetAttribute("Job") then
-		TickSinceLastWorking = tick()
-		JobConfig = require(ServerStorage.Services.Services.AIService.JobConfigs[Character:GetAttribute("Job")])
-	end
-
-	local function Configure()
-		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
-
-		local ActionsList = Config.Actions or {}
-		for actionName, instance in Actions do
-			if not table.find(ActionsList, actionName) then
-				Actions[actionName] = nil
-				instance:Destroy()
-			end
-		end
-
-		for _, action in ActionsList do
-			if action ~= "Run" and ActionsFolder:FindFirstChild(action) then
-				if script:FindFirstChild(action) then
-					continue
-				end
-
-				local Clone = ActionsFolder[action]:Clone()
-				Clone.Parent = script
-				Actions[action] = require(Clone)
-			end
-		end
-	end
-
-	Nodes = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren()
-	CurrentNode = GetClosestNode()
-	Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
-	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
-		Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
-		Configure()
-	end)
-
-	Configure()
-
-	Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
-	RootPart = Character.PrimaryPart
-
-	Align = RootPart:FindFirstChildWhichIsA("AlignOrientation", true)
-
-	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
-
-	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll")
-	end)
-
-	local HitboxDetected: BindableEvent = Character:FindFirstChild("HitboxDetected")
-
-	if HitboxDetected then
-		HitboxDetected.Event:Connect(function(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
-			if not Target then
-				CustomPathfinding.Break = true
-				local TargetPlayer = game.Players:GetPlayerFromCharacter(Attacker)
-				if TargetPlayer then
-					RenderService:RenderForPlayer(TargetPlayer, "Enemy", "Detect", { Character = Character })
-				end
-				Target = Attacker
-				Target:SetAttribute("Bounted", true)
-				task.delay(30, function()
-					local _Target = FinderService:GetClosestTarget(Character, Config.DetectionDistance)
-
-					if not _Target or not _Target:GetAttribute("Bounted") then
-						Attacker:SetAttribute("Bounted", nil)
-					elseif _Target and _Target:GetAttribute("Bounted") then
-						_Target:SetAttribute("Bounted", true)
-					end
-				end)
-			end
-
-			if Data.Action == "Kick" then
-				EnemyReactionService:ReactToKick(Character, Attacker, Config, Data.TimeUntilHit or 0)
-				return
-			end
-
-			if Data.DodgeOnly then
-				local RollRNG = math.random(0, 100)
-				if Actions.Roll and RollRNG < Config.RollChance then
-					local Direction = math.random(1, 2) == 1 and "Left" or "Right"
-					Direction = math.random(1, 2) == 1 and Direction or "Backward"
-
-					Actions.Roll:Roll(Direction)
-				end
-			else
-				Guard:Block()
-			end
-		end)
-	end
-
-	Character:SetAttribute("SpawnCFrame", Character:GetPivot())
-
-	script:GetAttributeChangedSignal("Enabled"):Connect(function()
-		if not script:GetAttribute("Enabled") then
-			MovementService:SetNpcRunning(Character, false)
-			Guard:Run()
+	Character:SetAttribute("WeaponEquipped", false)
+	task.delay(Rolls:NextNumber(HolsterDelay.Min, HolsterDelay.Max), function()
+		if Target then
 			return
 		end
 
-		while script:GetAttribute("Enabled") do
-			Guard:Run()
-			task.wait(UpdateWait)
-		end
+		Character:SetAttribute("InCombat", false)
+		WeaponService:Equip(Character, false, 1.5)
 	end)
+end
+
+-- Runs to where the attacker was last reported, stopping early if it comes into sight.
+local function SearchAt(Point: Vector3, Expected: number)
+	local Searching = true
+
+	local function Watch()
+		if not Searching or Revision ~= Expected then
+			return
+		end
+		if Target and CrimeService:CanSee(Character, Target, Duty.SightDistance) then
+			StopWalking()
+			return
+		end
+		task.delay(SpotCheckSeconds, Watch)
+	end
+
+	task.delay(SpotCheckSeconds, Watch)
+	GoTo(Point, true)
+	Searching = false
+end
+
+local function EndHunt(Expected: number)
+	if Revision ~= Expected then
+		return
+	end
+
+	local Finished = Target
+	Target = nil
+	UnbindTarget()
+
+	local Next = CrimeService:GetFreshestAttacker(Character, Finished)
+	if Next then
+		Respond(Next)
+		return
+	end
+
+	Holster()
+	Restart()
+end
+
+-- Fights the target while it is in sight, otherwise searches where it was last reported, and gives
+-- up once it is dead, forgotten or out of sight for SearchSeconds.
+local function Hunt(Expected: number)
+	local Searched: Vector3? = nil
+	local LostSince: number? = nil
+
+	while Revision == Expected and Target and IsAlive(Target) and CrimeService:Knows(Character, Target) do
+		if not CanMove() then
+			task.wait(LostCheckSeconds)
+		elseif CrimeService:CanSee(Character, Target, Duty.SightDistance) then
+			CrimeService:Spot(Character, Target)
+			Searched, LostSince = nil, nil
+			Fight()
+			task.wait()
+		else
+			UnbindTarget()
+
+			local LastKnown = CrimeService:GetLastKnown(Character, Target)
+			if LastKnown and LastKnown ~= Searched then
+				Searched = LastKnown
+				SearchAt(LastKnown, Expected)
+			else
+				LostSince = LostSince or os.clock()
+				if os.clock() - LostSince > Duty.SearchSeconds then
+					break
+				end
+				task.wait(LostCheckSeconds)
+			end
+		end
+	end
+
+	EndHunt(Expected)
+end
+
+-- A hunt keeps its target while that target is in sight; otherwise the newest alarm takes over.
+function Respond(Attacker: Model)
+	if Target == Attacker or (Target and CrimeService:CanSee(Character, Target, Duty.SightDistance)) then
+		return
+	end
+
+	local Hunting = Target ~= nil
+	Target = Attacker
+	if Hunting then
+		return
+	end
+
+	Revision += 1
+	StopWalking()
+	GuardPostService:Release(Character)
+	OnWatch = nil
+	Align.Enabled = false
+
+	local AttackerPlayer = Players:GetPlayerFromCharacter(Attacker)
+	if AttackerPlayer then
+		RenderService:RenderForPlayer(AttackerPlayer, "Enemy", "Detect", { Character = Character })
+	end
+
+	task.spawn(Hunt, Revision)
+end
+
+local function OnAlarm(Alarm: { Attacker: Model })
+	Respond(Alarm.Attacker)
+end
+
+-- Being hit is a crime the guard witnessed itself; CrimeService turns it into an alarm.
+local function OnAttacked(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
+	CrimeService:Report(Character, Attacker)
+
+	if Data.Action == "Kick" then
+		EnemyReactionService:ReactToKick(Character, Attacker, Config, Data.TimeUntilHit or 0)
+	elseif Data.DodgeOnly then
+		if Actions.Roll and Rolls:NextInteger(0, 100) < Config.RollChance then
+			Roll()
+		end
+	else
+		Block()
+	end
+end
+
+local function ConfigureActions()
+	local ActionsFolder = ServerStorage.ServerAssets.MobActions
+	local Wanted = Config.Actions or {}
+
+	for Name, Action in Actions do
+		if not table.find(Wanted, Name) then
+			Actions[Name] = nil
+			Action:Destroy()
+		end
+	end
+
+	for _, Name in Wanted do
+		local Template = ActionsFolder:FindFirstChild(Name)
+		if Name == "Run" or not Template or script:FindFirstChild(Name) then
+			continue
+		end
+
+		local Action = Template:Clone()
+		Action.Parent = script
+		Actions[Name] = require(Action)
+	end
+end
+
+local function GetServices()
+	AnimationService = Knit.GetService("AnimationService")
+	CrimeService = Knit.GetService("CrimeService")
+	DashSlashService = Knit.GetService("DashSlashService")
+	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	GuardPostService = Knit.GetService("GuardPostService")
+	HitboxService = Knit.GetService("HitboxService")
+	MovementService = Knit.GetService("MovementService")
+	NpcCrowdService = Knit.GetService("NpcCrowdService")
+	NpcPathService = Knit.GetService("NpcPathService")
+	PostureService = Knit.GetService("PostureService")
+	RenderService = Knit.GetService("RenderService")
+	SkillService = Knit.GetService("SkillService")
+	WeaponService = Knit.GetService("WeaponService")
+end
+
+function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
+	GetServices()
+
+	Character = script.Parent :: Model
+	Humanoid = Character:FindFirstChildWhichIsA("Humanoid") :: Humanoid
+	Root = Character.PrimaryPart :: BasePart
+	Align = Root:FindFirstChildWhichIsA("AlignOrientation", true) :: AlignOrientation
+	Duty = GuardConfig.Duty or DefaultDuty
+	Role = Character:GetAttribute("GuardRole") or "Patrol"
+
+	local VillageName = Character:GetAttribute("NodeLocation")
+	local PathsFolder = NpcPathService:GetPathsFolder()
+	local Village = PathsFolder and PathsFolder:FindFirstChild(VillageName)
+	if not Village or not Village:IsA("Folder") then
+		warn(string.format("[Guard] Missing NPCPaths/%s for %s", tostring(VillageName), Character.Name))
+		return
+	end
+	Paths = Village
+
+	local PostsName = Character:GetAttribute("GuardPosts")
+	local PostsFolder = if PostsName then Village:FindFirstChild(PostsName) else nil
+	Posts = if PostsFolder and PostsFolder:IsA("Folder") then PostsFolder else nil
+
+	Config = GuardConfig.Lifes[tostring(Character:GetAttribute("Lifes"))]
+	ConfigureActions()
+	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
+		Config = GuardConfig.Lifes[tostring(Character:GetAttribute("Lifes"))]
+		ConfigureActions()
+	end)
+	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
+
+	Character:SetAttribute("DefaultWalkSpeed", Rolls:NextNumber(Duty.WalkSpeed.Min, Duty.WalkSpeed.Max))
+	Character:SetAttribute("SpawnCFrame", Character:GetPivot())
+	CharacterShared:UpdateWalkspeed(Character)
+
+	-- Back on its feet it faces the target or the post again, never a stale direction.
+	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and (BoundTarget ~= nil or OnWatch ~= nil)
+	end)
+
+	CrimeService:Register(Character, "Guard", OnAlarm)
+
+	local HitboxDetected = Character:FindFirstChild("HitboxDetected")
+	if HitboxDetected and HitboxDetected:IsA("BindableEvent") then
+		HitboxDetected.Event:Connect(OnAttacked)
+	end
+
+	script:GetAttributeChangedSignal("Enabled"):Connect(Restart)
 end
 
 return Guard

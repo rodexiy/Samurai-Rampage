@@ -277,9 +277,10 @@ local function ReconcileAI(Character: Model)
 	local RoutineId = if IsNpc then Character:GetAttribute("RoutineAnimation") else nil
 	local Velocity = Root.AssemblyLinearVelocity
 	local HorizontalSpeed = Vector2.new(Velocity.X, Velocity.Z).Magnitude
+	-- A standing humanoid keeps a tiny residual velocity, so any speed above zero is not enough.
 	local Moving = if IsNpc
 		then not Root.Anchored and not RoutineId and HorizontalSpeed > 0.5
-		else Velocity.Magnitude > 0
+		else HorizontalSpeed > 0.5
 	local State = if not Moving then "idle"
 		elseif HorizontalSpeed > 0.5 and Character:GetAttribute("Running") then "running"
 		else "walk"
