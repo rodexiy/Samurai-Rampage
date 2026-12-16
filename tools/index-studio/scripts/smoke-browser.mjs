@@ -91,7 +91,7 @@ function assert(condition, message) {
 try {
   await waitForDebugging();
 
-  const dialogs = await openPage("http://127.0.0.1:4317/?file=dialogs%2FGodot.luau&tab=dialog");
+  const dialogs = await openPage("http://127.0.0.1:4317/?file=dialogs%2FKotetsu.luau&tab=dialog");
   const dialogState = await dialogs.evaluate(`(() => ({
     groups: document.querySelectorAll('.dialog-group-tab').length,
     nodes: document.querySelectorAll('.dialog-node-card').length,
@@ -102,7 +102,7 @@ try {
     canScroll: document.querySelector('.workspace').scrollHeight > document.querySelector('.workspace').clientHeight,
     horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 2
   }))()`);
-  assert(dialogState.groups === 4, `Esperados 4 grupos em Godot, recebidos ${dialogState.groups}.`);
+  assert(dialogState.groups === 4, `Esperados 4 grupos em Kotetsu, recebidos ${dialogState.groups}.`);
   assert(dialogState.nodes === 3, `Esperados 3 nodes no primeiro grupo, recebidos ${dialogState.nodes}.`);
   assert(dialogState.answers >= 3, "As respostas do diálogo não foram renderizadas.");
   assert(dialogState.flowRows === 3, `Esperadas 3 rotas visuais, recebidas ${dialogState.flowRows}.`);

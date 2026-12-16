@@ -28,10 +28,10 @@ local function GetOres(Player: Player)
 	return ores[Item.Name] * Item:GetAttribute("Stack"), Item
 end
 
-local Godot = {
+local Kotetsu = {
 	Normal = {
 		[1] = {
-			npcName = "Godot",
+			npcName = "Kotetsu",
 			npcText = "Hello, how can i help you?",
 			answers = {
 				[1] = {
@@ -55,7 +55,7 @@ local Godot = {
 		},
 
 		[2] = {
-			npcName = "Godot",
+			npcName = "Kotetsu",
 			npcText = "",
 			customText = function(Player: Player)
 				local Total = GetOres(Player)
@@ -82,4 +82,4 @@ local Godot = {
 	},
 }
 
-return Godot
+return Kotetsu
