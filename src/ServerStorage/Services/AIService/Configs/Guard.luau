@@ -19,10 +19,28 @@ return {
 		},
 	},
 
+	-- Village duty, read by the Guard runner.
+	Duty = {
+		-- How long a post guard stays on a post before moving to the one empty the longest.
+		PostSeconds = NumberRange.new(60, 120),
+		WalkSpeed = NumberRange.new(8, 10),
+		-- Patrollers walk at least this far each trip, then rest.
+		MinTripDistance = 180,
+		RestSeconds = NumberRange.new(4, 10),
+		-- Guards only move on their own while a player is this close to the village streets.
+		ActiveDistance = 450,
+		RetrySeconds = 3,
+		LaneSpread = NumberRange.new(-0.2, 0.85),
+		-- How far a guard spots an attacker it has heard about, with a clear line of sight.
+		SightDistance = 60,
+		-- How long a guard keeps looking around the last known spot before going back to duty.
+		SearchSeconds = 20,
+	},
+
 	Equipment = {
-		Weapon = {"BasicKatana",},
+		Weapon = { "BasicKatana" },
 		Head = { "None", "None", "None", "PoliceHat" },
-		Torso = {"PoliceShirt"},
+		Torso = { "PoliceShirt" },
 		Legs = { "PolicePants" },
 	},
 }

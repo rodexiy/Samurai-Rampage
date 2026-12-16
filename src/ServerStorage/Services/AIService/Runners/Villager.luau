@@ -1,334 +1,152 @@
-local PathfindingService = game:GetService("PathfindingService")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
-local Workspace = game:GetService("Workspace")
-local TextChatService = game:GetService("TextChatService")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
+
 local Villager = {}
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
-local CustomPathfinding = require(ServerStorage.Services.Services.AIService.CustomPathfinding)
+type Wander = {
+	MinTripDistance: number,
+	RestSeconds: NumberRange,
+	WalkSpeed: NumberRange,
+	ActiveDistance: number,
+	RetrySeconds: number,
+	LaneSpread: NumberRange,
+}
+
+local DefaultWander: Wander = {
+	MinTripDistance = 180,
+	RestSeconds = NumberRange.new(6, 18),
+	WalkSpeed = NumberRange.new(7, 10),
+	ActiveDistance = 450,
+	RetrySeconds = 3,
+	LaneSpread = NumberRange.new(-0.2, 0.85),
+}
+
+local InactiveCheckSeconds = 5
 
 local Character: Model
-local Humanoid: Humanoid
-local RootPart: BasePart
-local Align: AlignOrientation
-local Config = {}
-local JobConfig
-local WorkStation
-local BeingAttacked
+local Root: BasePart
+local Paths: Folder
+local Wander: Wander = DefaultWander
 
-local WeaponService
-local MovementService
+local CrimeService
+local NpcCrowdService
+local NpcPathService
 
-local Nodes
-local CurrentNode
+local Trips = Random.new()
+local Revision = 0
+local FleeFrom: Vector3? = nil
 
-local TickSinceLastWorking = tick()
-local TickSinceStartingWorking
-local MovingToWork = false
-local UpdateWait = 0.5
-local working = false
-
-local function GetClosestNode(_Nodes)
-	local ClosestNode
-	local Distance = math.huge
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance < Distance then
-			Distance = NodeDistance
-			ClosestNode = Node
-		end
-	end
-
-	return ClosestNode, Distance
+local function IsCurrent(Expected: number): boolean
+	return Revision == Expected and script:GetAttribute("Enabled") == true
+		and Character:IsDescendantOf(workspace) and not Character:GetAttribute("Died")
 end
 
-local function GetClosestJobNode(_Nodes, Job)
-	local ClosestNode
-	local Distance = math.huge
-
-	if not ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")]:FindFirstChild(Job) then
-		warn("No job nodes found for job: " .. Job)
-		return
-	end
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance < Distance and not Node:GetAttribute("Unavailable") then
-			Distance = NodeDistance
-			ClosestNode = Node
-		end
-	end
-	--print("Closest job node found: " .. ClosestNode.Name)
-	return ClosestNode, Distance
+local function CanMove(): boolean
+	return not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Downed")
 end
 
-local function GetNodesInDistance(_Nodes, MaxDistance)
-	local InDistance = {}
-	for _, Node in _Nodes or Nodes do
-		if CurrentNode == Node then
-			continue
-		end
-		local NodeDistance = (Node.Position - Character:GetPivot().Position).Magnitude
-		if NodeDistance <= MaxDistance then
-			table.insert(InDistance, Node)
-		end
-	end
-
-	return InDistance
+-- The whole village walks while any player is close to its streets. Measuring from each villager
+-- instead would strand them on the far side, since trips end anywhere in the village.
+local function IsVillageActive(): boolean
+	return NpcPathService:IsPlayerNearAreas(Paths, Wander.ActiveDistance)
 end
 
-local Path = PathfindingService:CreatePath({
-	AgentRadius = 3,
-	AgentHeight = 5,
-	AgentCanJump = false,
-	WaypointSpacing = 10,
-})
-
-local function GetNextNode()
-	local NextNode
-
-	local NodesInFront = {}
-
-	local CharacterLookVector = Character:GetPivot().LookVector
-
-	for _, Node in Nodes do
-		local DirectionToNode = (Node.Position - Character:GetPivot().Position).Unit
-		local DotProduct = DirectionToNode:Dot(CharacterLookVector)
-
-		if DotProduct > 0 then
-			table.insert(NodesInFront, Node)
-		end
-	end
-
-	if #NodesInFront == 0 then
-		for _, Node in Nodes do
-			local DirectionToNode = (Node.Position - Character:GetPivot().Position).Unit
-			local DotProduct = DirectionToNode:Dot(CharacterLookVector)
-
-			if DotProduct < 0 then
-				table.insert(NodesInFront, Node)
-			end
-		end
-	end
-
-	local NodesInDistance = GetNodesInDistance(NodesInFront, 100)
-	if #NodesInDistance == 0 then
-		NextNode = GetClosestNode(NodesInFront) :: BasePart
-	else
-		local FilteredNodes = {}
-		for _, Node in NodesInDistance do
-			Path:ComputeAsync(Character:GetPivot().Position - Vector3.new(0, 4 / 0.75, 0), Node.Position)
-			if Path.Status ~= Enum.PathStatus.Success then
-				continue
-			end
-
-			table.insert(FilteredNodes, Node)
-		end
-		if #FilteredNodes == 0 then
-			NextNode = GetClosestNode(NodesInFront)
-		else
-			NextNode = FilteredNodes[math.random(1, #FilteredNodes)]
-		end
-	end
-
-	if not NextNode then
-		local NodesRandom = GetNodesInDistance(Nodes, 125)
-		NextNode = NodesRandom[math.random(1, #NodesRandom)]
-	end
-
-	Path:ComputeAsync(Character:GetPivot().Position - Vector3.new(0, 4 / 0.75, 0), NextNode.Position)
-
-	return NextNode
-end
-
-local function RunTo(Position: Vector3)
-	local RunDistance = Config.RunDistance
-	MovementService:SetNpcRunning(Character, script:GetAttribute("Enabled") == true
-		and RunDistance ~= nil and (Position - RootPart.Position).Magnitude >= RunDistance)
-end
-
-function Villager:MoveToTarget()
-	if Character:GetAttribute("Ragdoll") then
+-- Walks to a far point of the village so the trip reads as going somewhere, then rests there.
+-- Each trip takes its own lane of the road, so the villagers fill the street instead of queueing.
+local function Travel(Expected: number)
+	if not IsCurrent(Expected) then
 		return
 	end
 
-	if Character:GetAttribute("Downed") then
+	local Threat = FleeFrom
+	if not Threat and not IsVillageActive() then
+		task.delay(InactiveCheckSeconds, Travel, Expected)
 		return
 	end
 
-	local NextNode = GetNextNode()
-
-	if not NextNode or Path.Status ~= Enum.PathStatus.Success then
-		return
-	end
-
-	local Waypoints = Path:GetWaypoints()
-	if #Waypoints > 0 then
-		RunTo(NextNode.Position)
-	end
-
-	for i, Waypoint in Waypoints do
-		if typeof(Waypoint) == "PathWaypoint" then
-			Humanoid:MoveTo(Waypoint.Position)
-			Humanoid.MoveToFinished:Wait()
-			continue
+	local Reached = false
+	if CanMove() then
+		local Goal = NpcPathService:GetRandomPoint(Paths, Threat or Root.Position, Wander.MinTripDistance)
+		if Goal then
+			local Lane = Trips:NextNumber(Wander.LaneSpread.Min, Wander.LaneSpread.Max)
+			Reached = NpcCrowdService:WalkTo(Character, Paths, Goal, Threat ~= nil, Lane)
 		end
 	end
 
-	MovementService:SetNpcRunning(Character, false)
-	CurrentNode = NextNode
-end
-
-function Villager:MoveToClosestGuard()
-	if not BeingAttacked then
+	if not IsCurrent(Expected) then
 		return
 	end
 
-	local guard = CustomPathfinding:FindClosestGuardInTheVillage(Character) :: Model
-	local PathNodes = CustomPathfinding:FindPath(Character.PrimaryPart.Position, guard.PrimaryPart.Position)
-	CustomPathfinding:MoveTo(Character.Humanoid, PathNodes)
+	local Pause = Wander.RetrySeconds
+	if Reached then
+		FleeFrom = nil
+		Pause = Trips:NextNumber(Wander.RestSeconds.Min, Wander.RestSeconds.Max)
+	end
+	task.delay(Pause, Travel, Expected)
 end
 
-function Villager:Rest()
-	if working and not MovingToWork then
-		if TickSinceStartingWorking and tick() - TickSinceStartingWorking > JobConfig.WorkDuration then
-			-- CustomPathfinding:FindPlayersInRadius(Character, function(Player)
-			-- 	ReplicatedStorage.Assets.Public.BubbleEvent:FireClient(Player, "Cansei, vo baianar", Character.PrimaryPart.Position)
-			-- end)
-			working = false
-			MovingToWork = false
-			TickSinceStartingWorking = nil
-			TickSinceLastWorking = tick()
-			if WorkStation then
-				--WorkStation:SetAttribute("Unavailable", nil)
-				WorkStation = nil
-			end
-		end
-	end
+local function Restart()
+	Revision += 1
+	NpcCrowdService:Cancel(Character)
 
-	if MovingToWork or working then
-		return
-	end
-
-	local Job = Character:GetAttribute("Job")
-	if Job and tick() - TickSinceLastWorking > JobConfig.RestDuration then
-		local JobNode = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")]:FindFirstChild(Job)
-		if JobNode then
-			local Nodes = JobNode:GetChildren()
-			JobNode = GetClosestJobNode(Nodes, Job)
-			if JobNode then
-				local temp =
-					table.clone(ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren())
-				table.insert(temp, JobNode)
-				local PathNodes = CustomPathfinding:FindPath(Character:GetPivot().Position, JobNode.Position, temp)
-				if PathNodes then
-					--JobNode:SetAttribute("Unavailable", true)
-					-- CustomPathfinding:FindPlayersInRadius(Character, function(Player)
-					-- 	ReplicatedStorage.Assets.Public.BubbleEvent:FireClient(Player, "Ta na hora de trabaiar", Character.PrimaryPart.Position)
-					-- end)
-					MovingToWork = true
-					if #PathNodes > 1 then
-						RunTo(JobNode.Position)
-					end
-					CustomPathfinding:MoveTo(Character.Humanoid, PathNodes, function()
-						Character:PivotTo(JobNode.CFrame)
-						WorkStation = JobNode
-					end)
-					MovementService:SetNpcRunning(Character, false)
-					MovingToWork = false
-					working = true
-					TickSinceStartingWorking = tick()
-				else
-					Villager:MoveToTarget()
-				end
-			else
-				Villager:MoveToTarget()
-			end
-		end
-	else
-		Villager:MoveToTarget()
+	if script:GetAttribute("Enabled") then
+		task.defer(Travel, Revision)
 	end
 end
 
-function Villager:Run()
-	if Character:GetAttribute("Ragdoll") then
-		return
-	end
-
-	if Character:GetAttribute("Downed") then
-		return
-	end
-
-	if not BeingAttacked then
-		Villager:Rest()
-	else
+local function Flee(From: Vector3)
+	local WasFleeing = FleeFrom ~= nil
+	FleeFrom = From
+	if not WasFleeing then
+		Restart()
 	end
 end
 
-function Villager.Start(_Config: { Lifes: { [string]: any } })
-	WeaponService = Knit.GetService("WeaponService")
-	MovementService = Knit.GetService("MovementService")
+-- Seeing or hearing of a crime makes the villager run away from where it happened; CrimeService
+-- has it shout the news to whoever it passes.
+local function OnAlarm(Alarm: { Position: Vector3 })
+	Flee(Alarm.Position)
+end
+
+-- An attack is a crime CrimeService spreads; one that is not (a guard's stray hit) still scares.
+local function OnAttacked(Attacker: Model)
+	if not CrimeService:Report(Character, Attacker) then
+		Flee(Attacker:GetPivot().Position)
+	end
+end
+
+function Villager.Start(Config: { Wander: Wander? })
+	CrimeService = Knit.GetService("CrimeService")
+	NpcCrowdService = Knit.GetService("NpcCrowdService")
+	NpcPathService = Knit.GetService("NpcPathService")
 
 	Character = script.Parent :: Model
+	Root = Character.PrimaryPart :: BasePart
+	Wander = Config.Wander or DefaultWander
 
-	if Character:GetAttribute("Job") then
-		TickSinceLastWorking = tick()
-		JobConfig = require(ServerStorage.Services.Services.AIService.JobConfigs[Character:GetAttribute("Job")])
+	local VillageName = Character:GetAttribute("NodeLocation")
+	local PathsFolder = NpcPathService:GetPathsFolder()
+	local Village = PathsFolder and PathsFolder:FindFirstChild(VillageName)
+	if not Village or not Village:IsA("Folder") then
+		warn(string.format("[Villager] Missing NPCPaths/%s for %s", tostring(VillageName), Character.Name))
+		return
 	end
+	Paths = Village
 
-	Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
-	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
-		Config = _Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
-	end)
-
-	Nodes = ServerStorage.WalkingNodes[Character:GetAttribute("NodeLocation")].Nodes:GetChildren()
-	CurrentNode = GetClosestNode()
-
-	Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
-	RootPart = Character.PrimaryPart
-
-	Align = RootPart:FindFirstChildWhichIsA("AlignOrientation", true)
-
-	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		--Align.Enabled = not Character:GetAttribute("Ragdoll")
-	end)
-
-	local HitboxDetected: BindableEvent = Character:FindFirstChild("HitboxDetected")
-
-	if HitboxDetected then
-		HitboxDetected.Event:Connect(function(Attacker: Model)
-			Attacker:SetAttribute("Bounted", true)
-			BeingAttacked = true
-			task.delay(30, function()
-				Attacker:SetAttribute("Bounted", nil)
-				BeingAttacked = nil
-			end)
-		end)
-	end
-
+	Character:SetAttribute("DefaultWalkSpeed", Trips:NextNumber(Wander.WalkSpeed.Min, Wander.WalkSpeed.Max))
 	Character:SetAttribute("SpawnCFrame", Character:GetPivot())
+	CharacterShared:UpdateWalkspeed(Character)
 
-	script:GetAttributeChangedSignal("Enabled"):Connect(function()
-		if not script:GetAttribute("Enabled") then
-			MovementService:SetNpcRunning(Character, false)
-			Villager:Run()
-			return
-		end
+	CrimeService:Register(Character, "Villager", OnAlarm)
 
-		while script:GetAttribute("Enabled") do
-			Villager:Run()
-			task.wait(UpdateWait)
-		end
-	end)
+	local HitboxDetected = Character:FindFirstChild("HitboxDetected")
+	if HitboxDetected and HitboxDetected:IsA("BindableEvent") then
+		HitboxDetected.Event:Connect(OnAttacked)
+	end
 
-	script:SetAttribute("Enabled", true)
+	script:GetAttributeChangedSignal("Enabled"):Connect(Restart)
 end
 
 return Villager

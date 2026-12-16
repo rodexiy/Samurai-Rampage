@@ -1,4 +1,9 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Villages)
 
 local WanderingNpcService = Knit.CreateService({
 	Name = "WanderingNpcService",
@@ -7,11 +12,16 @@ local WanderingNpcService = Knit.CreateService({
 
 local AIService
 local CharacterService
-local HitboxService
-
+local GuardPostService
 local MobService
+local NpcPathService
 
-local WalkingNodes = game.ServerStorage:FindFirstChild("WalkingNodes")
+local RootHeight = 3
+local GroundProbeHeight = 6
+local GroundProbeDepth = 30
+local SpawnAttempts = 6
+local PlayerClearance = 60
+local RespawnSeconds = NumberRange.new(60, 120)
 
 local SkinColors = {
 	Color3.fromRGB(255, 212, 151),
@@ -21,105 +31,215 @@ local SkinColors = {
 	Color3.fromRGB(217, 203, 122),
 }
 
-function WanderingNpcService:CreateNpc(MobName: string, Equipment: string?)
-	local Mob = MobService:CreateMob(MobName, Equipment or MobName)
+local RandomSpawns = Random.new()
 
-	local BodyColors = Mob:FindFirstChild("BodyColors") or Instance.new("BodyColors")
-	local RandomColor = SkinColors[math.random(1, #SkinColors)]
-	BodyColors.HeadColor3 = RandomColor
-	BodyColors.LeftArmColor3 = RandomColor
-	BodyColors.RightArmColor3 = RandomColor
-	BodyColors.LeftLegColor3 = RandomColor
-	BodyColors.RightLegColor3 = RandomColor
-	BodyColors.TorsoColor3 = RandomColor
+local function ApplySkinColor(Mob: Model)
+	local BodyColors = Mob:FindFirstChildWhichIsA("BodyColors") or Instance.new("BodyColors")
+	local SkinColor = SkinColors[RandomSpawns:NextInteger(1, #SkinColors)]
+
+	BodyColors.HeadColor3 = SkinColor
+	BodyColors.LeftArmColor3 = SkinColor
+	BodyColors.RightArmColor3 = SkinColor
+	BodyColors.LeftLegColor3 = SkinColor
+	BodyColors.RightLegColor3 = SkinColor
+	BodyColors.TorsoColor3 = SkinColor
 	BodyColors.Parent = Mob
+end
 
-	Mob.PrimaryPart.TopStatusDisplay.EntityName.Visible = false
+local function ApplyEyeColor(Mob: Model)
+	local Eyes = Mob:FindFirstChild("EyesFace", true)
+	if Eyes and Eyes:IsA("Decal") then
+		Eyes.Color3 = Color3.fromRGB(
+			RandomSpawns:NextInteger(0, 255),
+			RandomSpawns:NextInteger(0, 255),
+			RandomSpawns:NextInteger(0, 255)
+		)
+	end
+end
 
-	local EyesFace: Decal = Mob:FindFirstChild("EyesFace", true)
-	if EyesFace then
-		EyesFace.Color3 = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
+local function IsNearPlayer(Position: Vector3): boolean
+	for _, Player in Players:GetPlayers() do
+		local Character = Player.Character
+		if Character and (Character:GetPivot().Position - Position).Magnitude < PlayerClearance then
+			return true
+		end
 	end
 
-	HitboxService:LoadR6Hitbox(Mob)
+	return false
+end
 
+-- Prefers ground no player is standing next to, so villagers do not pop in beside someone.
+local function FindSpawnPoint(Paths: Folder): Vector3?
+	local Fallback: Vector3? = nil
+	for _ = 1, SpawnAttempts do
+		local Point = NpcPathService:GetRandomPoint(Paths)
+		if Point and not IsNearPlayer(Point) then
+			return Point
+		end
+		Fallback = Point or Fallback
+	end
+
+	return Fallback
+end
+
+function WanderingNpcService:CreateNpc(MobName: string, Config: string?): Model?
+	local Mob = MobService:CreateMob(MobName, Config or MobName)
+	if not Mob then
+		return nil
+	end
+
+	ApplySkinColor(Mob)
+	ApplyEyeColor(Mob)
+	MobService:LoadRandomHair(Mob, "Male")
+
+	Mob:SetAttribute("HideName", true)
 	CharacterService:SetNpcCollisionGroup(Mob)
 
 	return Mob
+end
+
+-- The ground under a marker part, so an NPC spawned on it stands on the floor and not inside it.
+local function FindGroundBelow(Position: Vector3): Vector3
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	Params.FilterDescendantsInstances = { workspace.Entity }
+
+	local Hit = workspace:Raycast(Position + Vector3.yAxis * GroundProbeHeight, Vector3.yAxis * -GroundProbeDepth, Params)
+	return if Hit then Hit.Position else Position
+end
+
+local function CreateVillageNpc(VillageName: string, Mobs: { string }, Config: string): Model?
+	local MobName = Mobs[RandomSpawns:NextInteger(1, #Mobs)]
+	local Npc = WanderingNpcService:CreateNpc(MobName, Config)
+	if not Npc then
+		warn(string.format("[WanderingNpcService] Could not create %s for %s", MobName, VillageName))
+		return nil
+	end
+
+	Npc:SetAttribute("NodeLocation", VillageName)
+	Npc:SetAttribute("WanderingNpc", true)
+	Npc:AddTag("Entity")
+
+	return Npc
+end
+
+local function PlaceNpc(Npc: Model, Point: Vector3, Facing: CFrame)
+	Npc:PivotTo(CFrame.new(Point + Vector3.yAxis * RootHeight) * Facing)
+	Npc.Parent = workspace.Entity
+end
+
+local function RespawnOnDeath(Npc: Model, Respawn: () -> ())
+	local Died: RBXScriptConnection
+	Died = Npc:GetAttributeChangedSignal("Died"):Connect(function()
+		if not Npc:GetAttribute("Died") then
+			return
+		end
+
+		Died:Disconnect()
+		task.delay(RandomSpawns:NextNumber(RespawnSeconds.Min, RespawnSeconds.Max), Respawn)
+	end)
+end
+
+local function RandomFacing(): CFrame
+	return CFrame.Angles(0, RandomSpawns:NextNumber(0, 2 * math.pi), 0)
+end
+
+function WanderingNpcService:SpawnVillager(VillageName: string, Village: Villages.Village, Paths: Folder): Model?
+	local Point = FindSpawnPoint(Paths)
+	if not Point then
+		warn(string.format("[WanderingNpcService] No walkable ground found in NPCPaths/%s", VillageName))
+		return nil
+	end
+
+	local Npc = CreateVillageNpc(VillageName, Village.Mobs, Village.Config)
+	if not Npc then
+		return nil
+	end
+
+	PlaceNpc(Npc, Point, RandomFacing())
+	RespawnOnDeath(Npc, function()
+		WanderingNpcService:SpawnVillager(VillageName, Village, Paths)
+	end)
+
+	AIService:AddAI(Npc, Village.Runner, Village.Config)
+
+	return Npc
+end
+
+-- Post guards start on the post that has been empty the longest; patrollers start anywhere on the streets.
+function WanderingNpcService:SpawnGuard(VillageName: string, Guards: Villages.VillageGuards, Paths: Folder, Role: string): Model?
+	local Npc = CreateVillageNpc(VillageName, Guards.Mobs, Guards.Config)
+	if not Npc then
+		return nil
+	end
+
+	Npc:SetAttribute("GuardRole", Role)
+	Npc:SetAttribute("GuardPosts", Guards.PostsFolder)
+
+	local Posts = Paths:FindFirstChild(Guards.PostsFolder)
+	local Post = if Role == "Post" and Posts and Posts:IsA("Folder") then GuardPostService:Claim(Npc, Posts) else nil
+	local Point = if Post then FindGroundBelow(Post.Position) else FindSpawnPoint(Paths)
+	if not Point then
+		warn(string.format("[WanderingNpcService] No walkable ground found in NPCPaths/%s", VillageName))
+		GuardPostService:Release(Npc)
+		Npc:Destroy()
+		return nil
+	end
+
+	local Facing = if Post then CFrame.lookAlong(Vector3.zero, Post.CFrame.LookVector * Vector3.new(1, 0, 1)) else RandomFacing()
+	PlaceNpc(Npc, Point, Facing)
+	RespawnOnDeath(Npc, function()
+		WanderingNpcService:SpawnGuard(VillageName, Guards, Paths, Role)
+	end)
+
+	AIService:AddAI(Npc, Guards.Runner, Guards.Config)
+
+	return Npc
+end
+
+function WanderingNpcService:SpawnGuards(VillageName: string, Guards: Villages.VillageGuards, Paths: Folder)
+	local Posts = Paths:FindFirstChild(Guards.PostsFolder)
+	local PostCount = if Posts and Posts:IsA("Folder") then GuardPostService:CountPosts(Posts) else 0
+	if PostCount == 0 then
+		warn(string.format("[WanderingNpcService] No guard posts in NPCPaths/%s/%s", VillageName, Guards.PostsFolder))
+	end
+
+	for _ = 1, math.max(0, PostCount - Guards.EmptyPosts) do
+		WanderingNpcService:SpawnGuard(VillageName, Guards, Paths, "Post")
+	end
+
+	for _ = 1, Guards.Patrollers do
+		WanderingNpcService:SpawnGuard(VillageName, Guards, Paths, "Patrol")
+	end
 end
 
 function WanderingNpcService.KnitInit()
 	MobService = Knit.GetService("MobService")
 	AIService = Knit.GetService("AIService")
 	CharacterService = Knit.GetService("CharacterService")
-	HitboxService = Knit.GetService("HitboxService")
+	GuardPostService = Knit.GetService("GuardPostService")
+	NpcPathService = Knit.GetService("NpcPathService")
 end
 
 function WanderingNpcService.KnitStart()
-	if not WalkingNodes then
+	local PathsFolder = NpcPathService:GetPathsFolder()
+	if not PathsFolder then
 		return
 	end
 
-	for _, NodesLocation in WalkingNodes:GetChildren() do
-		local MaxNpcs = NodesLocation:GetAttribute("MaxNpcs")
-
-		if not MaxNpcs or not NodesLocation:FindFirstChild("Presets") then
+	for VillageName, Village in Villages do
+		local Paths = PathsFolder:FindFirstChild(VillageName)
+		if not Paths or not Paths:IsA("Folder") then
+			warn(string.format("[WanderingNpcService] Missing NPCPaths/%s", VillageName))
 			continue
 		end
 
-		local Nodes = NodesLocation.Nodes:GetChildren()
-
-		local Presets = require(NodesLocation.Presets)
-
-		local function Spawn()
-			local MobName = Presets[math.random(1, #Presets)]
-
-			local willSpawnFarmer = math.random(0, 100)
-			local willSpawnGuard = math.random(0, 100)
-			local Npc
-
-			if willSpawnGuard <= 10 then
-				Npc = WanderingNpcService:CreateNpc(MobName, "Guard")
-			elseif willSpawnFarmer <= 30 then
-				Npc = WanderingNpcService:CreateNpc(MobName, "KaisoraVillager")
-			else
-				Npc = WanderingNpcService:CreateNpc(MobName, MobName)
-			end
-
-			if not Npc then
-				return
-			end
-
-			local RandomNode = Nodes[math.random(1, #Nodes)]
-
-			Npc:SetAttribute("NodeLocation", NodesLocation.Name)
-			Npc:SetAttribute("WanderingNpc", true)
-			Npc:AddTag("Entity")
-
-			Npc.HumanoidRootPart.CFrame = CFrame.new(RandomNode.Position + Vector3.new(0, 2.5, 0))
-				* CFrame.Angles(0, math.rad(math.random(0, 360)), 0)
-			Npc.Parent = workspace.Entity
-
-			Npc:GetAttributeChangedSignal("Died"):Connect(function()
-				task.wait(math.random(60, 120))
-				Spawn()
-			end)
-
-			if willSpawnGuard <= 10 then
-				AIService:AddAI(Npc, "Guard", "Guard", "Guard")
-				return
-			end
-
-			if willSpawnFarmer <= 30 then
-				AIService:AddAI(Npc, "Villager", "KaisoraVillager", "Farmer")
-				return
-			end
-
-			AIService:AddAI(Npc, "Villager", "KaisoraVillager")
+		for _ = 1, Village.MaxNpcs do
+			WanderingNpcService:SpawnVillager(VillageName, Village, Paths)
 		end
 
-		for _ = 1, MaxNpcs do
-			Spawn()
+		if Village.Guards then
+			WanderingNpcService:SpawnGuards(VillageName, Village.Guards, Paths)
 		end
 	end
 end

@@ -1,4 +1,5 @@
 local PathfindingService = game:GetService("PathfindingService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -16,6 +17,12 @@ local FreeMoveEntranceMargin = 2
 local WaypointSpacing = 10
 local LaneTransitionDistance = 6
 local MinDistance = 0.05
+local RandomPointAttempts = 8
+local DefaultLane = 0.5
+local PostsSuffix = "Posts"
+local GroundProbeInset = 0.5
+
+local RandomPoints = Random.new()
 
 type Guide = {
 	Frame: CFrame,
@@ -121,9 +128,10 @@ end
 
 -- A sub-folder holding only parts is a set of areas (MainRoad, SmallVillage...) and joins the
 -- network of the folder that holds it; it is still a network on its own when passed in, as the
--- Ronins do with MainRoad. Sub-folders holding folders are an NPC's route markers.
+-- Ronins do with MainRoad. Sub-folders holding folders are an NPC's route markers, and folders
+-- named "...Posts" (GuardsPosts) hold spots to stand on, not ground to walk.
 local function IsAreaFolder(Child: Instance): boolean
-	if not Child:IsA("Folder") or Child.Name == "FreeMove" then
+	if not Child:IsA("Folder") or Child.Name == "FreeMove" or string.sub(Child.Name, -#PostsSuffix) == PostsSuffix then
 		return false
 	end
 
@@ -245,33 +253,33 @@ local function AvailableOffset(Position: Vector3, Side: Vector3, Guide: Guide): 
 	return math.max(0, math.min(XLimit, ZLimit))
 end
 
-local function ShiftPortalLeft(Position: Vector3, Direction: Vector3, Guide: Guide, NextGuide: Guide): Vector3
+local function ShiftPortalLeft(Position: Vector3, Direction: Vector3, Guide: Guide, NextGuide: Guide, Lane: number): Vector3
 	if Guide.FreeMove or NextGuide.FreeMove then
 		return Position
 	end
 
-	local Side = -Flat(Direction):Cross(Vector3.yAxis)
-	if Side.Magnitude <= MinDistance then
+	local Left = -Flat(Direction):Cross(Vector3.yAxis)
+	if Left.Magnitude <= MinDistance then
 		return Position
 	end
 
-	Side = Side.Unit
-	local Width = math.min(Guide.HalfSize.X, Guide.HalfSize.Z)
+	local Offset = math.min(Guide.HalfSize.X, Guide.HalfSize.Z) * Lane
+	local Side = if Offset >= 0 then Left.Unit else -Left.Unit
 	local Available = math.min(AvailableOffset(Position, Side, Guide), AvailableOffset(Position, Side, NextGuide))
-	return Position + Side * math.min(Width * 0.5, Available * 0.8)
+	return Position + Side * math.min(math.abs(Offset), Available * 0.8)
 end
 
-local function GetLaneCoordinate(Coordinate: number, Side: number, HalfWidth: number, HalfLength: number): number
+local function GetLaneCoordinate(Coordinate: number, Side: number, HalfWidth: number, HalfLength: number, Lane: number): number
 	if HalfWidth <= HalfLength then
-		return Side * HalfWidth * 0.5
+		return Side * HalfWidth * Lane
 	end
 
 	-- Crossing the short side of a long guide should stay near the entry and exit.
-	local Offset = math.min(HalfLength * 0.5, LaneTransitionDistance)
+	local Offset = math.min(HalfLength * 0.5, LaneTransitionDistance) * Lane / DefaultLane
 	return math.clamp(Coordinate + Side * Offset, -HalfWidth, HalfWidth)
 end
 
-local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3): Vector3
+local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3, Lane: number): Vector3
 	if Guide.FreeMove then
 		return Position
 	end
@@ -283,11 +291,11 @@ local function GetLeftLane(Guide: Guide, Position: Vector3, Direction: Vector3):
 	end
 
 	if math.abs(Heading.Z) >= math.abs(Heading.X) then
-		local Lane = GetLaneCoordinate(Local.X, math.sign(Heading.Z), Guide.HalfSize.X, Guide.HalfSize.Z)
-		return Guide.Frame * Vector3.new(Lane, Local.Y, Local.Z)
+		local Across = GetLaneCoordinate(Local.X, math.sign(Heading.Z), Guide.HalfSize.X, Guide.HalfSize.Z, Lane)
+		return Guide.Frame * Vector3.new(Across, Local.Y, Local.Z)
 	end
-	local Lane = GetLaneCoordinate(Local.Z, -math.sign(Heading.X), Guide.HalfSize.Z, Guide.HalfSize.X)
-	return Guide.Frame * Vector3.new(Local.X, Local.Y, Lane)
+	local Across = GetLaneCoordinate(Local.Z, -math.sign(Heading.X), Guide.HalfSize.Z, Guide.HalfSize.X, Lane)
+	return Guide.Frame * Vector3.new(Local.X, Local.Y, Across)
 end
 
 local function FindGround(Position: Vector3, Guide: Guide, Probe: RaycastParams): RaycastResult?
@@ -295,6 +303,32 @@ local function FindGround(Position: Vector3, Guide: Guide, Probe: RaycastParams)
 	local Origin = Vector3.new(Position.X, Top, Position.Z)
 	local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (2 * Guide.HalfSize.Y + 14), Probe)
 	return if Hit and Hit.Material ~= Enum.Material.Water and Hit.Normal.Y >= 0.3 then Hit else nil
+end
+
+-- True when the surface is the top of something standing on the ground, like a cart or a roof.
+local function HasGroundBelow(Position: Vector3, Guide: Guide, Probe: RaycastParams): boolean
+	local Depth = Position.Y - GroundProbeInset - (Guide.Frame.Y - Guide.HalfSize.Y)
+	if Depth <= 0 then
+		return false
+	end
+
+	return workspace:Raycast(Position - Vector3.yAxis * GroundProbeInset, -Vector3.yAxis * Depth, Probe) ~= nil
+end
+
+local function CreateGroundProbe(Folder: Folder): RaycastParams
+	local Probe = RaycastParams.new()
+	Probe.RespectCanCollide = true
+
+	local Excluded: { Instance } = { Folder }
+	for _, Name in { "Entity", "NPCs" } do
+		local Characters = workspace:FindFirstChild(Name)
+		if Characters then
+			table.insert(Excluded, Characters)
+		end
+	end
+	Probe.FilterDescendantsInstances = Excluded
+
+	return Probe
 end
 
 local function AppendGroundPoints(
@@ -333,18 +367,10 @@ local function BuildWaypoints(
 	Guides: { Guide },
 	Chain: { number },
 	Start: Vector3,
-	Goal: Vector3
+	Goal: Vector3,
+	Lane: number
 ): ({ Vector3 }?, string?)
-	local Probe = RaycastParams.new()
-	Probe.RespectCanCollide = true
-	local Excluded: { Instance } = { Folder }
-	for _, Name in { "Entity", "NPCs" } do
-		local Characters = workspace:FindFirstChild(Name)
-		if Characters then
-			table.insert(Excluded, Characters)
-		end
-	end
-	Probe.FilterDescendantsInstances = Excluded
+	local Probe = CreateGroundProbe(Folder)
 
 	local Centers = { ClampToGuide(Guides[Chain[1]], Start) }
 	for Index = 1, #Chain - 1 do
@@ -363,11 +389,11 @@ local function BuildWaypoints(
 		local Following = Centers[Index + 2]
 		if Following then
 			local NextGuide = Guides[Chain[Index + 1]]
-			Finish = ShiftPortalLeft(Exit, Following - Entry, Guide, NextGuide)
+			Finish = ShiftPortalLeft(Exit, Following - Entry, Guide, NextGuide, Lane)
 		end
 
-		local LaneEntry = GetLeftLane(Guide, Entry:Lerp(Exit, Taper), Direction)
-		local LaneExit = GetLeftLane(Guide, Entry:Lerp(Exit, 1 - Taper), Direction)
+		local LaneEntry = GetLeftLane(Guide, Entry:Lerp(Exit, Taper), Direction, Lane)
+		local LaneExit = GetLeftLane(Guide, Entry:Lerp(Exit, 1 - Taper), Direction, Lane)
 		for _, Target in { LaneEntry, LaneExit, Finish } do
 			local Success, MissingGround = AppendGroundPoints(Waypoints, Guide, Position, Target, Probe)
 			if not Success then
@@ -380,7 +406,13 @@ local function BuildWaypoints(
 	return Waypoints
 end
 
-local function FindWaypoints(Folder: Folder, Network: Network, Start: Vector3, Goal: Vector3): ({ Vector3 }?, string?)
+local function FindWaypoints(
+	Folder: Folder,
+	Network: Network,
+	Start: Vector3,
+	Goal: Vector3,
+	Lane: number
+): ({ Vector3 }?, string?)
 	local First = FindClosestGuide(Network.Guides, Start)
 	local Last = FindClosestGuide(Network.Guides, Goal)
 	local Chain = First and Last and FindGuideChain(Network.Guides, First, Last)
@@ -388,7 +420,7 @@ local function FindWaypoints(Folder: Folder, Network: Network, Start: Vector3, G
 		return nil, "No connected NPC paths"
 	end
 
-	return BuildWaypoints(Folder, Network.Guides, Chain, Start, Goal)
+	return BuildWaypoints(Folder, Network.Guides, Chain, Start, Goal, Lane)
 end
 
 function NpcPathService:GetRoute(Folder: Folder, StartName: string?, EndName: string?): (Route?, string?)
@@ -407,7 +439,7 @@ function NpcPathService:GetRoute(Folder: Folder, StartName: string?, EndName: st
 		return nil, string.format("Missing route marker: %s", if not Start then Origin else Destination)
 	end
 
-	local Waypoints, Failure = FindWaypoints(Folder, Network, Start.Position, Goal.Position)
+	local Waypoints, Failure = FindWaypoints(Folder, Network, Start.Position, Goal.Position, DefaultLane)
 	if not Waypoints then
 		return nil, Failure
 	end
@@ -540,7 +572,7 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3, 
 		return false, "NPC is missing its PrimaryPart"
 	end
 
-	local Points, Failure = FindWaypoints(Folder, GetNetwork(Folder), Root.Position, Goal)
+	local Points, Failure = FindWaypoints(Folder, GetNetwork(Folder), Root.Position, Goal, DefaultLane)
 	if not Points then
 		return false, Failure
 	end
@@ -548,10 +580,115 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3, 
 end
 
 function NpcPathService:CanWalkBetween(Folder: Folder, Start: Vector3, Goal: Vector3): boolean
-	return FindWaypoints(Folder, GetNetwork(Folder), Start, Goal) ~= nil
+	return FindWaypoints(Folder, GetNetwork(Folder), Start, Goal, DefaultLane) ~= nil
 end
 
-function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?): boolean
+-- Lane is the share of the road's half-width kept to the left of the walking direction: 0 is the
+-- middle, 1 the left edge, and negative values cross over to the oncoming side.
+function NpcPathService:GetWaypoints(Folder: Folder, Start: Vector3, Goal: Vector3, Lane: number?): ({ Vector3 }?, string?)
+	return FindWaypoints(Folder, GetNetwork(Folder), Start, Goal, Lane or DefaultLane)
+end
+
+-- Seen from above: heights are ignored, so it suits steering checks around a walker's own spot.
+function NpcPathService:IsInsideAreas(Folder: Folder, Position: Vector3): boolean
+	for _, Guide in GetNetwork(Folder).Guides do
+		local Local = Guide.Frame:PointToObjectSpace(Position)
+		if math.abs(Local.X) <= Guide.HalfSize.X and math.abs(Local.Z) <= Guide.HalfSize.Z then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- Seen from above too: the closest spot inside the folder's areas, keeping the position's height.
+function NpcPathService:GetNearestAreaPoint(Folder: Folder, Position: Vector3): Vector3?
+	local Nearest: Vector3? = nil
+	local NearestDistance = math.huge
+
+	for _, Guide in GetNetwork(Folder).Guides do
+		local Point = ClampToGuide(Guide, Position)
+		local Distance = Flat(Position - Point).Magnitude
+		if Distance < NearestDistance then
+			Nearest, NearestDistance = Point, Distance
+		end
+	end
+
+	return Nearest
+end
+
+-- Seen from above: how far the position is from the nearest area, zero when it is inside one.
+function NpcPathService:GetDistanceToAreas(Folder: Folder, Position: Vector3): number
+	local Nearest = self:GetNearestAreaPoint(Folder, Position)
+	return if Nearest then Flat(Position - Nearest).Magnitude else math.huge
+end
+
+-- True while any player stands within Distance of the folder's areas.
+function NpcPathService:IsPlayerNearAreas(Folder: Folder, Distance: number): boolean
+	for _, Player in Players:GetPlayers() do
+		local Character = Player.Character
+		if Character and self:GetDistanceToAreas(Folder, Character:GetPivot().Position) <= Distance then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- Picks walkable ground inside the folder's areas, favouring the larger ones. With an Origin,
+-- only areas at least MinimumDistance away are used; the farthest one is the fallback.
+function NpcPathService:GetRandomPoint(Folder: Folder, Origin: Vector3?, MinimumDistance: number?): Vector3?
+	local Candidates: { Guide } = {}
+	local TotalArea = 0
+	local Farthest: Guide? = nil
+	local FarthestDistance = -1
+
+	for _, Guide in GetNetwork(Folder).Guides do
+		local Distance = if Origin then Flat(Guide.Frame.Position - Origin).Magnitude else math.huge
+		if Distance > FarthestDistance then
+			Farthest, FarthestDistance = Guide, Distance
+		end
+		if Distance >= (MinimumDistance or 0) then
+			table.insert(Candidates, Guide)
+			TotalArea += Guide.HalfSize.X * Guide.HalfSize.Z
+		end
+	end
+
+	if #Candidates == 0 then
+		if not Farthest then
+			return nil
+		end
+		Candidates = { Farthest }
+		TotalArea = Farthest.HalfSize.X * Farthest.HalfSize.Z
+	end
+
+	local Probe = CreateGroundProbe(Folder)
+	for _ = 1, RandomPointAttempts do
+		local Roll = RandomPoints:NextNumber() * TotalArea
+		local Guide = Candidates[#Candidates]
+		for _, Candidate in Candidates do
+			Roll -= Candidate.HalfSize.X * Candidate.HalfSize.Z
+			if Roll <= 0 then
+				Guide = Candidate
+				break
+			end
+		end
+
+		local Position = Guide.Frame * Vector3.new(
+			RandomPoints:NextNumber(-Guide.HalfSize.X, Guide.HalfSize.X),
+			0,
+			RandomPoints:NextNumber(-Guide.HalfSize.Z, Guide.HalfSize.Z)
+		)
+		local Hit = FindGround(Position, Guide, Probe)
+		if Hit and not HasGroundBelow(Hit.Position, Guide, Probe) then
+			return Hit.Position
+		end
+	end
+
+	return nil
+end
+
+function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?, Run: boolean?): boolean
 	local Root = Character.PrimaryPart
 	if not Root then
 		return false
@@ -563,7 +700,7 @@ function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanConti
 		return false
 	end
 
-	local Reached = Follow(Character, Points, nil, false)
+	local Reached = Follow(Character, Points, nil, false, Run)
 	return Reached
 end
 
