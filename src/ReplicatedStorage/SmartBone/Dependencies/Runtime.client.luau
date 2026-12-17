@@ -4,7 +4,8 @@ local ColliderDescriptions
 local SmartboneModule
 local SmartboneClass
 
-local Setup = false
+local SetupThread = coroutine.running()
+local ForceDestroy = false
 
 local CONNECTIONS = {}
 
@@ -25,14 +26,16 @@ Bind = Actor:BindToMessage("Setup", function(m_Object, m_ColliderDescriptions, m
 	SmartboneModule = m_SmartBone
 	SmartboneClass = require(m_SmartBone)
 
-	Setup = true
-
 	Bind:Disconnect()
+	task.spawn(SetupThread)
 end)
 
-repeat
-	task.wait()
-until Setup
+-- Bound before setup finishes so a Stop sent meanwhile is not lost.
+c(Actor:BindToMessage("Destroy", function()
+	ForceDestroy = true
+end))
+
+coroutine.yield()
 
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
@@ -44,8 +47,6 @@ local Config = require(Dependencies.Config)
 local Utilities = require(Dependencies.Utilities)
 local ShouldDebug = RunService:IsStudio() or Config.ALLOW_LIVE_GAME_DEBUG
 local OverlayEvent = SmartboneModule:WaitForChild("OverlayEvent")
-
-local ForceDestroy = false
 
 -- So much work for such a basic debug tool
 local ImOverlay = {
@@ -123,10 +124,6 @@ c(CollectionService:GetInstanceAddedSignal("SmartCollider"):Connect(function(Obj
 	local ColliderObject = Utilities.GetCollider(Object)
 
 	BonePhysics:LoadRawCollider(ColliderObject, Object)
-end))
-
-c(Actor:BindToMessage("Destroy", function()
-	ForceDestroy = true
 end))
 
 c(RunService.Heartbeat:ConnectParallel(function(deltaTime)

@@ -184,8 +184,8 @@ SettingsConfig.Tabs = {
 			},
 			{
 				Key = "SmartBone",
-				Label = "Bone Physics",
-				Description = "Hair and clothes sway with movement.",
+				Label = "Cloth & Hair Physics",
+				Description = "Hair, clothes, tails and banners sway with movement and wind. Turn off for better performance.",
 				Kind = "Toggle",
 				Default = true,
 			},

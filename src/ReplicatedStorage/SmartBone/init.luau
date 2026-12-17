@@ -19,6 +19,9 @@ local ColliderObjectClass = require(Components:WaitForChild("Collision"):WaitFor
 
 local ActorRuntime = Dependencies:WaitForChild("Runtime")
 
+-- Marks the tail bones SmartBone creates at the end of each chain.
+local TAIL_ATTRIBUTE = "SmartBoneTail"
+
 local function CopyPasteAttributes(Object1: BasePart, Object2: BasePart)
 	for k, v in Object1:GetAttributes() do
 		Object2:SetAttribute(k, v)
@@ -143,9 +146,18 @@ function Class:m_CreateBoneTree(RootPart: BasePart, RootBone: Bone)
 	local function AddChildren(Bone, ParentIndex, HeirarchyLength)
 		SB_VERBOSE_LOG(`Adding bone: {Bone.Name}; {ParentIndex}; {HeirarchyLength}`)
 		SB_INDENT_LOG()
-		local Children = Bone:GetChildren()
+		local IsLeaf = true
+		local TailBone
 
-		for _, Child in Children do
+		for _, Child in Bone:GetChildren() do
+			-- Tails from an earlier Start (or copied from a cloned template) are reused, not simulated as real bones.
+			if Child:IsA("Bone") and Child:GetAttribute(TAIL_ATTRIBUTE) then
+				TailBone = Child
+				continue
+			end
+
+			IsLeaf = false
+
 			if Child:IsA("Bone") then
 				self:m_AppendBone(BoneTree, Child, ParentIndex, HeirarchyLength)
 
@@ -153,20 +165,24 @@ function Class:m_CreateBoneTree(RootPart: BasePart, RootBone: Bone)
 			end
 		end
 
-		if #Children == 0 then -- Add tail bone for transform calculations
+		if IsLeaf then -- Add tail bone for transform calculations
 			SB_VERBOSE_LOG(`Adding tail bone`)
 			local Parent = Bone.Parent
 			local ParentWorldPosition = Parent:IsA("Bone") and Parent.WorldPosition or Parent.Position
 
 			local Start = Bone.WorldCFrame + (Bone.WorldCFrame.UpVector.Unit * (Bone.WorldPosition - ParentWorldPosition).Magnitude)
-			local tailBone = Instance.new("Bone")
-			tailBone.Parent = Bone
-			tailBone.Name = Bone.Name .. "_Tail"
-			tailBone.WorldCFrame = Start
 
-			CopyPasteAttributes(Bone, tailBone)
+			if not TailBone then
+				TailBone = Instance.new("Bone")
+				TailBone.Name = Bone.Name .. "_Tail"
+				CopyPasteAttributes(Bone, TailBone)
+				TailBone:SetAttribute(TAIL_ATTRIBUTE, true)
+				TailBone.Parent = Bone
+			end
 
-			self:m_AppendBone(BoneTree, tailBone, #BoneTree.Bones, HeirarchyLength)
+			TailBone.WorldCFrame = Start
+
+			self:m_AppendBone(BoneTree, TailBone, #BoneTree.Bones, HeirarchyLength)
 		end
 
 		SB_UNINDENT_LOG()
@@ -542,27 +558,35 @@ function Class.Start(): { Stop: () -> () }
 	local Player = Players.LocalPlayer
 	local PlayerScripts = Player:WaitForChild("PlayerScripts")
 
+	local Stopped = false
+	local Connections: { RBXScriptConnection } = {}
+	local WaitingObjects: { [BasePart]: true } = {}
+
 	local ActorFolder = Instance.new("Folder")
 	ActorFolder.Name = "SmartBone-Actors"
 	ActorFolder.Parent = PlayerScripts
 
-	local OverlayEvent = Instance.new("BindableEvent")
-	OverlayEvent.Name = "OverlayEvent"
-	OverlayEvent.Parent = script
+	-- Start can run again after Stop, so the overlay event and its listener are made only once.
+	local OverlayEvent = script:FindFirstChild("OverlayEvent")
+	if not OverlayEvent then
+		OverlayEvent = Instance.new("BindableEvent")
+		OverlayEvent.Name = "OverlayEvent"
+		OverlayEvent.Parent = script
 
-	OverlayEvent.Event:Connect(function(Type, ...)
-		if not Config.DEBUG_OVERLAY_ENABLED then
-			return
-		end
+		OverlayEvent.Event:Connect(function(Type, ...)
+			if not Config.DEBUG_OVERLAY_ENABLED then
+				return
+			end
 
-		if Type == "Text" then
-			ImOverlay:Text(...)
-		elseif Type == "Begin" then
-			ImOverlay:Begin(...)
-		elseif Type == "End" then
-			ImOverlay:End()
-		end
-	end)
+			if Type == "Text" then
+				ImOverlay:Text(...)
+			elseif Type == "Begin" then
+				ImOverlay:Begin(...)
+			elseif Type == "End" then
+				ImOverlay:End()
+			end
+		end)
+	end
 
 	local function GatherColliders()
 		local ColliderObjects = {
@@ -599,10 +623,6 @@ function Class.Start(): { Stop: () -> () }
 	end
 
 	local function SetupObject(Object: BasePart)
-		if not Object:IsA("BasePart") then
-			return
-		end
-
 		SB_VERBOSE_LOG(`Setup Object: {Object.Name}`)
 		SB_INDENT_LOG()
 
@@ -633,19 +653,58 @@ function Class.Start(): { Stop: () -> () }
 		-- If we dont yield here a bug happens on occasion where the actor doesn't bind quick enough and misses the setup message
 		task.wait()
 
+		if Stopped then
+			Actor:Destroy()
+			SB_UNINDENT_LOG()
+			return
+		end
+
 		Actor:SendMessage("Setup", Object, ColliderDescriptions, script)
 
 		SB_VERBOSE_LOG(`Runtime Started`)
 		SB_UNINDENT_LOG()
 	end
 
-	CollectionService:GetInstanceAddedSignal("SmartBone"):Connect(SetupObject)
+	-- Templates kept in storage are never on screen: they get an actor only once they reach the workspace.
+	local function TrySetupObject(Object: Instance)
+		if Stopped or not Object:IsA("BasePart") or WaitingObjects[Object] then
+			return
+		end
 
-	for _, Object in CollectionService:GetTagged("SmartBone") do
-		SetupObject(Object)
+		if Object:IsDescendantOf(workspace) then
+			SetupObject(Object)
+			return
+		end
+
+		WaitingObjects[Object] = true
+
+		local Connection
+		Connection = Object.AncestryChanged:Connect(function()
+			if not Object:IsDescendantOf(workspace) then
+				return
+			end
+
+			Connection:Disconnect()
+			WaitingObjects[Object] = nil
+			TrySetupObject(Object)
+		end)
+		table.insert(Connections, Connection)
 	end
 
-	if Config.DEBUG_OVERLAY_ENABLED then
+	table.insert(Connections, CollectionService:GetInstanceAddedSignal("SmartBone"):Connect(TrySetupObject))
+
+	-- Each setup waits a frame, so the objects already tagged are set up in the background.
+	task.spawn(function()
+		for _, Object in CollectionService:GetTagged("SmartBone") do
+			if Stopped then
+				return
+			end
+
+			TrySetupObject(Object)
+		end
+	end)
+
+	if Config.DEBUG_OVERLAY_ENABLED and not ImOverlay then
 		ImOverlay = CeiveImOverlay.new()
 
 		local PlayerGui = Players.LocalPlayer.PlayerGui
@@ -664,13 +723,35 @@ function Class.Start(): { Stop: () -> () }
 	end
 
 	return {
+		-- Stops every simulation and puts the bones back at rest. Start can be called again afterwards.
 		Stop = function()
-			if not Config.RESET_BONE_ON_DESTROY then
+			if Stopped then
+				return
+			end
+
+			Stopped = true
+			Class.Running = false
+
+			for _, Connection in Connections do
+				Connection:Disconnect()
+			end
+			table.clear(Connections)
+			table.clear(WaitingObjects)
+
+			local Actors = ActorFolder:GetChildren()
+			if not Config.RESET_BONE_ON_DESTROY or #Actors == 0 then
 				ActorFolder:Destroy()
 				return
 			end
 
-			for _, Actor: Actor in ActorFolder:GetChildren() do
+			-- Each actor resets its bones and destroys itself on its next step; the folder goes with the last one.
+			ActorFolder.ChildRemoved:Connect(function()
+				if #ActorFolder:GetChildren() == 0 then
+					ActorFolder:Destroy()
+				end
+			end)
+
+			for _, Actor: Actor in Actors do
 				Actor:SendMessage("Destroy")
 			end
 		end,
