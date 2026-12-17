@@ -586,9 +586,9 @@ function Class:DrawOverlay(Overlay: ImOverlay)
 end
 
 function Class:Destroy()
+	-- Serial only: resets the bones to rest
 	SB_VERBOSE_LOG("Destroy BoneTree")
 
-	task.synchronize()
 	self.DestroyConnection:Disconnect()
 	self.AttributeConnection:Disconnect()
 
@@ -597,7 +597,6 @@ function Class:Destroy()
 	end
 
 	setmetatable(self, nil)
-	task.desynchronize()
 end
 
 return Class

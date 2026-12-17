@@ -8,6 +8,10 @@ return {
 	YIELD_ON_COLLIDER_GATHER = false,
 	-- Allows for debug tools out of studio
 	ALLOW_LIVE_GAME_DEBUG = false,
+	-- Actors that run the simulation. Objects are spread over them by bone count.
+	ACTOR_POOL_SIZE = 16,
+	-- Objects loaded per frame when SmartBone starts.
+	SETUP_BATCH_SIZE = 8,
 	-- Most physics steps a bone tree takes in one frame. After a hitch the rest of the backlog is dropped.
 	MAX_SUBSTEPS = 8,
 	-- Forces, damping, wind and elasticity are tuned per step at this rate. Trees stepping at other rates are scaled to move the same per second.

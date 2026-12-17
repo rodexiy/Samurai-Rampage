@@ -819,8 +819,8 @@ function Class:DrawOverlay(Overlay: ImOverlay)
 end
 
 function Class:Destroy()
+	-- Serial only
 	if Config.RESET_BONE_ON_DESTROY then
-		task.synchronize()
 		self.Bone.CFrame = self.StartingCFrame
 	end
 

@@ -25,6 +25,17 @@ local TAIL_ATTRIBUTE = "SmartBoneTail"
 -- Reused for every frustum test instead of a new table per tree per frame
 local FrustumObject = { CFrame = CFrame.identity, Size = Vector3.zero }
 
+-- Set by a worker once it can receive messages
+local WORKER_READY_ATTRIBUTE = "Ready"
+
+type IWorker = {
+	Actor: Actor,
+	-- Bones of the objects assigned to the worker
+	Weight: number,
+}
+
+local Pool: { IWorker }? = nil
+
 local function CopyPasteAttributes(Object1: BasePart, Object2: BasePart)
 	for k, v in Object1:GetAttributes() do
 		Object2:SetAttribute(k, v)
@@ -67,10 +78,6 @@ local SB_VERBOSE_WARN = Utilities.SB_VERBOSE_WARN
 --- @prop ColliderObjects table
 --- Table of all colliders assigned to this root
 
---- @within SmartBone
---- @prop ShouldDestroy boolean
---- True if the root has no bonetrees, this is already handled by the runtime
-
 local Class = {}
 Class.__index = Class
 
@@ -81,7 +88,6 @@ function Class.new()
 		ID = HttpService:GenerateGUID(false),
 		BoneTrees = {},
 		ColliderObjects = {},
-		ShouldDestroy = false,
 	}, Class)
 
 	return self
@@ -206,16 +212,12 @@ end
 --- Private Functions can change syntax at any time without warning. Only use these if you're prepared to fix any issues that arise.
 --- :::
 --- Updates the view frustum used for optimization
-function Class:m_UpdateViewFrustum()
-	debug.profilebegin("SmartBone2::m_UpdateViewFrustum")
-	local a, b, c, d, e, f, g, h, i = Frustum.GetCFrames(workspace.CurrentCamera, Config.FAR_PLANE) -- Hard coded stud limit on any object
-
+function Class:m_UpdateViewFrustum(Planes: { CFrame })
 	for _, BoneTree in self.BoneTrees do
 		FrustumObject.CFrame = BoneTree.BoundingBoxCFrame
 		FrustumObject.Size = BoneTree.BoundingBoxSize
-		BoneTree.InView = Frustum.ObjectInFrustum(FrustumObject, a, b, c, d, e, f, g, h, i)
+		BoneTree.InView = Frustum.ObjectInFrustum(FrustumObject, table.unpack(Planes, 1, 9))
 	end
-	debug.profileend()
 end
 
 function Class:m_CleanColliders()
@@ -236,29 +238,20 @@ end
 --- @private
 --- @within SmartBone
 --- @param BoneTree table
---- @param Index number
 --- @param Delta number
+--- @return boolean -- True when the bones changed and must be written in serial
 --- :::caution Caution:
 --- Private Functions can change syntax at any time without warning. Only use these if you're prepared to fix any issues that arise.
 --- :::
---- Updates the provided bone tree with all optimizations
-function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: number)
-	if BoneTree.Destroyed then
-		BoneTree:Destroy()
-		table.remove(self.BoneTrees, Index)
-
-		return
-	end
-
-	debug.profilebegin("SmartBone2::m_UpdateBoneTree")
+--- Updates the provided bone tree with all optimizations. Parallel safe.
+function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number): boolean
 	BoneTree:UpdateObject(Delta)
 
 	if BoneTree:ShouldSkip() then
 		-- Already reset to rest: nothing to do until it is back in view and range
 		if BoneTree.Resting then
 			BoneTree:UpdateBoundingBox(false)
-			debug.profileend()
-			return
+			return false
 		end
 
 		local AlreadySkipped = BoneTree.FirstSkipUpdate
@@ -266,16 +259,9 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: numbe
 		BoneTree:PreUpdate()
 		BoneTree:SkipUpdate()
 		BoneTree.Resting = true
-		debug.profileend()
 
-		if not AlreadySkipped then
-			task.synchronize()
-			BoneTree:ApplyTransform()
-
-			SB_VERBOSE_LOG(`Skipping BoneTree, InView: {BoneTree.InView}, Update Rate == 0: {math.floor(BoneTree.UpdateRate) == 0}`)
-		end
-
-		return
+		-- The first skip writes the bones back to rest once
+		return not AlreadySkipped
 	end
 
 	BoneTree:PreUpdate()
@@ -305,34 +291,13 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: numbe
 	end
 
 	if Steps == 0 then
-		debug.profileend()
-		return
+		return false
 	end
 
 	-- Every substep starts from the same written bone CFrames, so solving once after the last one is enough
 	BoneTree:SolveTransform(UpdateHz)
-	debug.profileend()
 
-	task.synchronize()
-	BoneTree:ApplyTransform()
-end
-
---- @private
---- @within SmartBone
---- @return boolean
---- :::caution Caution:
---- Private Functions can change syntax at any time without warning. Only use these if you're prepared to fix any issues that arise.
---- :::
---- Returns true if the root should be destroyed
-function Class:m_CheckDestroy()
-	self.ShouldDestroy = false
-
-	if #self.BoneTrees == 0 then
-		self.ShouldDestroy = true
-		return true
-	end
-
-	return false
+	return true
 end
 
 -- Public Functions
@@ -414,30 +379,59 @@ end
 
 --- @within SmartBone
 --- @param Delta number
---- Updates all bone trees
-function Class:StepBoneTrees(Delta: number)
-	if self:m_CheckDestroy() then
-		return
-	end
-
+--- @param Planes {CFrame} -- The 9 values from Frustum.GetCFrames, shared by every root of a worker
+--- @param Pending {BoneTree} -- Trees whose bones changed are added here, to be written with ApplyTransform in serial
+--- @return boolean -- True when Cleanup must run in serial
+--- Simulates every bone tree of the root. Parallel safe, never switches to serial.
+function Class:StepParallel(Delta: number, Planes: { CFrame }, Pending: { IBoneTree }): boolean
 	if Delta <= 0 then
 		SB_VERBOSE_WARN("DeltaTime is zero or sub zero, not updating.")
-		return
+		return false
+	end
+
+	local NeedsCleanup = false
+
+	self:m_UpdateViewFrustum(Planes)
+
+	for _, ColliderObject in self.ColliderObjects do
+		if ColliderObject.Destroyed or #ColliderObject.Colliders == 0 then
+			NeedsCleanup = true
+			continue
+		end
+
+		ColliderObject:Step()
+	end
+
+	for _, BoneTree in self.BoneTrees do
+		if BoneTree.Destroyed then
+			NeedsCleanup = true
+			continue
+		end
+
+		if self:m_UpdateBoneTree(BoneTree, Delta) then
+			table.insert(Pending, BoneTree)
+		end
+	end
+
+	return NeedsCleanup
+end
+
+--- @within SmartBone
+--- @return boolean -- True when the root has no bone trees left
+--- Removes destroyed bone trees and colliders. Serial only.
+function Class:Cleanup(): boolean
+	for i = #self.BoneTrees, 1, -1 do
+		local BoneTree = self.BoneTrees[i]
+
+		if BoneTree.Destroyed then
+			BoneTree:Destroy()
+			table.remove(self.BoneTrees, i)
+		end
 	end
 
 	self:m_CleanColliders()
-	self:m_UpdateViewFrustum()
 
-	debug.profilebegin("SmartBone2::StepColliders")
-	for _, ColliderObject in self.ColliderObjects do
-		ColliderObject:Step()
-	end
-	debug.profileend()
-
-	-- Backwards, so a destroyed tree removed from the list does not skip the next one
-	for i = #self.BoneTrees, 1, -1 do
-		self:m_UpdateBoneTree(self.BoneTrees[i], i, Delta)
-	end
+	return #self.BoneTrees == 0
 end
 
 --- @client
@@ -530,7 +524,7 @@ function Class:DrawOverlay(Overlay: ImOverlay)
 end
 
 --- @within SmartBone
---- Destroys the root and all its children
+--- Destroys the root and all its children, putting the bones back at rest. Serial only.
 function Class:Destroy()
 	SB_VERBOSE_LOG("Deleting SmartBone Object")
 
@@ -543,6 +537,63 @@ function Class:Destroy()
 	end
 
 	setmetatable(self, nil)
+end
+
+--- @private
+--- Creates the actor pool once. It survives Stop, idle, so Start can reuse it.
+local function GetPool(PlayerScripts: Instance): { IWorker }
+	if Pool then
+		return Pool
+	end
+
+	local ActorFolder = Instance.new("Folder")
+	ActorFolder.Name = "SmartBone-Actors"
+	ActorFolder.Parent = PlayerScripts
+
+	Pool = {}
+
+	for Index = 1, Config.ACTOR_POOL_SIZE do
+		local Actor = Instance.new("Actor")
+		Actor.Name = `SmartBone Worker {Index}`
+
+		-- The worker requires the module through this value, so no setup message can be missed
+		local ModuleValue = Instance.new("ObjectValue")
+		ModuleValue.Name = "SmartBoneModule"
+		ModuleValue.Value = script
+		ModuleValue.Parent = Actor
+
+		local Runtime = ActorRuntime:Clone()
+		Runtime.Parent = Actor
+		Runtime.Enabled = true
+
+		Actor.Parent = ActorFolder
+
+		table.insert(Pool, { Actor = Actor, Weight = 0 })
+	end
+
+	return Pool
+end
+
+--- @private
+--- Yields until the worker has bound its message handlers
+local function WaitUntilReady(Worker: IWorker)
+	if not Worker.Actor:GetAttribute(WORKER_READY_ATTRIBUTE) then
+		Worker.Actor:GetAttributeChangedSignal(WORKER_READY_ATTRIBUTE):Wait()
+	end
+end
+
+--- @private
+--- The worker simulating the fewest bones
+local function GetLightestWorker(Workers: { IWorker }): IWorker
+	local Lightest = Workers[1]
+
+	for _, Worker in Workers do
+		if Worker.Weight < Lightest.Weight then
+			Lightest = Worker
+		end
+	end
+
+	return Lightest
 end
 
 --- @client
@@ -571,13 +622,11 @@ function Class.Start(): { Stop: () -> () }
 
 	local Stopped = false
 	local Connections: { RBXScriptConnection } = {}
-	local WaitingObjects: { [BasePart]: true } = {}
-
-	local ActorFolder = Instance.new("Folder")
-	ActorFolder.Name = "SmartBone-Actors"
-	ActorFolder.Parent = PlayerScripts
+	local WaitingObjects: { [BasePart]: RBXScriptConnection } = {}
+	local Assigned: { [BasePart]: { Worker: IWorker, Weight: number } } = {}
 
 	-- Start can run again after Stop, so the overlay event and its listener are made only once.
+	-- Made before the pool: the workers wait for it.
 	local OverlayEvent = script:FindFirstChild("OverlayEvent")
 	if not OverlayEvent then
 		OverlayEvent = Instance.new("BindableEvent")
@@ -598,6 +647,8 @@ function Class.Start(): { Stop: () -> () }
 			end
 		end)
 	end
+
+	local Workers = GetPool(PlayerScripts)
 
 	local function GatherColliders()
 		local ColliderObjects = {
@@ -635,7 +686,6 @@ function Class.Start(): { Stop: () -> () }
 
 	local function SetupObject(Object: BasePart)
 		SB_VERBOSE_LOG(`Setup Object: {Object.Name}`)
-		SB_INDENT_LOG()
 
 		local GlobalColliders = GatherColliders()
 		local ColliderKey = Object:GetAttribute("ColliderKey")
@@ -653,32 +703,37 @@ function Class.Start(): { Stop: () -> () }
 			table.insert(ColliderDescriptions, { Utilities.GetCollider(ColliderObject), ColliderObject })
 		end
 
-		local Actor = Instance.new("Actor")
-		local Runtime = ActorRuntime:Clone()
+		-- Balanced by bone count, which is what the simulation cost grows with
+		local Weight = #Object:QueryDescendants("Bone")
+		local Worker = GetLightestWorker(Workers)
 
-		Runtime.Parent = Actor
-		Runtime.Enabled = true
+		Worker.Weight += Weight
+		Assigned[Object] = { Worker = Worker, Weight = Weight }
 
-		Actor.Parent = ActorFolder
+		WaitUntilReady(Worker)
 
-		-- If we dont yield here a bug happens on occasion where the actor doesn't bind quick enough and misses the setup message
-		task.wait()
-
-		if Stopped then
-			Actor:Destroy()
-			SB_UNINDENT_LOG()
+		-- Stopped, or the object left, while the worker was getting ready
+		if Stopped or Assigned[Object] == nil then
 			return
 		end
 
-		Actor:SendMessage("Setup", Object, ColliderDescriptions, script)
-
-		SB_VERBOSE_LOG(`Runtime Started`)
-		SB_UNINDENT_LOG()
+		Worker.Actor:SendMessage("Add", Object, ColliderDescriptions)
 	end
 
-	-- Templates kept in storage are never on screen: they get an actor only once they reach the workspace.
+	local function ReleaseObject(Object: BasePart)
+		local Assignment = Assigned[Object]
+		if not Assignment then
+			return
+		end
+
+		Assigned[Object] = nil
+		Assignment.Worker.Weight -= Assignment.Weight
+		Assignment.Worker.Actor:SendMessage("Remove", Object)
+	end
+
+	-- Templates kept in storage are never on screen: they are simulated only once they reach the workspace.
 	local function TrySetupObject(Object: Instance)
-		if Stopped or not Object:IsA("BasePart") or WaitingObjects[Object] then
+		if Stopped or not Object:IsA("BasePart") or WaitingObjects[Object] or Assigned[Object] then
 			return
 		end
 
@@ -687,31 +742,45 @@ function Class.Start(): { Stop: () -> () }
 			return
 		end
 
-		WaitingObjects[Object] = true
-
-		local Connection
-		Connection = Object.AncestryChanged:Connect(function()
+		WaitingObjects[Object] = Object.AncestryChanged:Connect(function()
 			if not Object:IsDescendantOf(workspace) then
 				return
 			end
 
-			Connection:Disconnect()
+			WaitingObjects[Object]:Disconnect()
 			WaitingObjects[Object] = nil
 			TrySetupObject(Object)
 		end)
-		table.insert(Connections, Connection)
 	end
 
 	table.insert(Connections, CollectionService:GetInstanceAddedSignal("SmartBone"):Connect(TrySetupObject))
 
-	-- Each setup waits a frame, so the objects already tagged are set up in the background.
+	-- Removed from the DataModel (destroyed, streamed out) or untagged
+	table.insert(
+		Connections,
+		CollectionService:GetInstanceRemovedSignal("SmartBone"):Connect(function(Object: Instance)
+			local Waiting = WaitingObjects[Object]
+			if Waiting then
+				Waiting:Disconnect()
+				WaitingObjects[Object] = nil
+			end
+
+			ReleaseObject(Object)
+		end)
+	)
+
+	-- Loading an object creates its tail bones in the worker, so the objects already tagged are spread over a few frames.
 	task.spawn(function()
-		for _, Object in CollectionService:GetTagged("SmartBone") do
+		for Index, Object in CollectionService:GetTagged("SmartBone") do
 			if Stopped then
 				return
 			end
 
 			TrySetupObject(Object)
+
+			if Index % Config.SETUP_BATCH_SIZE == 0 then
+				task.wait()
+			end
 		end
 	end)
 
@@ -734,7 +803,7 @@ function Class.Start(): { Stop: () -> () }
 	end
 
 	return {
-		-- Stops every simulation and puts the bones back at rest. Start can be called again afterwards.
+		-- Stops every simulation and puts the bones back at rest. The pool stays, idle, and Start can be called again.
 		Stop = function()
 			if Stopped then
 				return
@@ -747,23 +816,20 @@ function Class.Start(): { Stop: () -> () }
 				Connection:Disconnect()
 			end
 			table.clear(Connections)
-			table.clear(WaitingObjects)
 
-			local Actors = ActorFolder:GetChildren()
-			if not Config.RESET_BONE_ON_DESTROY or #Actors == 0 then
-				ActorFolder:Destroy()
-				return
+			for _, Connection in WaitingObjects do
+				Connection:Disconnect()
 			end
+			table.clear(WaitingObjects)
+			table.clear(Assigned)
 
-			-- Each actor resets its bones and destroys itself on its next step; the folder goes with the last one.
-			ActorFolder.ChildRemoved:Connect(function()
-				if #ActorFolder:GetChildren() == 0 then
-					ActorFolder:Destroy()
+			for _, Worker in Workers do
+				Worker.Weight = 0
+
+				-- A worker that is not ready yet has nothing to clear
+				if Worker.Actor:GetAttribute(WORKER_READY_ATTRIBUTE) then
+					Worker.Actor:SendMessage("Clear")
 				end
-			end)
-
-			for _, Actor: Actor in Actors do
-				Actor:SendMessage("Destroy")
 			end
 		end,
 	}

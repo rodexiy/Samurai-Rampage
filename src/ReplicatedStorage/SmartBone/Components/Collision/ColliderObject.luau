@@ -182,8 +182,7 @@ function Class:DrawDebug(FILL_COLLIDERS, SHOW_INFLUENCE, SHOW_AWAKE, SHOW_BROADP
 end
 
 --- @within ColliderObject
-function Class:Destroy()
-	task.synchronize()
+function Class:Destroy() -- Serial only
 	SB_VERBOSE_LOG(`Collider object destroying, object: {self.m_Object}`)
 
 	self.DestroyConnection:Disconnect()
@@ -195,7 +194,6 @@ function Class:Destroy()
 	end
 
 	setmetatable(self, nil)
-	task.desynchronize()
 end
 
 return Class
