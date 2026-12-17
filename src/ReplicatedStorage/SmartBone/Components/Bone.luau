@@ -307,6 +307,9 @@ function Class.new(Bone: Bone, RootBone: Bone, RootPart: BasePart): IBone
 		StartingCFrame = Bone.TransformedCFrame,
 		TransformOffset = CFrame.identity,
 		LocalTransformOffset = CFrame.identity,
+		ParentWorldCFrame = ParentCFrame,
+		TargetWorldCFrame = CFrame.identity,
+		TargetCFrame = Bone.CFrame,
 		RestPosition = Vector3.zero,
 		CalculatedWorldCFrame = Bone.TransformedWorldCFrame,
 
@@ -410,6 +413,8 @@ function Class:PreUpdate(BoneTree) -- Parallel safe
 			ParentCFrame = self.RootPart.CFrame
 		end
 
+		-- Kept for PrepareApply: the space the root bone's CFrame is in
+		self.ParentWorldCFrame = ParentCFrame
 		self.TransformOffset = ParentCFrame * self.Transform
 	else
 		self.TransformOffset = Parent.AnimatedWorldCFrame * self.Transform
@@ -549,8 +554,24 @@ end
 
 --- @within Bone
 --- @param BoneTree BoneTree
---- Sets the world cframes of the bones to the calculated world cframe (solved in Bone:SolveTransform())
-function Class:ApplyTransform(BoneTree)
+--- @param ParentBone Bone
+--- @return CFrame -- World CFrame the parent bone takes this frame
+local function GetParentTarget(BoneTree, ParentBone): CFrame
+	if ParentBone.Anchored and BoneTree.Settings.AnchorsRotate == true then
+		return ParentBone.TransformOffset * ParentBone.CalculatedWorldCFrame.Rotation
+	elseif ParentBone.Anchored then
+		return ParentBone.TransformOffset
+	end
+
+	return ParentBone.CalculatedWorldCFrame
+end
+
+--- @within Bone
+--- @param BoneTree BoneTree
+--- Works out, in parallel, the local CFrame BoneTree:ApplyTransform() writes to this bone's parent.
+--- Writing Bone.CFrame in serial costs about a fifth of writing Bone.WorldCFrame, which converts to local space itself.
+--- Bones are visited parent first, so the grandparent's target is already known when the parent's is converted.
+function Class:PrepareApply(BoneTree) -- Parallel safe
 	self.SolvedAnimatedCFrame = false
 
 	if self.ParentIndex < 1 then
@@ -558,29 +579,28 @@ function Class:ApplyTransform(BoneTree)
 	end
 
 	local ParentBone = BoneTree.Bones[self.ParentIndex]
-	local BoneParent = ParentBone.Bone
 
-	-- Siblings write the same parent CFrame; only the first one needs to
+	-- Siblings share the parent; only the first one prepares it
 	if ParentBone.AppliedStamp == BoneTree.ApplyStamp then
 		return
 	end
 	ParentBone.AppliedStamp = BoneTree.ApplyStamp
 
-	if ParentBone and BoneParent then
-		if ParentBone.Anchored and BoneTree.Settings.AnchorsRotate == false then
-			BoneParent.WorldCFrame = ParentBone.TransformOffset
-		else
-			if ParentBone.Anchored and BoneTree.Settings.AnchorsRotate == true then
-				BoneParent.WorldCFrame = ParentBone.TransformOffset * ParentBone.CalculatedWorldCFrame.Rotation
-				return
-			elseif ParentBone.Anchored then
-				BoneParent.WorldCFrame = ParentBone.TransformOffset
-				return
-			end
+	local Target = GetParentTarget(BoneTree, ParentBone)
+	ParentBone.TargetWorldCFrame = Target
 
-			BoneParent.WorldCFrame = ParentBone.CalculatedWorldCFrame
-		end
+	-- A bone's WorldCFrame is its parent's TransformedWorldCFrame times its CFrame
+	local ParentSpace
+
+	if ParentBone.ParentIndex < 1 then
+		ParentSpace = ParentBone.ParentWorldCFrame
+	else
+		local GrandParent = BoneTree.Bones[ParentBone.ParentIndex]
+		ParentSpace = GrandParent.TargetWorldCFrame * GrandParent.Bone.Transform
 	end
+
+	ParentBone.TargetCFrame = ParentSpace:ToObjectSpace(Target)
+	table.insert(BoneTree.WriteList, ParentBone)
 end
 
 --- @client

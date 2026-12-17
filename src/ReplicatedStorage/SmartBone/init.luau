@@ -266,7 +266,13 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number, Quality): bo
 		BoneTree.Resting = true
 
 		-- The first skip writes the bones back to rest once
-		return not AlreadySkipped
+		if AlreadySkipped then
+			return false
+		end
+
+		BoneTree:PrepareApply()
+
+		return true
 	end
 
 	BoneTree:PreUpdate()
@@ -301,6 +307,7 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number, Quality): bo
 
 	-- Every substep starts from the same written bone CFrames, so solving once after the last one is enough
 	BoneTree:SolveTransform(UpdateHz)
+	BoneTree:PrepareApply()
 
 	return true
 end

@@ -204,6 +204,8 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 		-- True while skipped with the bones already reset, so nothing needs to run for the tree
 		Resting = false,
 		ApplyStamp = 0,
+		-- Bones PrepareApply has a CFrame ready for, written by ApplyTransform
+		WriteList = {},
 		RootBoneCFrame = CFrame.identity,
 
 		WindEnabled = false,
@@ -470,16 +472,25 @@ function Class:SolveTransform(Delta: number)
 end
 
 --- @within BoneTree
---- Applys all the transforms to bones in serial context.
-function Class:ApplyTransform()
-	debug.profilebegin("BoneTree::ApplyTransform")
-	-- Each bone writes its parent; the stamp makes a parent with several children get written once.
+--- Works out the local CFrames ApplyTransform writes. Parallel safe.
+function Class:PrepareApply()
+	-- Each bone prepares its parent; the stamp makes a parent with several children get prepared once.
 	self.ApplyStamp += 1
+	table.clear(self.WriteList)
 
 	for _, Bone in self.Bones do
-		Bone:ApplyTransform(self)
+		Bone:PrepareApply(self)
 	end
-	debug.profileend()
+end
+
+--- @within BoneTree
+--- Writes the CFrames from PrepareApply. Serial only.
+function Class:ApplyTransform()
+	for _, Bone in self.WriteList do
+		Bone.Bone.CFrame = Bone.TargetCFrame
+	end
+
+	table.clear(self.WriteList)
 end
 
 --- @client
