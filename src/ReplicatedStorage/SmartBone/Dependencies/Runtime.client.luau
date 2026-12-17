@@ -14,12 +14,19 @@ local Utilities = require(Dependencies:WaitForChild("Utilities"))
 local OverlayEvent = SmartBoneModule:WaitForChild("OverlayEvent") :: BindableEvent
 
 local READY_ATTRIBUTE = "Ready"
+local QUALITY_ATTRIBUTE = "Quality"
 local FRAME_COUNTER_OVERFLOW = 2 ^ 17 -- Maximum number frame counter can go to before it resets to 0 =(131072)
 
 local ShouldDebug = RunService:IsStudio() or Config.ALLOW_LIVE_GAME_DEBUG
 
+local ActorFolder = Actor.Parent :: Folder
+
 local Roots: { [BasePart]: any } = {}
-local RootCount = 0
+-- The same roots in a list, stepped from Cursor so the ones left over by the frame budget go first next frame
+local RootList: { any } = {}
+local Cursor = 1
+-- Time the roots left over by the budget have missed, keyed by root
+local DeferredDelta: { [any]: number } = {}
 local Pending = {}
 local DebugRoots = {}
 local Planes = table.create(9)
@@ -103,11 +110,12 @@ local function RemoveRoot(Object: BasePart)
 	end
 
 	Roots[Object] = nil
-	RootCount -= 1
+	DeferredDelta[Root] = nil
+	table.remove(RootList, table.find(RootList, Root))
 	Root:Destroy()
 
 	-- An idle worker costs nothing per frame
-	if RootCount == 0 and StepConnection then
+	if #RootList == 0 and StepConnection then
 		StepConnection:Disconnect()
 		StepConnection = nil
 	end
@@ -124,14 +132,35 @@ local function Step(Delta: number)
 	Planes[1], Planes[2], Planes[3], Planes[4], Planes[5], Planes[6], Planes[7], Planes[8], Planes[9] =
 		Frustum.GetCFrames(workspace.CurrentCamera, Config.FAR_PLANE)
 
+	local Quality = Config.QUALITY_LEVELS[ActorFolder:GetAttribute(QUALITY_ATTRIBUTE)] or Config.QUALITY_LEVELS[Config.DEFAULT_QUALITY]
+	local Budget = Quality.BudgetMs / 1000
+	local StartTime = os.clock()
+	local Count = #RootList
 	local NeedsCleanup = false
 
-	for Object, Root in Roots do
-		if Root:StepParallel(Delta, Planes, Pending) then
+	for Offset = 0, Count - 1 do
+		local Index = (Cursor + Offset - 1) % Count + 1
+		local Root = RootList[Index]
+
+		-- Over budget: this root and the rest wait for the next frame, which starts with them
+		if Offset > 0 and os.clock() - StartTime > Budget then
+			for Rest = Offset, Count - 1 do
+				local Skipped = RootList[(Cursor + Rest - 1) % Count + 1]
+				DeferredDelta[Skipped] = (DeferredDelta[Skipped] or 0) + Delta
+			end
+
+			Cursor = Index
+			break
+		end
+
+		local RootDelta = Delta + (DeferredDelta[Root] or 0)
+		DeferredDelta[Root] = nil
+
+		if Root:StepParallel(RootDelta, Planes, Pending, Quality) then
 			NeedsCleanup = true
 		end
 
-		if ShouldDebug and Object:GetAttribute("Debug") ~= nil then
+		if ShouldDebug and Root.Object:GetAttribute("Debug") ~= nil then
 			table.insert(DebugRoots, Root)
 		end
 	end
@@ -167,6 +196,7 @@ Actor:BindToMessage("Add", function(Object: BasePart, ColliderDescriptions: { an
 	RemoveRoot(Object)
 
 	local Root = SmartBone.new()
+	Root.Object = Object
 	Root:LoadObject(Object)
 
 	for _, ColliderDescription in ColliderDescriptions do
@@ -179,7 +209,7 @@ Actor:BindToMessage("Add", function(Object: BasePart, ColliderDescriptions: { an
 	end
 
 	Roots[Object] = Root
-	RootCount += 1
+	table.insert(RootList, Root)
 
 	if not StepConnection then
 		StepConnection = RunService.Heartbeat:ConnectParallel(Step)

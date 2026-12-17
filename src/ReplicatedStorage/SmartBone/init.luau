@@ -35,6 +35,10 @@ type IWorker = {
 }
 
 local Pool: { IWorker }? = nil
+local PoolFolder: Folder? = nil
+
+-- Attribute of the pool folder holding the current key of Config.QUALITY_LEVELS
+local QUALITY_ATTRIBUTE = "Quality"
 
 local function CopyPasteAttributes(Object1: BasePart, Object2: BasePart)
 	for k, v in Object1:GetAttributes() do
@@ -239,13 +243,14 @@ end
 --- @within SmartBone
 --- @param BoneTree table
 --- @param Delta number
+--- @param Quality table -- One of Config.QUALITY_LEVELS
 --- @return boolean -- True when the bones changed and must be written in serial
 --- :::caution Caution:
 --- Private Functions can change syntax at any time without warning. Only use these if you're prepared to fix any issues that arise.
 --- :::
 --- Updates the provided bone tree with all optimizations. Parallel safe.
-function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number): boolean
-	BoneTree:UpdateObject(Delta)
+function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number, Quality): boolean
+	BoneTree:UpdateObject(Delta, Quality)
 
 	if BoneTree:ShouldSkip() then
 		-- Already reset to rest: nothing to do until it is back in view and range
@@ -381,9 +386,10 @@ end
 --- @param Delta number
 --- @param Planes {CFrame} -- The 9 values from Frustum.GetCFrames, shared by every root of a worker
 --- @param Pending {BoneTree} -- Trees whose bones changed are added here, to be written with ApplyTransform in serial
+--- @param Quality table -- One of Config.QUALITY_LEVELS
 --- @return boolean -- True when Cleanup must run in serial
 --- Simulates every bone tree of the root. Parallel safe, never switches to serial.
-function Class:StepParallel(Delta: number, Planes: { CFrame }, Pending: { IBoneTree }): boolean
+function Class:StepParallel(Delta: number, Planes: { CFrame }, Pending: { IBoneTree }, Quality): boolean
 	if Delta <= 0 then
 		SB_VERBOSE_WARN("DeltaTime is zero or sub zero, not updating.")
 		return false
@@ -408,7 +414,7 @@ function Class:StepParallel(Delta: number, Planes: { CFrame }, Pending: { IBoneT
 			continue
 		end
 
-		if self:m_UpdateBoneTree(BoneTree, Delta) then
+		if self:m_UpdateBoneTree(BoneTree, Delta, Quality) then
 			table.insert(Pending, BoneTree)
 		end
 	end
@@ -541,14 +547,15 @@ end
 
 --- @private
 --- Creates the actor pool once. It survives Stop, idle, so Start can reuse it.
-local function GetPool(PlayerScripts: Instance): { IWorker }
+local function GetPool(PlayerScripts: Instance): ({ IWorker }, Folder)
 	if Pool then
-		return Pool
+		return Pool, PoolFolder
 	end
 
 	local ActorFolder = Instance.new("Folder")
 	ActorFolder.Name = "SmartBone-Actors"
 	ActorFolder.Parent = PlayerScripts
+	PoolFolder = ActorFolder
 
 	Pool = {}
 
@@ -571,7 +578,7 @@ local function GetPool(PlayerScripts: Instance): { IWorker }
 		table.insert(Pool, { Actor = Actor, Weight = 0 })
 	end
 
-	return Pool
+	return Pool, ActorFolder
 end
 
 --- @private
@@ -598,9 +605,10 @@ end
 
 --- @client
 --- @within SmartBone
---- @return {Stop: () -> ()}
+--- @param Quality string? -- A key of Config.QUALITY_LEVELS, Config.DEFAULT_QUALITY when nil
+--- @return {Stop: () -> (), SetQuality: (Quality: string) -> ()}
 --- Collects all SmartBone objects and SmartBone colliders and starts running physics + collision on them
-function Class.Start(): { Stop: () -> () }
+function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: string) -> () }
 	if not RunService:IsClient() then
 		warn("Smartbone.Start() can only be called in client context.")
 		return
@@ -648,7 +656,18 @@ function Class.Start(): { Stop: () -> () }
 		end)
 	end
 
-	local Workers = GetPool(PlayerScripts)
+	local Workers, ActorFolder = GetPool(PlayerScripts)
+
+	-- Workers read the quality from the pool folder every frame
+	local function SetQuality(NewQuality: string?)
+		if not Config.QUALITY_LEVELS[NewQuality] then
+			NewQuality = Config.DEFAULT_QUALITY
+		end
+
+		ActorFolder:SetAttribute(QUALITY_ATTRIBUTE, NewQuality)
+	end
+
+	SetQuality(Quality)
 
 	local function GatherColliders()
 		local ColliderObjects = {
@@ -803,6 +822,9 @@ function Class.Start(): { Stop: () -> () }
 	end
 
 	return {
+		-- Changes the quality while running
+		SetQuality = SetQuality,
+
 		-- Stops every simulation and puts the bones back at rest. The pool stays, idle, and Start can be called again.
 		Stop = function()
 			if Stopped then

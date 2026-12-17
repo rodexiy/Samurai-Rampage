@@ -12,6 +12,13 @@ return {
 	ACTOR_POOL_SIZE = 16,
 	-- Objects loaded per frame when SmartBone starts.
 	SETUP_BATCH_SIZE = 8,
+	-- Quality levels of the SmartBone setting. RateScale multiplies every update rate tier, DistanceScale the
+	-- ActivationDistance. A worker that has spent BudgetMs in a frame leaves its other objects for the next frame.
+	QUALITY_LEVELS = {
+		High = { RateScale = 1, DistanceScale = 1, BudgetMs = 2 },
+		Low = { RateScale = 0.5, DistanceScale = 0.5, BudgetMs = 1 },
+	},
+	DEFAULT_QUALITY = "High",
 	-- Most physics steps a bone tree takes in one frame. After a hitch the rest of the backlog is dropped.
 	MAX_SUBSTEPS = 8,
 	-- Forces, damping, wind and elasticity are tuned per step at this rate. Trees stepping at other rates are scaled to move the same per second.

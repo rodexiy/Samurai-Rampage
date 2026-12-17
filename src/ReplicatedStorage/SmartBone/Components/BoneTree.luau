@@ -3,6 +3,11 @@
 
 local WIND_SEED = 1029410295159813
 local WIND_RNG = Random.new(WIND_SEED)
+local STAGGER_RNG = Random.new()
+
+-- Longest step interval of the default tiers (15 Hz). Starting each tree somewhere in it spreads the
+-- steps of slow trees over different frames instead of all on the same one.
+local STAGGER_INTERVAL = 1 / 15
 local Lighting = game:GetService("Lighting")
 local Dependencies = script.Parent.Parent:WaitForChild("Dependencies")
 local BoneClass = require(script.Parent:WaitForChild("Bone"))
@@ -188,7 +193,7 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 		Settings = {},
 		UpdateRate = 0,
 		InView = true,
-		AccumulatedDelta = 0,
+		AccumulatedDelta = STAGGER_RNG:NextNumber(0, STAGGER_INTERVAL),
 		BoundingBoxCFrame = RootPart.CFrame,
 		BoundingBoxSize = RootPart.Size,
 		BoundingBoxOffset = CFrame.identity,
@@ -288,20 +293,22 @@ end
 
 --- @within BoneTree
 --- @param RootPosition Vector3 -- Position of the root part (Micro Optimization)
+--- @param Quality table -- One of Config.QUALITY_LEVELS
 --- Called in BoneTree:UpdateObject()
-function Class:UpdateThrottling(RootPosition: Vector3)
+function Class:UpdateThrottling(RootPosition: Vector3, Quality)
 	local Settings = self.Settings
 
 	local Camera = workspace.CurrentCamera
 	local Distance = (RootPosition - Camera.CFrame.Position).Magnitude
+	local ActivationDistance = Settings.ActivationDistance * Quality.DistanceScale
 
-	if Distance > Settings.ActivationDistance then
+	if Distance > ActivationDistance then
 		self.UpdateRate = 0
 		return
 	end
 
 	-- Fixed tiers instead of a rate that changes every frame with the distance
-	local DistanceFraction = map(Distance, Settings.ThrottleDistance, Settings.ActivationDistance, 0, 1, true)
+	local DistanceFraction = map(Distance, Settings.ThrottleDistance, ActivationDistance, 0, 1, true)
 	local RateScale = 0
 
 	for _, Tier in Config.UPDATE_RATE_TIERS do
@@ -311,13 +318,14 @@ function Class:UpdateThrottling(RootPosition: Vector3)
 		end
 	end
 
-	self.UpdateRate = Settings.UpdateRate * RateScale
+	self.UpdateRate = Settings.UpdateRate * RateScale * Quality.RateScale
 end
 
 --- @within BoneTree
 --- @param Delta number -- Δt
+--- @param Quality table -- One of Config.QUALITY_LEVELS
 --- Tracks how the root part moves and computes the throttled update rate. Cheap, runs every frame.
-function Class:UpdateObject(Delta: number)
+function Class:UpdateObject(Delta: number, Quality)
 	debug.profilebegin("BoneTree::UpdateObject")
 	local RootPartPosition = self.RootPart.Position
 
@@ -329,7 +337,7 @@ function Class:UpdateObject(Delta: number)
 	self.ObjectPreviousPosition = RootPartPosition
 	self.RootPartSize = self.RootPart.Size
 
-	self:UpdateThrottling(RootPartPosition)
+	self:UpdateThrottling(RootPartPosition, Quality)
 	debug.profileend()
 end
 
