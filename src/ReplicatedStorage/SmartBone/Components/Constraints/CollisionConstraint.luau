@@ -1,5 +1,4 @@
 return function(self, Position, Colliders)
-	debug.profilebegin("Collision Constraint")
 	local Collisions = {}
 	local HitParts = {}
 
@@ -22,7 +21,6 @@ return function(self, Position, Colliders)
 
 	self.CollisionsData = Collisions
 	self.CollisionHits = HitParts
-	debug.profileend()
 
 	return Position
 end

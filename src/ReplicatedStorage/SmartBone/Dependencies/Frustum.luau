@@ -41,7 +41,6 @@ function Class.InViewFrustum(
 	bottomNormal,
 	cameraCf
 )
-	debug.profilebegin("Frustum::InViewFrustum")
 
 	local cameraPos = cameraCf.Position
 
@@ -55,18 +54,15 @@ function Class.InViewFrustum(
 		or relativeToOBB.Z > distance2
 		or relativeToOBB.Z < -distance2
 	then
-		debug.profileend()
 		return false
 	end
 
 	-- Check if point lies outside a frustum plane
 	local lookToCell = point - cameraPos
 	if rightNormal:Dot(lookToCell) < 0 or leftNormal:Dot(lookToCell) > 0 or topNormal:Dot(lookToCell) < 0 or bottomNormal:Dot(lookToCell) > 0 then
-		debug.profileend()
 		return false
 	end
 
-	debug.profileend()
 	return true
 end
 

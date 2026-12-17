@@ -8,6 +8,8 @@ return {
 	YIELD_ON_COLLIDER_GATHER = false,
 	-- Allows for debug tools out of studio
 	ALLOW_LIVE_GAME_DEBUG = false,
+	-- Most physics steps a bone tree takes in one frame. After a hitch the rest of the backlog is dropped.
+	MAX_SUBSTEPS = 8,
 	-- Maximum distance for field of view checks, if an object is out of this distance its skipped regardless of activation distance.
 	FAR_PLANE = 500,
 	-- Debug info in output, can lag the game.

@@ -7,39 +7,38 @@ local function SafeUnit(v3)
 end
 
 return function(self, Position, BoneTree)
-	debug.profilebegin("Rotation Constraint")
 	local ParentIndex = self.ParentIndex
 	local ParentBone = BoneTree.Bones[ParentIndex]
 
 	if not ParentBone then
-		debug.profileend()
 		return Position
 	end
 
 	local GrandParentBone = BoneTree.Bones[ParentBone.ParentIndex]
 
 	if not GrandParentBone then
-		debug.profileend()
 		return Position
 	end
 
 	local ParentBoneLimit = ParentBone.RotationLimit
+
+	-- Checked before any vector math: 180 is the default and means no limit
+	if ParentBoneLimit >= 180 then
+		return Position
+	end
+
 	local ParentBonePosition = ParentBone.Position
 	local DefaultDirection = SafeUnit(ParentBone.Position - GrandParentBone.Position)
-
 	local DistanceToParent = (Position - ParentBonePosition).Magnitude
-	local DirectionToSelf = SafeUnit(Position - ParentBonePosition)
 
-	if ParentBoneLimit >= 180 then
-		debug.profileend()
-		return Position
-	elseif ParentBoneLimit <= 0 then
-		debug.profileend()
+	if ParentBoneLimit <= 0 then
 		return ParentBonePosition + DefaultDirection * DistanceToParent
 	end
 
+	local DirectionToSelf = SafeUnit(Position - ParentBonePosition)
+
 	local RotationLimit = math.rad(self.RotationLimit)
-	local VectorAngle = math.acos(DefaultDirection:Dot(DirectionToSelf))
+	local VectorAngle = math.acos(math.clamp(DefaultDirection:Dot(DirectionToSelf), -1, 1))
 	local LimitedVector
 
 	if VectorAngle >= RotationLimit then
@@ -51,6 +50,5 @@ return function(self, Position, BoneTree)
 
 	Position = ParentBonePosition + LimitedVector * DistanceToParent
 
-	debug.profileend()
 	return Position
 end

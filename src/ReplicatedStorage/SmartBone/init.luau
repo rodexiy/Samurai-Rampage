@@ -22,6 +22,9 @@ local ActorRuntime = Dependencies:WaitForChild("Runtime")
 -- Marks the tail bones SmartBone creates at the end of each chain.
 local TAIL_ATTRIBUTE = "SmartBoneTail"
 
+-- Reused for every frustum test instead of a new table per tree per frame
+local FrustumObject = { CFrame = CFrame.identity, Size = Vector3.zero }
+
 local function CopyPasteAttributes(Object1: BasePart, Object2: BasePart)
 	for k, v in Object1:GetAttributes() do
 		Object2:SetAttribute(k, v)
@@ -208,45 +211,26 @@ function Class:m_UpdateViewFrustum()
 	local a, b, c, d, e, f, g, h, i = Frustum.GetCFrames(workspace.CurrentCamera, Config.FAR_PLANE) -- Hard coded stud limit on any object
 
 	for _, BoneTree in self.BoneTrees do
-		debug.profilebegin("BoneTree::m_UpdateViewFrustum")
-		local FakeObject = {
-			CFrame = BoneTree.BoundingBoxCFrame,
-			Size = BoneTree.BoundingBoxSize,
-		}
-		BoneTree.InView = Frustum.ObjectInFrustum(FakeObject, a, b, c, d, e, f, g, h, i)
-		debug.profileend()
+		FrustumObject.CFrame = BoneTree.BoundingBoxCFrame
+		FrustumObject.Size = BoneTree.BoundingBoxSize
+		BoneTree.InView = Frustum.ObjectInFrustum(FrustumObject, a, b, c, d, e, f, g, h, i)
 	end
 	debug.profileend()
 end
 
 function Class:m_CleanColliders()
-	if #self.ColliderObjects ~= 0 then -- Micro optimizations
-		for i, ColliderObject in self.ColliderObjects do
-			if #ColliderObject.Colliders == 0 or ColliderObject.Destroyed == true then
-				SB_VERBOSE_WARN(`Deleting Collider Object`)
-				SB_INDENT_LOG()
-				ColliderObject:Destroy()
-				SB_UNINDENT_LOG()
-				table.remove(self.ColliderObjects, i)
-			end
+	-- Backwards, so removing one does not skip the next
+	for i = #self.ColliderObjects, 1, -1 do
+		local ColliderObject = self.ColliderObjects[i]
+
+		if #ColliderObject.Colliders == 0 or ColliderObject.Destroyed == true then
+			SB_VERBOSE_WARN(`Deleting Collider Object`)
+			SB_INDENT_LOG()
+			ColliderObject:Destroy()
+			SB_UNINDENT_LOG()
+			table.remove(self.ColliderObjects, i)
 		end
 	end
-end
-
---- @private
---- @within SmartBone
---- @param BoneTree table
---- @param Delta number
---- :::caution Caution:
---- Private Functions can change syntax at any time without warning. Only use these if you're prepared to fix any issues that arise.
---- :::
---- Constrains each bone in the provided bone tree and cleans up colliders
-function Class:m_ConstrainBoneTree(BoneTree: IBoneTree, Delta: number) -- Why does this still exist? It makes sense for older runtime implementation but not current
-	debug.profilebegin("SmartBone2::m_ConstrainBoneTree")
-
-	BoneTree:Constrain(self.ColliderObjects, Delta)
-
-	debug.profileend()
 end
 
 --- @private
@@ -259,8 +243,6 @@ end
 --- :::
 --- Updates the provided bone tree with all optimizations
 function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: number)
-	debug.profilebegin("SmartBone2::m_UpdateBoneTree")
-
 	if BoneTree.Destroyed then
 		BoneTree:Destroy()
 		table.remove(self.BoneTrees, Index)
@@ -268,16 +250,25 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: numbe
 		return
 	end
 
-	BoneTree:PreUpdate(Delta) -- Pre update MUST be called before we call SkipUpdate!
+	debug.profilebegin("SmartBone2::m_UpdateBoneTree")
+	BoneTree:UpdateObject(Delta)
 
-	if not BoneTree.InView or math.floor(BoneTree.UpdateRate) == 0 then
+	if BoneTree:ShouldSkip() then
+		-- Already reset to rest: nothing to do until it is back in view and range
+		if BoneTree.Resting then
+			BoneTree:UpdateBoundingBox(false)
+			debug.profileend()
+			return
+		end
+
 		local AlreadySkipped = BoneTree.FirstSkipUpdate
 
+		BoneTree:PreUpdate()
 		BoneTree:SkipUpdate()
+		BoneTree.Resting = true
+		debug.profileend()
 
 		if not AlreadySkipped then
-			debug.profileend()
-
 			task.synchronize()
 			BoneTree:ApplyTransform()
 
@@ -287,31 +278,43 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: numbe
 		return
 	end
 
-	debug.profilebegin("Step Colliders")
-	for _, ColliderObject in self.ColliderObjects do
-		ColliderObject:Step()
+	BoneTree:PreUpdate()
+
+	if BoneTree.Resting then
+		-- The bones may have moved with the root part while the tree was skipped
+		BoneTree:Resync()
+		BoneTree.Resting = false
 	end
-	debug.profileend()
 
 	local UpdateHz = 1 / BoneTree.UpdateRate
-	local DidUpdate = false
+	local Steps = 0
 
 	BoneTree.AccumulatedDelta += Delta
 	while BoneTree.AccumulatedDelta > UpdateHz do
-		BoneTree.AccumulatedDelta -= UpdateHz
+		-- After a hitch, drop the backlog instead of simulating it all in one frame
+		if Steps >= Config.MAX_SUBSTEPS then
+			BoneTree.AccumulatedDelta %= UpdateHz
+			break
+		end
 
-		DidUpdate = true
+		BoneTree.AccumulatedDelta -= UpdateHz
+		Steps += 1
 
 		BoneTree:StepPhysics(UpdateHz)
-		self:m_ConstrainBoneTree(BoneTree, Delta)
-		BoneTree:SolveTransform(UpdateHz)
+		BoneTree:Constrain(self.ColliderObjects, Delta)
 	end
+
+	if Steps == 0 then
+		debug.profileend()
+		return
+	end
+
+	-- Every substep starts from the same written bone CFrames, so solving once after the last one is enough
+	BoneTree:SolveTransform(UpdateHz)
 	debug.profileend()
 
-	if DidUpdate then
-		task.synchronize()
-		BoneTree:ApplyTransform()
-	end
+	task.synchronize()
+	BoneTree:ApplyTransform()
 end
 
 --- @private
@@ -424,8 +427,16 @@ function Class:StepBoneTrees(Delta: number)
 
 	self:m_CleanColliders()
 	self:m_UpdateViewFrustum()
-	for i, BoneTree in self.BoneTrees do
-		self:m_UpdateBoneTree(BoneTree, i, Delta)
+
+	debug.profilebegin("SmartBone2::StepColliders")
+	for _, ColliderObject in self.ColliderObjects do
+		ColliderObject:Step()
+	end
+	debug.profileend()
+
+	-- Backwards, so a destroyed tree removed from the list does not skip the next one
+	for i = #self.BoneTrees, 1, -1 do
+		self:m_UpdateBoneTree(self.BoneTrees[i], i, Delta)
 	end
 end
 

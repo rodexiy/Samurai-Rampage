@@ -138,7 +138,7 @@ end
 -- IsInside, ClosestPoint, Normal
 function module.ClosestPointInBox(cframe: CFrame, size: Vector3, point: Vector3): (boolean, Vector3, Vector3)
 	local rel = cframe:PointToObjectSpace(point)
-	local sx, sy, sz = size.X, size.X, size.Z
+	local sx, sy, sz = size.X, size.Y, size.Z
 	local rx, ry, rz = rel.X, rel.Y, rel.Z
 
 	if rel ~= rel or size ~= size then -- NaN

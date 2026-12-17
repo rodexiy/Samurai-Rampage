@@ -1,6 +1,5 @@
 --!native
 return function(self, Position, RestPosition, BoneTree, Delta)
-	debug.profilebegin("Spring Constraint")
 
 	local Settings = BoneTree.Settings
 	local Stiffness = Settings.Stiffness
@@ -34,7 +33,6 @@ return function(self, Position, RestPosition, BoneTree, Delta)
 			Position += Difference * ((Length - RestLength) / Length)
 		end
 	end
-	debug.profileend()
 
 	return Position
 end

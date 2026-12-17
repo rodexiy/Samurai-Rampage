@@ -78,18 +78,14 @@ local function IsNaN(Value: any): bool
 	return false
 end
 
-local SolvedTransformedCFrames = {}
+-- Weak keys: bones that are destroyed or streamed out must not stay in the cache.
+local SolvedFrames = setmetatable({}, { __mode = "k" })
+local SolvedTransformedCFrames = setmetatable({}, { __mode = "k" })
 
 -- I beg roblox to make TransformedWorldCFrame parallel safe
--- This could be a bit faster if we held a table of the bones we have traversed this frame, but roblox doesnt have a built in function to get a "frame counter"
--- which would make such an implementation alot harder
 local function QueryTransformedWorldCFrameNonSmartbone(OriginBone: Bone): CFrame
-	debug.profilebegin("QueryTransformedWorldCFrameNonSmartbone")
-	local Solved = SolvedTransformedCFrames[OriginBone]
-	if Solved then
-		if Solved.Frame == shared.FrameCounter then
-			return Solved.CFrame
-		end
+	if SolvedFrames[OriginBone] == shared.FrameCounter then
+		return SolvedTransformedCFrames[OriginBone]
 	end
 
 	local Parent = OriginBone.Parent :: Bone | BasePart
@@ -103,22 +99,20 @@ local function QueryTransformedWorldCFrameNonSmartbone(OriginBone: Bone): CFrame
 
 	local Result = ParentCFrame * OriginBone.TransformedCFrame
 
-	SolvedTransformedCFrames[OriginBone] = { Frame = shared.FrameCounter, CFrame = Result }
+	SolvedFrames[OriginBone] = shared.FrameCounter
+	SolvedTransformedCFrames[OriginBone] = Result
 
-	debug.profileend()
 	return Result
 end
 
 -- Gets transformedworldcframe using the parents animatedcframe instead of traversing the tree of bones for each bone, increases performance a ton
 local function QueryTransformedWorldCFrame(BoneTree, Bone: IBone): CFrame
-	debug.profilebegin("QueryTransformedWorldCFrame")
 	Bone.SolvedAnimatedCFrame = true
 
 	local ParentIndex = Bone.ParentIndex
 	local BoneObject = Bone.Bone
 
 	if ParentIndex < 1 then -- We are no longer in the smartbone tree
-		debug.profileend()
 		return QueryTransformedWorldCFrameNonSmartbone(BoneObject)
 	end
 
@@ -128,7 +122,6 @@ local function QueryTransformedWorldCFrame(BoneTree, Bone: IBone): CFrame
 		ParentBone.AnimatedWorldCFrame = QueryTransformedWorldCFrame(BoneTree, ParentBone)
 	end
 
-	debug.profileend()
 	return ParentBone.AnimatedWorldCFrame * BoneObject.TransformedCFrame
 end
 
@@ -151,70 +144,40 @@ local function GetFriction(Object0: BasePart, Object1: BasePart): number
 	return (f0 * w0 + f1 * w1) / (w0 + w1)
 end
 
+local GUST_LENGTH = 0.3
+
+local function SampleSin(BoneTree: any, TimeModifier: number): Vector3
+	local Freq = BoneTree.WindFreq
+	local Sin1 = math.sin(TimeModifier * Freq) ^ 2
+	local Sin2 = math.cos(TimeModifier * Freq) ^ 2
+	local Wave = (Sin1 + (Sin2 - Sin1) * Sin2) * BoneTree.WindPower
+	return BoneTree.Settings.WindDirection * Wave
+end
+
+-- Wind values that are the same for the whole tree are computed once per frame in BoneTree:UpdateWind()
 local function SolveWind(self: IBone, BoneTree: any): Vector3
+	if not BoneTree.WindEnabled then
+		return Vector3.zero
+	end
+
 	local Settings = BoneTree.Settings
 	local WindType = Settings.WindType
 
-	if WindType ~= "Sine" and WindType ~= "Noise" and WindType ~= "Hybrid" then
-		return Vector3.zero -- If the wind type the user inputted doesnt exist, I would throw an error / warn but that would crash studio :(
-	end
-
 	local TimeModifier = BoneTree.WindOffset
 		+ (
-			((os.clock() - (self.HeirarchyLength * 0.2)) + (self.TransformOffset.Position - BoneTree.Root.WorldPosition).Magnitude * 0.2) -- * 0.2 is / 5
+			((BoneTree.WindClock - (self.HeirarchyLength * 0.2)) + (self.TransformOffset.Position - BoneTree.WindRootPosition).Magnitude * 0.2) -- * 0.2 is / 5
 			* Settings.WindInfluence
 		)
 
+	local Gust = math.sin(TimeModifier) * GUST_LENGTH + (1 - GUST_LENGTH)
 	local WindMove
 
-	local function GetNoise(X, Y, Z, Map) -- Returns noise between 0, 1
-		local Value = math.noise(X, Y, Z)
-		Value = math.clamp(Value, -1, 1)
-
-		if Map then
-			Value ^= 2
-		end
-
-		return Value
-	end
-
-	local function SampleGust()
-		local Length = 0.3
-		local Freq = 1
-		return math.sin(TimeModifier * Freq) * Length + (1 - Length)
-	end
-
-	local function SampleSin()
-		local Freq = Settings.WindStrength ^ 0.8
-		local Power = Settings.WindSpeed * 2
-		local Sin1 = math.sin(TimeModifier * Freq) ^ 2
-		local Sin2 = math.cos(TimeModifier * Freq) ^ 2
-		local Wave = (Sin1 + (Sin2 - Sin1) * Sin2) * Power
-		return Settings.WindDirection * Wave
-	end
-
-	local function SampleNoise(CustomAmp, Map)
-		CustomAmp = CustomAmp or 0
-
-		local Freq = Settings.WindStrength ^ 0.8
-		local Power = Settings.WindSpeed * 2
-		local Seed = BoneTree.WindOffset
-
-		local X = GetNoise(Freq, 0, Seed, Map) * (Power + CustomAmp)
-		local Y = GetNoise(0, Freq, Seed, Map) * (Power + CustomAmp)
-		local Z = GetNoise(Seed, 0, Freq, Map) * (Power + CustomAmp)
-
-		return Settings.WindDirection * Vector3.new(X, Y, Z)
-	end
-
-	if Settings.WindType == "Sine" then
-		WindMove = SampleSin() * SampleGust()
-	elseif Settings.WindType == "Noise" then
-		WindMove = SampleNoise(0, true) * SampleGust()
-	elseif Settings.WindType == "Hybrid" then
-		WindMove = SampleSin() * SampleGust()
-		WindMove += SampleNoise(0.5, true) * SampleGust()
-		WindMove *= 0.5
+	if WindType == "Sine" then
+		WindMove = SampleSin(BoneTree, TimeModifier) * Gust
+	elseif WindType == "Noise" then
+		WindMove = BoneTree.WindNoise * Gust
+	else -- Hybrid
+		WindMove = (SampleSin(BoneTree, TimeModifier) * Gust + BoneTree.WindHybridNoise * Gust) * 0.5
 	end
 
 	WindMove /= math.max(self.FreeLength, 0.01)
@@ -363,10 +326,25 @@ function Class.new(Bone: Bone, RootBone: Bone, RootPart: BasePart): IBone
 		FirstSkipUpdate = false,
 
 		CollisionHits = {},
+		AppliedStamp = 0,
+		SmartWeld = Bone:FindFirstChild("SmartWeld"),
 
 		-- Debug
 		CollisionsData = {},
 	}, Class)
+
+	-- Cached so PreUpdate does not search the bone's children every frame
+	self.ChildAddedConnection = Bone.ChildAdded:Connect(function(Child)
+		if not self.SmartWeld and Child.Name == "SmartWeld" then
+			self.SmartWeld = Child
+		end
+	end)
+
+	self.ChildRemovedConnection = Bone.ChildRemoved:Connect(function(Child)
+		if Child == self.SmartWeld then
+			self.SmartWeld = Bone:FindFirstChild("SmartWeld")
+		end
+	end)
 
 	self.AttributeConnection = Bone.AttributeChanged:Connect(function(Attribute)
 		-- Do this cause of axis lock
@@ -392,13 +370,11 @@ end
 --- @within Bone
 --- @param BoneTree BoneTree
 function Class:PreUpdate(BoneTree) -- Parallel safe
-	debug.profilebegin("Bone::PreUpdate")
-	local Root = BoneTree.Bones[1]
 	local Parent = BoneTree.Bones[self.ParentIndex]
 
 	self.AnimatedWorldCFrame = QueryTransformedWorldCFrame(BoneTree, self)
 
-	local SmartWeld = self.Bone:FindFirstChild("SmartWeld")
+	local SmartWeld = self.SmartWeld
 
 	-- Pyramid of weld
 	self.ActiveWeld = false
@@ -439,8 +415,7 @@ function Class:PreUpdate(BoneTree) -- Parallel safe
 		self.TransformOffset = Parent.AnimatedWorldCFrame * self.Transform
 	end
 
-	self.LocalTransformOffset = Root.Bone.CFrame * self.LocalTransform
-	debug.profileend()
+	self.LocalTransformOffset = BoneTree.RootBoneCFrame * self.LocalTransform
 end
 
 --- @within Bone
@@ -449,12 +424,10 @@ end
 --- @param Delta number -- Δt
 --- Force passed in via BoneTree:StepPhysics()
 function Class:StepPhysics(BoneTree, Force: Vector3, Delta: number) -- Parallel safe
-	debug.profilebegin("Bone::StepPhysics")
 	if self.Anchored then
 		self.LastPosition = self.AnimatedWorldCFrame.Position
 		self.Position = self.AnimatedWorldCFrame.Position
 
-		debug.profileend()
 		return
 	end
 
@@ -473,24 +446,19 @@ function Class:StepPhysics(BoneTree, Force: Vector3, Delta: number) -- Parallel 
 
 	self.LastPosition = self.Position
 	self.Position += Velocity * (1 - Settings.Damping) + Force + Move + WindMove
-
-	debug.profileend()
 end
 
 --- @within Bone
 --- @param BoneTree BoneTree
 --- @param ColliderObjects Vector3
 --- @param Delta number -- Δt
-function Class:Constrain(BoneTree, ColliderObjects, Delta: number) -- Parallel safe
-	debug.profilebegin("Bone::Constrain")
+--- @param RootCFrame CFrame -- Root part CFrame, read once per tree
+function Class:Constrain(BoneTree, ColliderObjects, Delta: number, RootCFrame: CFrame) -- Parallel safe
 	if self.Anchored then
-		debug.profileend()
 		return
 	end
 
 	local Position = self.Position
-	local RootPart = self.RootPart
-	local RootCFrame: CFrame = RootPart.CFrame
 
 	-- Friction must be first
 	Position = FrictionConstraint(self, Position, self.LastPosition)
@@ -530,7 +498,6 @@ function Class:Constrain(BoneTree, ColliderObjects, Delta: number) -- Parallel s
 	end
 
 	self.Position = Position
-	debug.profileend()
 end
 
 --- @within Bone
@@ -542,6 +509,12 @@ function Class:SkipUpdate()
 		self.FirstSkipUpdate = true
 	end
 
+	self:Resync()
+end
+
+--- @within Bone
+--- Moves the simulated point to where the bone is now, with no velocity
+function Class:Resync()
 	self.Position = self.Bone.WorldPosition
 	self.LastPosition = self.Position
 end
@@ -551,9 +524,7 @@ end
 --- @param Delta number -- Δt
 --- Solves the cframe of the bones
 function Class:SolveTransform(BoneTree, Delta: number) -- Parallel safe
-	debug.profilebegin("Bone::SolveTransform")
 	if self.ParentIndex < 1 then
-		debug.profileend()
 		return
 	end
 
@@ -578,24 +549,26 @@ function Class:SolveTransform(BoneTree, Delta: number) -- Parallel safe
 
 		SB_ASSERT_CB(not IsNaN(ParentBone.CalculatedWorldCFrame.Position), warn, "If you see this report this as a bug, (NaN Calc world cframe)")
 	end
-	debug.profileend()
 end
 
 --- @within Bone
 --- @param BoneTree BoneTree
 --- Sets the world cframes of the bones to the calculated world cframe (solved in Bone:SolveTransform())
 function Class:ApplyTransform(BoneTree)
-	debug.profilebegin("Bone::ApplyTransform")
-
 	self.SolvedAnimatedCFrame = false
 
 	if self.ParentIndex < 1 then
-		debug.profileend()
 		return
 	end
 
 	local ParentBone = BoneTree.Bones[self.ParentIndex]
 	local BoneParent = ParentBone.Bone
+
+	-- Siblings write the same parent CFrame; only the first one needs to
+	if ParentBone.AppliedStamp == BoneTree.ApplyStamp then
+		return
+	end
+	ParentBone.AppliedStamp = BoneTree.ApplyStamp
 
 	if ParentBone and BoneParent then
 		if ParentBone.Anchored and BoneTree.Settings.AnchorsRotate == false then
@@ -603,18 +576,15 @@ function Class:ApplyTransform(BoneTree)
 		else
 			if ParentBone.Anchored and BoneTree.Settings.AnchorsRotate == true then
 				BoneParent.WorldCFrame = ParentBone.TransformOffset * ParentBone.CalculatedWorldCFrame.Rotation
-				debug.profileend()
 				return
 			elseif ParentBone.Anchored then
 				BoneParent.WorldCFrame = ParentBone.TransformOffset
-				debug.profileend()
 				return
 			end
 
 			BoneParent.WorldCFrame = ParentBone.CalculatedWorldCFrame
 		end
 	end
-	debug.profileend()
 end
 
 --- @client
@@ -859,6 +829,8 @@ function Class:Destroy()
 	end
 
 	self.AttributeConnection:Disconnect()
+	self.ChildAddedConnection:Disconnect()
+	self.ChildRemovedConnection:Disconnect()
 
 	setmetatable(self, nil)
 end

@@ -6,8 +6,23 @@ local function SafeUnit(v3)
 	return v3.Unit
 end
 
+local function IsUnlimited(Limits: NumberRange): boolean
+	return Limits.Min == -math.huge and Limits.Max == math.huge
+end
+
 return function(self, Position, LastPosition, RootCFrame)
-	debug.profilebegin("Axis Constraint")
+	local Locked = self.AxisLocked
+
+	-- Nothing to constrain with the default settings, skip the CFrame math
+	if
+		not (Locked[1] or Locked[2] or Locked[3])
+		and IsUnlimited(self.XAxisLimits)
+		and IsUnlimited(self.YAxisLimits)
+		and IsUnlimited(self.ZAxisLimits)
+	then
+		return Position
+	end
+
 	local RootOffset = RootCFrame:Inverse() * Position
 
 	local X = RootOffset.X
@@ -66,7 +81,6 @@ return function(self, Position, LastPosition, RootCFrame)
 		local Normal = ZAxis:Dot(DifferenceDirection) > 0 and -ZAxis or ZAxis
 		self:ClipVelocity(Position, Normal)
 	end
-	debug.profileend()
 
 	return Position
 end

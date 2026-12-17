@@ -19,6 +19,10 @@ end
 
 local SB_VERBOSE_LOG = Utilities.SB_VERBOSE_LOG
 
+local function SquaredNoise(X: number, Y: number, Z: number): number
+	return math.clamp(math.noise(X, Y, Z), -1, 1) ^ 2
+end
+
 export type IBoneTree = {
 	WindOffset: number,
 	Root: Bone,
@@ -170,9 +174,23 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 		AccumulatedDelta = 0,
 		BoundingBoxCFrame = RootPart.CFrame,
 		BoundingBoxSize = RootPart.Size,
+		BoundingBoxOffset = CFrame.identity,
+		BoundingBoxExtents = Vector3.zero,
 
 		Destroyed = false,
 		FirstSkipUpdate = false,
+		-- True while skipped with the bones already reset, so nothing needs to run for the tree
+		Resting = false,
+		ApplyStamp = 0,
+		RootBoneCFrame = CFrame.identity,
+
+		WindEnabled = false,
+		WindClock = 0,
+		WindRootPosition = Vector3.zero,
+		WindFreq = 0,
+		WindPower = 0,
+		WindNoise = Vector3.zero,
+		WindHybridNoise = Vector3.zero,
 
 		Force = Vector3.zero,
 		ObjectMove = Vector3.zero,
@@ -188,54 +206,55 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 	end)
 
 	self.AttributeConnection = RootPart.AttributeChanged:Connect(function(Attribute)
-		-- No need validating
-		self.Settings[Attribute] = RootPart:GetAttribute(Attribute) or DefaultObjectSettings[Attribute]
+		-- No need validating. A false attribute must stay false instead of falling back to the default.
+		local Value = RootPart:GetAttribute(Attribute)
+		if Value == nil then
+			Value = DefaultObjectSettings[Attribute]
+		end
+
+		self.Settings[Attribute] = Value
 	end)
 
 	return self :: IBoneTree
 end
 
 --- @within BoneTree
---- Called in BoneTree:PreUpdate(),
+--- @param UseBones boolean -- False when the bones were not updated this frame
 --- Computes the bounding box of all the bones
-function Class:UpdateBoundingBox()
-	debug.profilebegin("BoneTree::UpdateBoundingBox")
+function Class:UpdateBoundingBox(UseBones: boolean)
+	local RootPartCFrame = self.RootPart.CFrame
 
-	if not self.InView then
-		self.BoundingBoxCFrame = self.RootPart.CFrame
-		self.BoundingBoxSize = self.RootPart.Size
-
-		debug.profileend()
+	-- Out of view or resting, the bones are not updated: carry the last box along with the root part.
+	-- Shrinking it to the root part instead could leave long chains culled while they are on screen.
+	if not UseBones then
+		self.BoundingBoxCFrame = RootPartCFrame * self.BoundingBoxOffset
+		self.BoundingBoxSize = self.RootPartSize:Max(self.BoundingBoxExtents)
 		return
 	end
 
 	local BottomCorner = MaxVector
 	local TopCorner = -MaxVector
 
-	debug.profilebegin("Max Min Bones")
 	for _, Bone in self.Bones do
-		debug.profilebegin("Max Min Bone")
 		local Position = Bone.Position
 
 		BottomCorner = BottomCorner:Min(Position)
 		TopCorner = TopCorner:Max(Position)
-		debug.profileend()
 	end
-	debug.profileend()
 
 	local CenterOfMass = (BottomCorner + TopCorner) / 2
+	local Extents = TopCorner - BottomCorner
 
 	self.BoundingBoxCFrame = CFrame.new(CenterOfMass)
-	self.BoundingBoxSize = self.RootPartSize:Max(TopCorner - BottomCorner)
-
-	debug.profileend()
+	self.BoundingBoxSize = self.RootPartSize:Max(Extents)
+	self.BoundingBoxOffset = CFrame.new(RootPartCFrame:PointToObjectSpace(CenterOfMass))
+	self.BoundingBoxExtents = Extents
 end
 
 --- @within BoneTree
 --- @param RootPosition Vector3 -- Position of the root part (Micro Optimization)
---- Called in BoneTree:PreUpdate()
+--- Called in BoneTree:UpdateObject()
 function Class:UpdateThrottling(RootPosition: Vector3)
-	debug.profilebegin("BoneTree::UpdateThrottling")
 	local Settings = self.Settings
 
 	local Camera = workspace.CurrentCamera
@@ -243,22 +262,19 @@ function Class:UpdateThrottling(RootPosition: Vector3)
 
 	if Distance > Settings.ActivationDistance then
 		self.UpdateRate = 0
-		debug.profileend()
 		return
 	end
 
 	local UpdateRate = 1 - map(Distance, Settings.ThrottleDistance, Settings.ActivationDistance, 0, 1, true)
 	self.UpdateRate = Settings.UpdateRate * UpdateRate
-	debug.profileend()
 end
 
 --- @within BoneTree
 --- @param Delta number -- Δt
---- Calculates object move, gravity and throttled update rate. Also calls Bone:PreUpdate()
-function Class:PreUpdate(Delta: number)
-	debug.profilebegin("BoneTree::PreUpdate")
-	local RootPartCFrame = self.RootPart.CFrame
-	local RootPartPosition = RootPartCFrame.Position
+--- Tracks how the root part moves and computes the throttled update rate. Cheap, runs every frame.
+function Class:UpdateObject(Delta: number)
+	debug.profilebegin("BoneTree::UpdateObject")
+	local RootPartPosition = self.RootPart.Position
 
 	local PreviousVelocity = self.ObjectVelocity
 
@@ -269,23 +285,26 @@ function Class:PreUpdate(Delta: number)
 	self.RootPartSize = self.RootPart.Size
 
 	self:UpdateThrottling(RootPartPosition)
-	self:UpdateBoundingBox()
-
-	for _, Bone in self.Bones do
-		Bone:PreUpdate(self)
-	end
 	debug.profileend()
 end
 
 --- @within BoneTree
---- @param Delta number -- Δt
---- Calculates forces and updates wind. Also calls Bone:StepPhysics()
-function Class:StepPhysics(Delta: number)
-	debug.profilebegin("BoneTree::StepPhysics")
-	local Settings = self.Settings
-	local Force = Settings.Gravity
+--- @return boolean
+--- True when the tree is out of view or too far to simulate this frame
+function Class:ShouldSkip(): boolean
+	return not self.InView or math.floor(self.UpdateRate) == 0
+end
 
-	Force = (Force + Settings.Force) * Delta -- Dont really want delta here but everything breaks if i remove it and i cant be bothered to fix it
+--- @within BoneTree
+--- Reads the wind once per frame so every bone and substep shares it.
+function Class:UpdateWind()
+	local Settings = self.Settings
+	local WindType = Settings.WindType
+
+	self.WindEnabled = WindType == "Sine" or WindType == "Noise" or WindType == "Hybrid"
+	if not self.WindEnabled then
+		return
+	end
 
 	if Settings.MatchWorkspaceWind == true then
 		local GW = workspace.GlobalWind
@@ -299,25 +318,61 @@ function Class:StepPhysics(Delta: number)
 		Settings.WindSpeed = WindSpeed
 	end
 
-	local WindStrength = Lighting:GetAttribute("WindStrength") or DefaultObjectSettings.WindStrength
+	Settings.WindStrength = Lighting:GetAttribute("WindStrength") or DefaultObjectSettings.WindStrength
 
-	Settings.WindStrength = WindStrength
+	local Freq = Settings.WindStrength ^ 0.8
+	local Power = Settings.WindSpeed * 2
+	local Seed = self.WindOffset
+
+	-- The noise samples do not depend on time or on the bone, so one sample serves the whole tree
+	local Noise = Vector3.new(SquaredNoise(Freq, 0, Seed), SquaredNoise(0, Freq, Seed), SquaredNoise(Seed, 0, Freq))
+
+	self.WindClock = os.clock()
+	self.WindRootPosition = self.Root.WorldPosition
+	self.WindFreq = Freq
+	self.WindPower = Power
+	self.WindNoise = Settings.WindDirection * Noise * Power
+	self.WindHybridNoise = Settings.WindDirection * Noise * (Power + 0.5)
+end
+
+--- @within BoneTree
+--- Computes the bounding box and wind, then calls Bone:PreUpdate()
+function Class:PreUpdate()
+	debug.profilebegin("BoneTree::PreUpdate")
+	self:UpdateBoundingBox(true)
+	self:UpdateWind()
+
+	self.RootBoneCFrame = self.Bones[1].Bone.CFrame
+
+	for _, Bone in self.Bones do
+		Bone:PreUpdate(self)
+	end
+	debug.profileend()
+end
+
+--- @within BoneTree
+--- @param Delta number -- Δt
+--- Calculates forces. Also calls Bone:StepPhysics()
+function Class:StepPhysics(Delta: number)
+	local Settings = self.Settings
+	local Force = Settings.Gravity
+
+	Force = (Force + Settings.Force) * Delta -- Dont really want delta here but everything breaks if i remove it and i cant be bothered to fix it
 
 	for _, Bone in self.Bones do
 		Bone:StepPhysics(self, Force, Delta)
 	end
-	debug.profileend()
 end
 
 --- @within BoneTree
 --- @param ColliderObjects table
 --- @param Delta number -- Δt
 function Class:Constrain(ColliderObjects, Delta: number)
-	debug.profilebegin("BoneTree::Constrain")
+	local RootCFrame = self.RootPart.CFrame
+
 	for _, Bone in self.Bones do
-		Bone:Constrain(self, ColliderObjects, Delta)
+		Bone:Constrain(self, ColliderObjects, Delta, RootCFrame)
 	end
-	debug.profileend()
 end
 
 --- @within BoneTree
@@ -330,6 +385,14 @@ function Class:SkipUpdate()
 
 	self.FirstSkipUpdate = true
 	debug.profileend()
+end
+
+--- @within BoneTree
+--- Starts the simulation from where the bones are now, after the tree was skipped.
+function Class:Resync()
+	for _, Bone in self.Bones do
+		Bone:Resync()
+	end
 end
 
 --- @within BoneTree
@@ -348,6 +411,9 @@ end
 --- Applys all the transforms to bones in serial context.
 function Class:ApplyTransform()
 	debug.profilebegin("BoneTree::ApplyTransform")
+	-- Each bone writes its parent; the stamp makes a parent with several children get written once.
+	self.ApplyStamp += 1
+
 	for _, Bone in self.Bones do
 		Bone:ApplyTransform(self)
 	end
