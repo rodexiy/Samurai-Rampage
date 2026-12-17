@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 type HotbarSlot = {
 	Button: ImageButton,
@@ -627,7 +628,7 @@ function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
 	if IsQuickSkill(_Tool) and SkillData then
 		local Origin = Mouse.Origin
 		local Params = RaycastParams.new()
-		Params.FilterDescendantsInstances = { Character, workspace.FaceHeadFolder }
+		Params.FilterDescendantsInstances = LayerQuery.AppendHidden({ Character, workspace.FaceHeadFolder })
 		Params.FilterType = Enum.RaycastFilterType.Exclude
 
 		local Root = Character.PrimaryPart

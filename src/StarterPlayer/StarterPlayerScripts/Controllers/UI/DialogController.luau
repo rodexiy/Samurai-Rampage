@@ -7,6 +7,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local DialogController = Knit.CreateController({ Name = "DialogController" })
 
@@ -20,6 +21,7 @@ type DialogAnswer = {
 type DialogBody = {
 	NPC: string,
 	target: Model?,
+	model: Model?,
 	npcName: string?,
 	npcText: string?,
 	answers: { DialogAnswer },
@@ -189,23 +191,41 @@ local function BindWaveAnimation(Waves: Frame)
 	end)
 end
 
-local function FindDialogNPC(NPCName: string): PVInstance?
-	local NPCs = workspace:FindFirstChild("NPCs")
-	local NPC = NPCs and NPCs:FindFirstChild(NPCName)
-	if NPC and NPC:IsA("PVInstance") then
-		return NPC
+local function OffersDialog(Candidate: Instance, NPCName: string): boolean
+	if Candidate.Name == NPCName then
+		return true
 	end
 
-	for _, Tagged in CollectionService:GetTagged("NPCs") do
-		if Tagged:IsA("PVInstance") then
-			local Prompt = Tagged:FindFirstChildWhichIsA("ProximityPrompt", true)
-			if Tagged.Name == NPCName or (Prompt and Prompt:GetAttribute("NPC") == NPCName) then
-				return Tagged
-			end
+	local Prompt = Candidate:FindFirstChildWhichIsA("ProximityPrompt", true)
+	return Prompt ~= nil and Prompt:GetAttribute("NPC") == NPCName
+end
+
+-- Fallback for when the server did not send the instance (or it is not streamed in): several NPCs
+-- can share a name, so pick the closest one this player's Layer can see.
+local function FindDialogNPC(NPCName: string): PVInstance?
+	local NPCs = workspace:FindFirstChild("NPCs")
+	local Candidates = CollectionService:GetTagged("NPCs")
+	for _, Child in if NPCs then NPCs:GetChildren() else {} do
+		table.insert(Candidates, Child)
+	end
+
+	local Character = Player.Character
+	local Origin = if Character then Character:GetPivot().Position else nil
+	local Nearest: PVInstance? = nil
+	local NearestDistance = math.huge
+	for _, Candidate in Candidates do
+		if not Candidate:IsA("PVInstance") or not OffersDialog(Candidate, NPCName)
+			or not LayerUtil.CanLocalPlayerSee(Candidate) then
+			continue
+		end
+
+		local Distance = if Origin then (Candidate:GetPivot().Position - Origin).Magnitude else 0
+		if Distance < NearestDistance then
+			Nearest, NearestDistance = Candidate, Distance
 		end
 	end
 
-	return nil
+	return Nearest
 end
 
 local function FinishDialog(NotifyServer: boolean?)
@@ -475,7 +495,7 @@ local function StartDialog(Body: DialogBody)
 	}
 	ActiveDialog = State
 
-	local NPC = Body.target or FindDialogNPC(Body.NPC)
+	local NPC = Body.target or Body.model or FindDialogNPC(Body.NPC)
 	if NPC then
 		local Prompt = NPC:FindFirstChildWhichIsA("ProximityPrompt", true)
 		if Prompt and Prompt.Enabled and not Body.target then

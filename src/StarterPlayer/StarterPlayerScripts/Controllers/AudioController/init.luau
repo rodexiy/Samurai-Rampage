@@ -113,6 +113,11 @@ function AudioController:Play2D(Asset: string, Options: PlayOptions?): AudioPlay
 	return Nodes.Player
 end
 
+-- Called by LayerController when an entity becomes hidden or visible for the local player.
+function AudioController:SetSourceVisible(Root: Instance, Visible: boolean)
+	SoundMirror.SetSourceVisible(Root, Visible)
+end
+
 function AudioController.KnitInit()
 	Output = Instance.new("AudioDeviceOutput")
 	Output.Name = "AudioController2D"

@@ -100,6 +100,7 @@ local DamageService
 local DialogService
 local InteractionService
 local InCombatService
+local LayerService
 local MobService
 local NpcPathService
 local RagdollService
@@ -338,7 +339,8 @@ end
 
 local function CanTalk(State: Encounter, Player: Player, Distance: number): Model?
 	local Character = GetFighter(Player)
-	if not Character or State.RemoveAt or State.Retreat or State.Opponent or State.Mob:GetAttribute("Downed")
+	if not Character or not LayerService:CanInteract(Player, State.Mob)
+		or State.RemoveAt or State.Retreat or State.Opponent or State.Mob:GetAttribute("Downed")
 		or State.Mob:GetAttribute("Died") or Duels[Player] or Player:GetAttribute("InCombat")
 		or Player:GetAttribute("InDojo") or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Character) then
 		return nil
@@ -504,7 +506,8 @@ local function UpdateEncounter(State: Encounter, Now: number)
 	end
 	if State.AwaitingDraw then
 		local Player = State.Opponent
-		if not Player or GetFighter(Player) ~= State.AwaitingDraw or Now - State.LastHit >= CHASE_TIMEOUT then
+		if not Player or GetFighter(Player) ~= State.AwaitingDraw or Now - State.LastHit >= CHASE_TIMEOUT
+			or not LayerService:CanSee(Player, Mob) then
 			Remove(State)
 		end
 		return
@@ -523,7 +526,8 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		if State.Duel and Won ~= nil then
 			FinishDuel(State, Won, Now)
 		elseif not Opponent or State.Opponent.Character ~= Opponent or not Opponent:IsDescendantOf(workspace)
-			or Opponent:GetAttribute("Died") or Now - State.LastHit >= CHASE_TIMEOUT then
+			or Opponent:GetAttribute("Died") or Now - State.LastHit >= CHASE_TIMEOUT
+			or not LayerService:CanSee(Opponent, Mob) then
 			Remove(State)
 		end
 		return
@@ -534,7 +538,7 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		ClearSpeaker(State)
 	end
 	for Player, Traveler in Travelers do
-		local Character = GetFighter(Player)
+		local Character = if LayerService:CanSee(Player, Mob) then GetFighter(Player) else nil
 		local Distance = Character and (Character:GetPivot().Position - Position).Magnitude
 		if Distance and Distance < 105 then
 			State.LastNearby = Now
@@ -613,9 +617,10 @@ local function FindSpawn(Position: Vector3, Direction: Vector3, Passers: { Vecto
 	return nil, nil
 end
 
-local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number): boolean
+-- A Ronin lives in the Layer of the traveler it spawned for.
+local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number, LayerId: number?): boolean
 	local Position = Spawn + Vector3.yAxis * 3
-	local Mob = MobService:CreateMob("Ronin", "Ronin")
+	local Mob = MobService:CreateMob("Ronin", "Ronin", LayerId)
 	if not Mob then
 		return false
 	end
@@ -687,7 +692,7 @@ local function CheckTravelers(Now: number)
 			Traveler.Travel = 0
 			if Randomizer:NextNumber() < SPAWN_CHANCE then
 				local Spawn, Goal = FindSpawn(Position, Delta.Unit, Passers)
-				if Spawn and Goal and SpawnRonin(Spawn, Goal, Now) then
+				if Spawn and Goal and SpawnRonin(Spawn, Goal, Now, LayerService:GetLayer(Player)) then
 					Traveler.NextSpawn = Now + SPAWN_COOLDOWN
 				end
 			end
@@ -704,6 +709,7 @@ function RoninService.KnitInit()
 	DialogService = Knit.GetService("DialogService")
 	InteractionService = Knit.GetService("InteractionService")
 	InCombatService = Knit.GetService("InCombatService")
+	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
 	NpcPathService = Knit.GetService("NpcPathService")
 	RagdollService = Knit.GetService("RagdollService")

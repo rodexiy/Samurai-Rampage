@@ -18,6 +18,7 @@ local AlertService
 local TetsuService
 local RenderService
 local PlaceService
+local LayerService
 local PRISON_BOUNTY = SharedConstants.PRISON_BOUNTY
 
 local PRISON_DURATION = 30
@@ -149,6 +150,10 @@ function PrisonService:PunishArrest(PlayerToJail: Player)
 end
 
 function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model)
+	if not LayerService:CanInteract(CharacterWhoSent, CharacterToJail) then
+		return
+	end
+
 	if (CharacterWhoSent:GetPivot().Position - CharacterToJail:GetPivot().Position).Magnitude > 10 then
 		return
 	end
@@ -271,6 +276,7 @@ function PrisonService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	TetsuService = Knit.GetService("TetsuService")
 	RenderService = Knit.GetService("RenderService")
+	LayerService = Knit.GetService("LayerService")
 
 	local Map = workspace:FindFirstChild("Map")
 	local Prison = Map and Map:FindFirstChild("Prison")

@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -20,10 +21,17 @@ local DataService
 local InventoryService
 local ItemService
 local InteractionService
+local LayerService
 local NpcRoutineService
 local SkillService
 
 local MaxDialogDistance = 12
+local NpcTag = "NPCs"
+
+-- World instances that offer each dialog, so a request is tied to one exact instance even when
+-- several share a name. WorldDialogs keeps the names after their instances are gone.
+local DialogModels: { [string]: { Model } } = {}
+local WorldDialogs: { [string]: boolean } = {}
 
 type ConversationHold = {
 	WasAnchored: boolean,
@@ -43,6 +51,95 @@ local function InConversationRange(Player: Player, NPC: Model, Character: Model?
 	return Character ~= nil and Character == Player.Character and Character:IsDescendantOf(workspace)
 		and NPC:IsDescendantOf(workspace) and not Character:GetAttribute("Died") and not NPC:GetAttribute("Died")
 		and (NPC:GetPivot().Position - Character:GetPivot().Position).Magnitude <= MaxDialogDistance
+end
+
+-- Dialog a world instance offers: the NPC attribute of its Dialog prompt, or its own name.
+local function GetOfferedDialog(Model: Model): string
+	for _, Prompt in Model:QueryDescendants("ProximityPrompt") do
+		local Name = Prompt:GetAttribute("NPC")
+		if Prompt:GetAttribute("callback") == "Dialog" and typeof(Name) == "string" then
+			return Name
+		end
+	end
+
+	return Model.Name
+end
+
+local function IndexDialogModel(Child: Instance)
+	if not Child:IsA("Model") then
+		return
+	end
+
+	local Name = GetOfferedDialog(Child)
+	local Models = DialogModels[Name] or {}
+	if table.find(Models, Child) then
+		return
+	end
+
+	DialogModels[Name] = Models
+	WorldDialogs[Name] = true
+	table.insert(Models, Child)
+	Child.Destroying:Connect(function()
+		local Index = table.find(Models, Child)
+		if Index then
+			table.remove(Models, Index)
+		end
+	end)
+end
+
+local function OffersDialog(Model: Model, NPC: string): boolean
+	local Models = DialogModels[NPC]
+	return Models ~= nil and table.find(Models, Model) ~= nil
+end
+
+-- Nearest instance offering the dialog that the player's Layer is allowed to talk to.
+local function FindNearestDialogModel(Player: Player, NPC: string): Model?
+	local Character = Player.Character
+	local Nearest: Model? = nil
+	local NearestDistance = math.huge
+	if not Character then
+		return nil
+	end
+
+	for _, Model in DialogModels[NPC] or {} do
+		if not Model:IsDescendantOf(workspace) or not LayerService:CanInteract(Player, Model) then
+			continue
+		end
+
+		local Distance = (Model:GetPivot().Position - Character:GetPivot().Position).Magnitude
+		if Distance < NearestDistance then
+			Nearest, NearestDistance = Model, Distance
+		end
+	end
+
+	return Nearest
+end
+
+-- The world instance a dialog came from has to stay reachable from the player's Layer.
+local function CanKeepTalking(Player: Player, State: { [string]: any }): boolean
+	local Source = State.Source
+	return Source == nil or (Source:IsDescendantOf(workspace) and LayerService:CanInteract(Player, Source))
+end
+
+local function CloseIncompatibleDialogs()
+	for Player, State in DialogData do
+		if not CanKeepTalking(Player, State) then
+			DialogService:CloseDialog(Player)
+		end
+	end
+end
+
+local function WatchSource(Player: Player, State: { [string]: any })
+	local Source = State.Source
+	if not Source then
+		return
+	end
+
+	State.SourceDestroying = Source.Destroying:Connect(function()
+		if DialogData[Player] == State then
+			DialogService:CloseDialog(Player)
+		end
+	end)
 end
 
 local function FaceSpeaker(NPC: Model, Conversation: Conversation)
@@ -248,11 +345,19 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	end
 
 	self:LeaveDialog(Player)
-	local Folder = workspace:FindFirstChild("NPCs")
-	local NPCModel = ModelFromPrompt or (Folder and Folder:FindFirstChild(NPC))
+	local NPCModel = ModelFromPrompt or FindNearestDialogModel(Player, NPC)
+	-- A dialog that belongs to a world NPC never opens without an instance the player can talk to.
+	if not NPCModel and WorldDialogs[NPC] then
+		return nil
+	end
+
 	local Character = Player.Character
 	local Root: BasePart? = nil
 	if NPCModel and NPCModel:IsA("Model") then
+		if not LayerService:CanInteract(Player, NPCModel) then
+			return nil
+		end
+
 		local Humanoid = NPCModel:FindFirstChildWhichIsA("Humanoid")
 		Root = Humanoid and (Humanoid.RootPart or NPCModel.PrimaryPart)
 		if Root and (not Character or not NPCModel:IsDescendantOf(workspace)
@@ -269,13 +374,17 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	end
 
 	local Body = BuildDialogBody(Player, NPC, Tree[1])
-	DialogData[Player] = {
+	Body.model = NPCModel
+	local State = {
 		npc = NPC,
 		Character = Character,
 		NPCModel = if Root then NPCModel else nil,
+		Source = NPCModel,
 		Tree = Tree,
 		DialogBody = 1,
 	}
+	DialogData[Player] = State
+	WatchSource(Player, State)
 	LockDialogAttacks(Character)
 	if Root and NPCModel and NPCModel:IsA("Model") then
 		BeginConversation(NPCModel, Root, Player)
@@ -287,12 +396,17 @@ end
 function DialogService:StartModelDialog(Player: Player, NPC: Model, Tree: { [number]: any }): boolean
 	local Character = Player.Character
 	local Root = NPC.PrimaryPart
-	if not Root or not Tree[1] or self:IsInDialog(Player) or not InConversationRange(Player, NPC, Character) then
+	if not Root or not Tree[1] or self:IsInDialog(Player) or not InConversationRange(Player, NPC, Character)
+		or not LayerService:CanInteract(Player, NPC) then
 		return false
 	end
 
 	self:LeaveDialog(Player)
-	DialogData[Player] = { npc = NPC.Name, Character = Character, NPCModel = NPC, Target = NPC, Tree = Tree, DialogBody = 1 }
+	local State = {
+		npc = NPC.Name, Character = Character, NPCModel = NPC, Source = NPC, Target = NPC, Tree = Tree, DialogBody = 1,
+	}
+	DialogData[Player] = State
+	WatchSource(Player, State)
 	LockDialogAttacks(Character)
 	BeginConversation(NPC, Root, Player)
 	self.Client.StartDialogEvent:Fire(Player, BuildDialogBody(Player, NPC.Name, Tree[1], NPC))
@@ -304,13 +418,22 @@ function DialogService:IsTalkingTo(Player: Player, NPC: Model): boolean
 	return State ~= nil and State.NPCModel == NPC and self:IsInDialog(Player)
 end
 
+-- Ends the player's dialog from the server and has their client close its UI.
+function DialogService:CloseDialog(Player: Player)
+	if not DialogData[Player] then
+		return
+	end
+
+	self:LeaveDialog(Player)
+	if Player.Parent == Players then
+		self.Client.CloseDialogEvent:Fire(Player)
+	end
+end
+
 function DialogService:CloseModelDialog(Player: Player, NPC: Model)
 	local State = DialogData[Player]
 	if State and State.NPCModel == NPC then
-		self:LeaveDialog(Player)
-		if Player.Parent == Players then
-			self.Client.CloseDialogEvent:Fire(Player)
-		end
+		self:CloseDialog(Player)
 	end
 end
 
@@ -323,6 +446,9 @@ function DialogService:LeaveDialog(Player: Player)
 
 	if State.Character then
 		State.Character:SetAttribute("InDialog", nil)
+	end
+	if State.SourceDestroying then
+		State.SourceDestroying:Disconnect()
 	end
 	if State.NPCModel then
 		EndConversation(State.NPCModel, Player)
@@ -340,6 +466,11 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 
 	local State = DialogData[Player]
 	if State.Answering then
+		return nil
+	end
+
+	if not CanKeepTalking(Player, State) then
+		self:CloseDialog(Player)
 		return nil
 	end
 
@@ -384,8 +515,21 @@ function DialogService.Client:Answer(Player: Player, AnswerIndex: number): { [st
 	return self.Server:Answer(Player, AnswerIndex)
 end
 
-function DialogService.Client:StartDialog(Player: Player, NPC: string): { [string]: any }?
-	return self.Server:StartDialog(Player, NPC)
+-- Requests from a client always name a world instance: the one it sent when that instance really
+-- offers the dialog, otherwise the nearest one the player may talk to. Dialogs with no instance
+-- (items) are only started by the server.
+function DialogService.Client:StartDialog(Player: Player, NPC: string, Model: Model?): { [string]: any }?
+	if typeof(NPC) ~= "string" then
+		return nil
+	end
+
+	local Sent = if typeof(Model) == "Instance" and Model:IsA("Model") and OffersDialog(Model, NPC) then Model else nil
+	local Target = Sent or FindNearestDialogModel(Player, NPC)
+	if not Target or not InConversationRange(Player, Target, Player.Character) then
+		return nil
+	end
+
+	return self.Server:StartDialog(Player, NPC, Target)
 end
 
 function DialogService.KnitInit()
@@ -394,6 +538,7 @@ function DialogService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
 	InteractionService = Knit.GetService("InteractionService")
+	LayerService = Knit.GetService("LayerService")
 	NpcRoutineService = Knit.GetService("NpcRoutineService")
 	SkillService = Knit.GetService("SkillService")
 end
@@ -401,6 +546,14 @@ end
 function DialogService.KnitStart()
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		DialogService:LeaveDialog(Player)
+	end)
+
+	-- A player or NPC that changes Layer, or an NPC hidden for a Layer, ends the dialogs it breaks.
+	LayerService:OnLayerChanged(CloseIncompatibleDialogs)
+	LayerService:OnSharedVisibilityChanged(function(_Entity: Instance, _LayerId: number, Hidden: boolean)
+		if Hidden then
+			CloseIncompatibleDialogs()
+		end
 	end)
 
 	local NPCDialogs: { [string]: NPCDialogDefinition } = {}
@@ -421,12 +574,18 @@ function DialogService.KnitStart()
 			if Definition and Child:IsA("Model") then
 				BindNPCDialog(Child, Definition)
 			end
+			IndexDialogModel(Child)
 		end
 
 		NPCs.ChildAdded:Connect(BindNPC)
 		for _, NPC in NPCs:GetChildren() do
 			BindNPC(NPC)
 		end
+	end
+
+	CollectionService:GetInstanceAddedSignal(NpcTag):Connect(IndexDialogModel)
+	for _, Tagged in CollectionService:GetTagged(NpcTag) do
+		IndexDialogModel(Tagged)
 	end
 end
 

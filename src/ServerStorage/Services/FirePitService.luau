@@ -31,6 +31,7 @@ local SkyParams = RaycastParams.new()
 local InventoryService
 local WeatherService
 local AlertService
+local LayerService
 
 local function GetUsableCharacter(Player: Player): Model?
 	local Character = Player.Character
@@ -177,7 +178,7 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): Model
 	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.MaxActivationDistance = FirePitPlacement.UseDistance
 	Prompt.Triggered:Connect(function(Player: Player)
-		if FirePitService:CanUse(Player, FirePit) then
+		if LayerService:CanInteract(Player, FirePit) and FirePitService:CanUse(Player, FirePit) then
 			FirePitService.Client.OpenCooking:Fire(Player, FirePit)
 		end
 	end)
@@ -237,6 +238,7 @@ function FirePitService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	WeatherService = Knit.GetService("WeatherService")
 	AlertService = Knit.GetService("AlertService")
+	LayerService = Knit.GetService("LayerService")
 
 	FirePitFolder = Instance.new("Folder")
 	FirePitFolder.Name = "FirePits"

@@ -14,6 +14,7 @@ local ExecutionService = Knit.GetService("ExecutionService")
 local HitService = Knit.GetService("HitService")
 local DamageService = Knit.GetService("DamageService")
 local TalentService = Knit.GetService("TalentService")
+local LayerService = Knit.GetService("LayerService")
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
@@ -57,6 +58,7 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 	local StartTime = tick()
 	local AttackDuration = AttackAnimation.Length / AttackAdjustSpeed
 	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDuration)
+	local AttackLayer = LayerService:GetLayer(Attacker)
 
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost")
 
@@ -137,6 +139,7 @@ Fists.Attack = function(Attacker: Model, Data: { any })
 			Cancel,
 			{
 				HandHitbox = M1Animation:GetAttribute("HandHitbox"),
+				Layer = AttackLayer,
 				AnimalDamage = function(): number
 					return DamageService:CalculateDamage(Attacker, nil, 0, { "Weapon" })
 				end,
@@ -160,6 +163,7 @@ Fists.StrongAttack = function(Attacker: Model, _Data: { any })
 	local M2Config = GetM2Config(Attacker)
 	local AttackDelay = (M2Config and (M2Config.HitboxDelay or M2Config.Delay)) or AttackDuration * 0.35
 	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDuration)
+	local AttackLayer = LayerService:GetLayer(Attacker)
 
 	local Damage = Attacker:GetAttribute("SwordDamage") * 2
 	local SwordStaminaCost = Attacker:GetAttribute("SwordStaminaCost") * 2
@@ -217,6 +221,7 @@ Fists.StrongAttack = function(Attacker: Model, _Data: { any })
 			Cancel,
 			{
 				HandHitbox = AnimationInstance:GetAttribute("HandHitbox"),
+				Layer = AttackLayer,
 				AnimalDamage = function(): number
 					return Damage
 				end,

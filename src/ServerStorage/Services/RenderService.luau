@@ -11,12 +11,74 @@ local RenderService = Knit.CreateService({
 
 local EFFECT_RADIUS = 250
 local CosmeticEvent: UnreliableRemoteEvent
+local LayerService
 
-function RenderService:GetNearbyPlayers(Positions: { Vector3 }, Radius: number, Characters: { Model }?): { [Player]: boolean }
+-- Where an effect comes from, for the Layer filter. Effects bound to an entity use that entity.
+-- Position-only effects must say so with Data.Layer (a Layer id); with neither, the effect is global.
+function RenderService:GetLayerSource(Data: { [string]: any }?): (Instance | number)?
+	if typeof(Data) ~= "table" then
+		return nil
+	end
+	if typeof(Data.Layer) == "number" then
+		return Data.Layer
+	end
+
+	for _, Key in { "Attacker", "Character" } do
+		local Subject = Data[Key]
+		if typeof(Subject) == "Instance" and Subject ~= ReplicatedStorage.Assets.RenderHolder then
+			return Subject
+		end
+	end
+	return nil
+end
+
+-- Every entity bound to the effect must be perceivable by the player, not only its source.
+function RenderService:CanPlayerReceive(Player: Player, Data: { [string]: any }?): boolean
+	if typeof(Data) ~= "table" then
+		return true
+	end
+	if typeof(Data.Layer) == "number" and not LayerService:CanPlayerSee(Player, Data.Layer) then
+		return false
+	end
+
+	for _, Key in { "Attacker", "Character" } do
+		local Subject = Data[Key]
+		if typeof(Subject) == "Instance" and Subject ~= ReplicatedStorage.Assets.RenderHolder
+			and not LayerService:CanPlayerSee(Player, Subject) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Players within Radius of any position that share the Layer of Source. Source defaults to the
+-- listed characters; pass a Layer id for effects that only have a position.
+function RenderService:GetNearbyPlayers(
+	Positions: { Vector3 },
+	Radius: number,
+	Characters: { Model }?,
+	Source: (Instance | number)?
+): { [Player]: boolean }
 	local Recipients: { [Player]: boolean } = {}
+	local Sources: { Instance | number } = if Source ~= nil then { Source } else {}
+	for _, Character in Characters or {} do
+		if Source == nil then
+			table.insert(Sources, Character)
+		end
+	end
+
+	local function CanReceive(Player: Player): boolean
+		for _, Item in Sources do
+			if not LayerService:CanPlayerSee(Player, Item) then
+				return false
+			end
+		end
+		return true
+	end
+
 	for _, Character in Characters or {} do
 		local Player = Players:GetPlayerFromCharacter(Character)
-		if Player then
+		if Player and CanReceive(Player) then
 			Recipients[Player] = true
 		end
 	end
@@ -25,7 +87,7 @@ function RenderService:GetNearbyPlayers(Positions: { Vector3 }, Radius: number, 
 	for _, Player in Players:GetPlayers() do
 		local Character = Player.Character
 		local Root = Character and Character.PrimaryPart
-		if Recipients[Player] or not Root or not Root:IsDescendantOf(workspace) then
+		if Recipients[Player] or not Root or not Root:IsDescendantOf(workspace) or not CanReceive(Player) then
 			continue
 		end
 
@@ -77,6 +139,10 @@ local function CreateRenderData(Module: string, Effect: string, Data: { any })
 		RenderData[key] = value
 	end
 
+	-- Clients drop effects from a Layer they already left while the event was in transit.
+	local Source = RenderService:GetLayerSource(RenderData)
+	RenderData.Layer = if typeof(Source) == "number" then Source elseif Source then LayerService:GetLayer(Source) else nil
+
 	return RenderData
 end
 
@@ -93,12 +159,15 @@ function RenderService:RenderForPlayer(Player: Player, Module: string, Effect: s
 	if not Data.Character then
 		Data.Character = Player.Character
 	end
+	if not RenderService:CanPlayerReceive(Player, Data) then
+		return
+	end
 	RenderService.Client.Render:Fire(Player, CreateRenderData(Module, Effect, Data))
 end
 
 function RenderService:RenderForCharacter(Character: Model, Module: string, Effect: string, Data: { any })
 	local Player = Players:GetPlayerFromCharacter(Character)
-	if not Player then
+	if not Player or not RenderService:CanPlayerReceive(Player, Data) then
 		return
 	end
 	RenderService.Client.Render:Fire(Player, CreateRenderData(Module, Effect, Data))
@@ -113,16 +182,29 @@ end
 function RenderService:RenderForPlayers(Players: { Player }, Module: string, Effect: string, Data: { any })
 	local Players = Players or game.Players:GetPlayers()
 	for _, Player in Players do
-		RenderService.Client.Render:Fire(Player, CreateRenderData(Module, Effect, Data))
+		if RenderService:CanPlayerReceive(Player, Data) then
+			RenderService.Client.Render:Fire(Player, CreateRenderData(Module, Effect, Data))
+		end
 	end
 end
 
+-- Reaches every player that shares the Layer of the effect. Effects with no entity and no
+-- Data.Layer are global and reach everyone.
 function RenderService:RenderForAllPlayers(Module: string, Effect: string, Data: { any })
 	local RenderData = CreateRenderData(Module, Effect, Data)
 	if not Data.Character then
 		RenderData.Character = ReplicatedStorage.Assets.RenderHolder
 	end
-	RenderService.Client.Render:FireAll(RenderData)
+	if RenderService:GetLayerSource(Data) == nil then
+		RenderService.Client.Render:FireAll(RenderData)
+		return
+	end
+
+	for _, Player in Players:GetPlayers() do
+		if RenderService:CanPlayerReceive(Player, Data) then
+			RenderService.Client.Render:Fire(Player, RenderData)
+		end
+	end
 end
 
 function RenderService:RenderNearby(
@@ -140,10 +222,13 @@ function RenderService:RenderNearby(
 	end
 
 	local Positions = if Position then { Origin, Position } else { Origin }
-	local Recipients = self:GetNearbyPlayers(Positions, EFFECT_RADIUS, { [1] = Character, [2] = Attacker })
+	local Recipients = self:GetNearbyPlayers(Positions, EFFECT_RADIUS, { [1] = Character, [2] = Attacker }, Data.Layer)
 	local RenderData = CreateRenderData(Module, Effect, Data)
 	RenderData.Character = Character or ReplicatedStorage.Assets.RenderHolder
 	for Player in Recipients do
+		if not self:CanPlayerReceive(Player, Data) then
+			continue
+		end
 		if Cosmetic then
 			CosmeticEvent:FireClient(Player, RenderData)
 		else
@@ -192,6 +277,8 @@ function RenderService:EmitParticles(parent)
 end
 
 function RenderService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
+
 	local Assets = ReplicatedStorage.Assets
 	local Events = Assets:FindFirstChild("Events")
 	if not Events then

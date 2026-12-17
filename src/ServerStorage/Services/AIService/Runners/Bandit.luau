@@ -42,7 +42,8 @@ local UpdateWait = 0.5
 local function GetAssignedTarget(): Model?
 	local Candidate = AssignedTarget and AssignedTarget.Value
 	if Candidate and Candidate:IsA("Model") and Candidate.PrimaryPart and Candidate:IsDescendantOf(workspace)
-		and not Candidate:GetAttribute("Died") and not Candidate:GetAttribute("Downed") then
+		and not Candidate:GetAttribute("Died") and not Candidate:GetAttribute("Downed")
+		and FinderService:IsValidTarget(Character, Candidate) then
 		return Candidate
 	end
 	return nil
@@ -187,7 +188,7 @@ end
 function Bandit:MoveToTarget()
 	local Noise = math.noise(os.clock() + TimeOffset)
 
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10)
+	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
 
 	local AllyOffset = Vector3.zero
 
@@ -346,6 +347,11 @@ function Bandit:Run()
 		return
 	end
 
+	if Target and not FinderService:IsValidTarget(Character, Target) then
+		Target = nil
+		self:UnbindTarget()
+	end
+
 	local _Target = FinderService:GetClosestTarget(
 		Character,
 		Config.DetectionDistanceFromSpawn,
@@ -482,6 +488,8 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 				if GetAssignedTarget() ~= Attacker then
 					return
 				end
+			elseif not FinderService:IsValidTarget(Character, Attacker) then
+				return
 			elseif not Target then
 				Target = Attacker
 			end

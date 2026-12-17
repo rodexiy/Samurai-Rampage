@@ -57,6 +57,7 @@ local AnimationService
 local CrimeService
 local DashSlashService
 local EnemyReactionService
+local FinderService
 local GuardPostService
 local HitboxService
 local MovementService
@@ -320,7 +321,7 @@ local function MoveToTarget()
 
 	local Closest: Model? = nil
 	local ClosestDistance = math.huge
-	for _, Nearby in HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10) do
+	for _, Nearby in HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character) do
 		if Nearby == Target or Nearby == Character or not Nearby:GetAttribute("IsAI") or Nearby:GetAttribute("Downed") then
 			continue
 		end
@@ -447,7 +448,8 @@ local function Hunt(Expected: number)
 	local Searched: Vector3? = nil
 	local LostSince: number? = nil
 
-	while Revision == Expected and Target and IsAlive(Target) and CrimeService:Knows(Character, Target) do
+	while Revision == Expected and Target and IsAlive(Target) and FinderService:IsValidTarget(Character, Target)
+		and CrimeService:Knows(Character, Target) do
 		if not CanMove() then
 			task.wait(LostCheckSeconds)
 		elseif CrimeService:CanSee(Character, Target, Duty.SightDistance) then
@@ -477,7 +479,8 @@ end
 
 -- A hunt keeps its target while that target is in sight; otherwise the newest alarm takes over.
 function Respond(Attacker: Model)
-	if Target == Attacker or (Target and CrimeService:CanSee(Character, Target, Duty.SightDistance)) then
+	if Target == Attacker or not FinderService:IsValidTarget(Character, Attacker)
+		or (Target and CrimeService:CanSee(Character, Target, Duty.SightDistance)) then
 		return
 	end
 
@@ -507,6 +510,10 @@ end
 
 -- Being hit is a crime the guard witnessed itself; CrimeService turns it into an alarm.
 local function OnAttacked(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
+	if not FinderService:IsValidTarget(Character, Attacker) then
+		return
+	end
+
 	CrimeService:Report(Character, Attacker)
 
 	if Data.Action == "Kick" then
@@ -548,6 +555,7 @@ local function GetServices()
 	CrimeService = Knit.GetService("CrimeService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
+	FinderService = Knit.GetService("FinderService")
 	GuardPostService = Knit.GetService("GuardPostService")
 	HitboxService = Knit.GetService("HitboxService")
 	MovementService = Knit.GetService("MovementService")

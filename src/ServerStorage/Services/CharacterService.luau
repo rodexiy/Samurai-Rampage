@@ -41,6 +41,7 @@ local IntroCutsceneService
 local CarryService
 local HorseService
 local HungerService
+local LayerService
 
 local CachedParts = {}
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
@@ -353,7 +354,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			for _, v in pairs(Character:GetChildren()) do
 				if v:IsA("BasePart") then
 					v.CanCollide = false
-					v.CollisionGroup = "Entity"
+					LayerService:SetCollisionGroup(v, "Entity")
 					if CachedParts[v] then
 						if CachedParts[v].Massless ~= nil then
 							v.Massless = not CachedParts[v].Massless
@@ -368,7 +369,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			for _, v in pairs(Character:GetChildren()) do
 				if v:IsA("BasePart") then
 					v.CanCollide = false
-					v.CollisionGroup = "Entity"
+					LayerService:SetCollisionGroup(v, "Entity")
 					if CachedParts[v] then
 						if CachedParts[v].Massless ~= nil then
 							v.Massless = not CachedParts[v].Massless
@@ -380,7 +381,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			for _, v in pairs(Character:GetChildren()) do
 				if v:IsA("BasePart") then
 					v.CanCollide = false
-					v.CollisionGroup = "Carried"
+					LayerService:SetCollisionGroup(v, "Carried")
 					CachedParts[v] = {
 						Massless = true,
 					}
@@ -507,9 +508,9 @@ function CharacterService:SetCollisionGroup(Character: Model, group: string?)
 	for _, Part in Character:GetChildren() do
 		if Part:IsA("BasePart") then
 			if Character:GetAttribute("Big") then
-				Part.CollisionGroup = "BigEntity"
+				LayerService:SetCollisionGroup(Part, "BigEntity")
 			else
-				Part.CollisionGroup = group or "Entity"
+				LayerService:SetCollisionGroup(Part, group or "Entity")
 			end
 		end
 	end
@@ -521,7 +522,8 @@ local function SetNpcPartCollision(Part: Instance)
 	end
 
 	local Group = Part.CollisionGroup
-	if Group == "Default" or Group == "Entity" or Group == "BigEntity" or Group == TreeCuttingConfig.EntityFallbackCollisionGroup then
+	if Group == "Default" or Group == "Entity" or Group == "BigEntity" or Group == "LayerEntity"
+		or Group == TreeCuttingConfig.EntityFallbackCollisionGroup then
 		Part.CollisionGroup = "WanderingNpc"
 	end
 end
@@ -887,6 +889,7 @@ function CharacterService.KnitInit()
 	CarryService = Knit.GetService("CarryService")
 	HorseService = Knit.GetService("HorseService")
 	HungerService = Knit.GetService("HungerService")
+	LayerService = Knit.GetService("LayerService")
 	local Entity = Instance.new("Folder")
 	Entity.Name = "Entity"
 	Entity.Parent = game.Workspace

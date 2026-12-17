@@ -40,6 +40,7 @@ function Kurohitsugi.Release(Attacker: Model, Data: { any })
 		Frames = 10,
 		CFrame = RootPart:GetPivot() * CFrame.new(0, 250, 0),
 		DontWeld = true,
+		Layer = Data.Layer,
 	}, function(Enemy: Model)
 		DebounceService:AddDebounce(Enemy, "SkillLockMovement", 6)
 		SetAutoRotate(Enemy, false)
@@ -54,6 +55,7 @@ function Kurohitsugi.Release(Attacker: Model, Data: { any })
 		Frames = 10,
 		CFrame = RootPart:GetPivot() * CFrame.new(0, 250, 0),
 		DontWeld = true,
+		Layer = Data.Layer,
 	}, function(Enemy: Model)
 		HitService:Hit(Enemy, Attacker, 10000, { By = "Skill" })
 	end)

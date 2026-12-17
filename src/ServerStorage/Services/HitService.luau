@@ -25,6 +25,7 @@ local HorseService
 local LagCompensationService
 local PartyService
 local DashSlashService
+local LayerService
 
 local CLASH_WINDOW = 0.05
 
@@ -94,6 +95,10 @@ function HitService:ApplyWeaponHitBuffs(Character: Model, Attacker: Model, _Data
 end
 
 function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data: { any })
+	if not LayerService:CanInteract(Attacker, Character) then
+		return
+	end
+
 	if Character:GetAttribute("IntroTutorialProtected") then
 		local Result = IntroCombatTutorialService:ResolveHit(Character, Attacker, Data)
 		if Result then
@@ -180,6 +185,10 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 end
 
 function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number, Data: { any })
+	if not LayerService:CanInteract(Attacker, Character) then
+		return
+	end
+
 	if Character:GetAttribute("IntroTutorialProtected") then
 		local Result = IntroCombatTutorialService:ResolveHit(Character, Attacker, Data)
 		if Result then
@@ -338,6 +347,7 @@ function HitService.KnitInit()
 	LagCompensationService = Knit.GetService("LagCompensationService")
 	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function HitService.KnitStart() end

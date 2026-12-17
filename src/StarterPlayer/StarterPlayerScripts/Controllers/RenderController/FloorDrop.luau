@@ -1,9 +1,11 @@
 local FloorDrop = {}
 
+local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local RenderController = Knit.GetController("RenderController")
 local AnimationController = Knit.GetController("AnimationController")
 local FloorDropService = Knit.GetService("FloorDropService")
@@ -16,6 +18,19 @@ local ItemsData = require(ReplicatedStorage.Shared.Index.Items)
 local Equipables = ReplicatedStorage.Assets.Equipables
 local Weapons = ReplicatedStorage.Assets.Weapons
 local Tools = ReplicatedStorage.Assets.Tools
+
+local DROP_LAYER_ATTRIBUTE = "DropLayer"
+
+-- The server only keeps this client informed about the drops of the Layer it is in, so the ones left
+-- behind are cleared. They are sent again if the player comes back.
+local function ClearOtherLayers()
+	local Layer = LayerUtil.GetReplicatedLayer(Players.LocalPlayer)
+	for _, Holder in FloorDrops:GetChildren() do
+		if Holder:GetAttribute(DROP_LAYER_ATTRIBUTE) ~= Layer then
+			Holder:Destroy()
+		end
+	end
+end
 
 local function SpinAndFloat(Model: Model, SpinSpeed: number, FloatSpeed: number, FloatOffset: number)
 	local origin = Model:GetPivot().Position
@@ -130,6 +145,7 @@ function FloorDrop.Drop(RenderData: { [string]: any })
 	DropModel:PivotTo(DropModel:GetPivot() * CFrame.new(0, 1, 0))
 	DropModel.Parent = ModelHolder
 	ModelHolder.Name = DropId
+	ModelHolder:SetAttribute(DROP_LAYER_ATTRIBUTE, RenderData.Layer)
 	ModelHolder.Parent = FloorDrops
 	if not RenderData.UseDroppedItem then
 		DropModel:ScaleTo(DropModel:GetScale() * 0.5)
@@ -147,6 +163,10 @@ function FloorDrop.Remove(RenderData: { [string]: any })
 	if DropModel then
 		DropModel:Destroy()
 	end
+end
+
+function FloorDrop.Start()
+	Players.LocalPlayer:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(ClearOtherLayers)
 end
 
 return FloorDrop

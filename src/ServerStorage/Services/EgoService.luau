@@ -29,6 +29,7 @@ local FearService
 local PartyService
 local BowService
 local AlertService
+local LayerService
 
 local InvalidStates = {
 	"Died", "Downed", "Ragdoll", "Mounted", "Climbing", "WallRunning", "Vaulting",
@@ -210,7 +211,7 @@ end
 
 local function IsEnemy(Source: Player, Target: Model): boolean
 	if Target == Source.Character or Target:GetAttribute("Friendly") or Target:GetAttribute("ForceField")
-		or Target:FindFirstChildWhichIsA("ForceField") then
+		or Target:FindFirstChildWhichIsA("ForceField") or not LayerService:CanInteract(Source, Target) then
 		return false
 	end
 
@@ -314,7 +315,8 @@ function EgoService:Step(DeltaTime: number)
 		end
 	end
 	for Player, Scene in Scenes do
-		if not IsAlive(Scene.Character) or Player:GetAttribute("InCombat") or Scene.Character:GetAttribute("InCombat") then
+		if not IsAlive(Scene.Character) or Player:GetAttribute("InCombat") or Scene.Character:GetAttribute("InCombat")
+			or not LayerService:CanInteract(Scene.Source, Scene.Character) then
 			FinishScene(Player)
 		end
 	end
@@ -352,6 +354,7 @@ function EgoService.KnitInit()
 	PartyService = Knit.GetService("PartyService")
 	BowService = Knit.GetService("BowService")
 	AlertService = Knit.GetService("AlertService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function EgoService.KnitStart()

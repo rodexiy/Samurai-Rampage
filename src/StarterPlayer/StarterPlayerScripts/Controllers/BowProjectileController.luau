@@ -8,6 +8,7 @@ local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 local ClothCutConfig = require(ReplicatedStorage.Shared.ClothCutConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
 local BowRaycast = require(ReplicatedStorage.Shared.Utils.BowRaycast)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local FastCast = require(ReplicatedStorage.Assets.Libraries.FastCast)
 local BowProjectileController = Knit.CreateController({ Name = "BowProjectileController" })
 
@@ -173,6 +174,8 @@ local function Launch(Id: number, Shooter: Player?, Origin: Vector3, Velocity: V
 	Behavior.CosmeticBulletContainer = Container
 	local Cast = Caster:Fire(Origin, Velocity.Unit, Velocity, Behavior)
 	Cast.UserData.Id = Id
+	-- The server only replicates projectiles of the local player's Layer, so local visibility is its rule.
+	Cast.UserData.CanHit = LayerUtil.CanLocalPlayerSee
 	Cast.UserData.Harmless = Options and Options.Harmless
 	Cast.UserData.ProtectedCharacters = Options and Options.ProtectedCharacters
 	Cast.UserData.ProtectedPlayers = Options and Options.ProtectedPlayers

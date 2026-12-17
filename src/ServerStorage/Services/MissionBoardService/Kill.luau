@@ -4,6 +4,7 @@ local Knit = require(game.ReplicatedStorage.Packages.Knit)
 local MissionBoardService = Knit.GetService("MissionBoardService")
 local AIService = Knit.GetService("AIService")
 local MobService = Knit.GetService("MobService")
+local LayerService = Knit.GetService("LayerService")
 local QuestService = Knit.GetService("QuestService")
 local ObjectiveService = Knit.GetService("ObjectiveService")
 
@@ -66,7 +67,8 @@ function Kill:Select(Player: Player, Mission: { any })
 		local Mob = MobService:SpawnMob(
 			"Bandit",
 			CFrame.new(RandomMobPosition) * CFrame.Angles(0, math.rad(math.random(0, 360)), 0),
-			"Bandit"
+			"Bandit",
+			LayerService:GetLayer(Player)
 		)
 		AIService:AddAI(Mob, "Bandit", "Bandit")
 

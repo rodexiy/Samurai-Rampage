@@ -45,7 +45,7 @@ function MoltenSmash.Charge(Character: Model, Data: { RootCFrame: CFrame })
 	MoltenSmash.Stomp(Character, Data)
 end
 
-function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame })
+function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame, Layer: number? })
 	if SkillService:GetSkillState(Character, "MoltenSmash") ~= "Charge" then
 		return
 	end
@@ -66,7 +66,7 @@ function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame })
 		Params.FilterDescendantsInstances = { workspace.Entity, workspace.FaceHeadFolder }
 		Params.FilterType = Enum.RaycastFilterType.Exclude
 
-		local ray = workspace:Raycast(position.Position + Vector3.new(0, 1, 0), Vector3.new(0, -10, 0), Params)
+		local ray = HitboxService:LayerRaycast(Character, position.Position + Vector3.new(0, 1, 0), Vector3.new(0, -10, 0), Params)
 
 		if not ray then
 			task.wait(0.35)
@@ -85,7 +85,7 @@ function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame })
 
 		HitboxService:CreatePartHitbox(
 			Character,
-			{ Size = size, CFrame = ImpactFrame, Frames = 20, DontWeld = true },
+			{ Size = size, CFrame = ImpactFrame, Frames = 20, DontWeld = true, Layer = Data.Layer },
 			function(Enemy)
 				task.delay(LagCompensationService:GetCompensation(Enemy), function()
 					local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact" })

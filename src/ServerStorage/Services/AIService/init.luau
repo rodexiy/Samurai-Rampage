@@ -8,6 +8,7 @@ local AIService = Knit.CreateService({
 	Client = {},
 })
 
+local LayerService
 local MobService
 
 local function ConfigureRunning(Character: Model, Life: { CanRun: boolean?, RunSpeed: number?, Actions: { string }? }?)
@@ -38,7 +39,7 @@ function AIService:ManageActivity()
 				else
 					for _, Player in Players:GetPlayers() do
 						local PlayerCharacter = Player.Character
-						if PlayerCharacter then
+						if PlayerCharacter and LayerService:CanSee(Player, Entity) then
 							local Distance = (PlayerCharacter:GetPivot().Position - Entity:GetPivot().Position).Magnitude
 
 							if Distance < 100 then
@@ -145,14 +146,14 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, J
 	end)
 end
 
--- Spawns an enemy from EnemyCatalog with its AI already running.
-function AIService:SpawnEnemy(EnemyName: string, Location: CFrame): Model?
+-- Spawns an enemy from EnemyCatalog with its AI already running. LayerId defaults to the public world.
+function AIService:SpawnEnemy(EnemyName: string, Location: CFrame, LayerId: number?): Model?
 	local Enemy = EnemyCatalog.Enemies[EnemyName]
 	if not Enemy then
 		return nil
 	end
 
-	local Mob = MobService:SpawnMob(Enemy.Model, Location, Enemy.Config)
+	local Mob = MobService:SpawnMob(Enemy.Model, Location, Enemy.Config, LayerId)
 	if not Mob then
 		return nil
 	end
@@ -163,6 +164,7 @@ function AIService:SpawnEnemy(EnemyName: string, Location: CFrame): Model?
 end
 
 function AIService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
 end
 

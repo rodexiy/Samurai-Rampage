@@ -6,6 +6,8 @@ local FinderService = Knit.CreateService({
 	Client = {},
 })
 
+local LayerService
+
 function FinderService:IsOnDot(from: Humanoid, humanoid: Humanoid, debug): boolean
 	if not humanoid:IsDescendantOf(workspace) then
 		return false
@@ -41,6 +43,12 @@ function FinderService:IsOnDot(from: Humanoid, humanoid: Humanoid, debug): boole
 	end
 end
 
+-- Layer gate shared by every Runner: a target the mob cannot perceive does not exist for it.
+-- Runners call it before adopting an attacker and on every tick for the target they already have.
+function FinderService:IsValidTarget(Character: Model, Target: Model?): boolean
+	return Target ~= nil and LayerService:CanInteract(Character, Target)
+end
+
 function FinderService:GetClosestTarget(
 	Character: Model,
 	MaxDistance: number?,
@@ -65,6 +73,9 @@ function FinderService:GetClosestTarget(
 			return
 		end
 		if Entity:GetAttribute("ForceField") and not WisdomWorldOwnerId then
+			return
+		end
+		if not FinderService:IsValidTarget(Character, Entity) then
 			return
 		end
 		if OwnerId then
@@ -100,7 +111,9 @@ function FinderService:GetClosestTarget(
 	return Target, ClosestDistance
 end
 
-function FinderService.KnitInit() end
+function FinderService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
+end
 
 function FinderService.KnitStart() end
 

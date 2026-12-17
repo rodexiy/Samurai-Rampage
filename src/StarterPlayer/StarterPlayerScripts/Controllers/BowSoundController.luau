@@ -6,6 +6,7 @@ local SoundService = game:GetService("SoundService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 local RangedWeaponConfig = require(ReplicatedStorage.Shared.RangedWeaponConfig)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local BowSoundController = Knit.CreateController({ Name = "BowSoundController" })
 
 local SoundEffectController
@@ -31,7 +32,7 @@ end
 local function UpdateCharging(Character: Model)
 	BowSoundController:StopCharging(Character)
 	if not Character.Parent or not Character:GetAttribute("BowDrawing") or not Character:GetAttribute("BowEquipped")
-		or RangedWeaponConfig.GetForCharacter(Character).IsFirearm then
+		or RangedWeaponConfig.GetForCharacter(Character).IsFirearm or not LayerUtil.CanLocalPlayerSee(Character) then
 		return
 	end
 
@@ -63,7 +64,7 @@ local function BindCharacter(Character: Model)
 	Character:GetAttributeChangedSignal("BowEquipped"):Connect(function()
 		if Character:GetAttribute("BowEquipped") and not RangedWeaponConfig.GetForCharacter(Character).IsFirearm then
 			local Root = Character.PrimaryPart
-			if Root then
+			if Root and LayerUtil.CanLocalPlayerSee(Character) then
 				SoundEffectController:PlaySoundEffect(EquipTemplate, true, Root)
 			end
 		else

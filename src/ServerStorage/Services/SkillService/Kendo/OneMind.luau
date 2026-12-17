@@ -48,12 +48,21 @@ local function GetHitboxCFrame(Root: BasePart, Size: Vector3, Rotation: CFrame):
 	return Root.CFrame * CFrame.new(0, 0, -Size.Z / 2) * Rotation
 end
 
-local function Strike(Attacker: Model, Root: BasePart, Size: Vector3, Rotation: CFrame, BaseDamage: number, Final: boolean)
+local function Strike(
+	Attacker: Model,
+	Root: BasePart,
+	Size: Vector3,
+	Rotation: CFrame,
+	BaseDamage: number,
+	Final: boolean,
+	Layer: number?
+)
 	HitboxService:CreatePartHitbox(Attacker, {
 		Size = Size,
 		CFrame = GetHitboxCFrame(Root, Size, Rotation),
 		Frames = 5,
 		IgnoreCheck = true,
+		Layer = Layer,
 	}, function(Target: Model)
 		local Damage = DamageService:CalculateDamage(Attacker, Target, BaseDamage, { "Weapon" })
 		task.delay(LagCompensationService:GetCompensation(Target), function()
@@ -64,7 +73,7 @@ local function Strike(Attacker: Model, Root: BasePart, Size: Vector3, Rotation: 
 	end)
 end
 
-local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack)
+local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack, Layer: number?)
 	local Connections: { RBXScriptConnection } = {}
 	local TimedMarkers: { { Time: number, Invoke: () -> () } } = {}
 	local RunCheck: RBXScriptConnection?
@@ -205,7 +214,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack)
 		local AttackingPlayer = Players:GetPlayerFromCharacter(Attacker)
 		RunCheck = RunService.PostSimulation:Connect(function()
 			local SlashCFrame = GetHitboxCFrame(Root, SLASH_SIZE, VERTICAL_ROTATION)
-			for _, Target in HitboxService:GetCharactersInBoxArea(SlashCFrame, SLASH_SIZE, Params) do
+			for _, Target in HitboxService:GetCharactersInBoxArea(SlashCFrame, SLASH_SIZE, Params, Attacker) do
 				if Target == Attacker or Target.Parent == workspace.NPCs
 					or Target:GetAttribute("Downed") or not DamageService:CanDamage(Target, Attacker)
 					or PartyService:ArePartyMembers(AttackingPlayer, Players:GetPlayerFromCharacter(Target)) then
@@ -227,7 +236,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack)
 		EndApproach()
 		EmitFirstStar()
 		Render("FirstSlash")
-		Strike(Attacker, Root, SLASH_SIZE, VERTICAL_ROTATION, 7, false)
+		Strike(Attacker, Root, SLASH_SIZE, VERTICAL_ROTATION, 7, false, Layer)
 	end)
 
 	OnMarker("StartBarrage", function()
@@ -235,7 +244,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack)
 		local function BarrageStrike(Index: number)
 			if Active then
 				RenderService:RenderNearby(SKILL_NAME, "BarrageSound", { Character = Attacker, Index = Index })
-				Strike(Attacker, Root, BARRAGE_SIZE, CFrame.identity, 9, false)
+				Strike(Attacker, Root, BARRAGE_SIZE, CFrame.identity, 9, false, Layer)
 			end
 		end
 
@@ -250,7 +259,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack)
 
 	OnMarker("FinalSlash", function()
 		Render("FinalSlash")
-		Strike(Attacker, Root, SLASH_SIZE, HORIZONTAL_ROTATION, 11, true)
+		Strike(Attacker, Root, SLASH_SIZE, HORIZONTAL_ROTATION, 11, true, Layer)
 	end)
 
 	local NextMarker = 1
@@ -281,7 +290,7 @@ function OneMind.Cancel(Attacker: Model)
 	end
 end
 
-function OneMind.Caller(Attacker: Model, Data: { InputState: Enum.UserInputState? }): boolean
+function OneMind.Caller(Attacker: Model, Data: { InputState: Enum.UserInputState?, Layer: number? }): boolean
 	local Root = Attacker.PrimaryPart
 	local SwordCost = Attacker:GetAttribute("SwordStaminaCost")
 	if Data.InputState == Enum.UserInputState.End
@@ -300,7 +309,7 @@ function OneMind.Caller(Attacker: Model, Data: { InputState: Enum.UserInputState
 
 	Track.Priority = Enum.AnimationPriority.Action4
 	Track.Looped = false
-	BeginCast(Attacker, Root, Track)
+	BeginCast(Attacker, Root, Track, Data.Layer)
 	StaminaService:RemoveStamina(Attacker, SwordCost * 4)
 	RenderService:RenderNearby("Combat", "Kanji", { Character = Attacker })
 	return true

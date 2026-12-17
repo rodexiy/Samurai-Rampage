@@ -62,6 +62,7 @@ local WantedChecks: { [Model]: boolean } = {}
 local Reactions = Random.new()
 
 local BubbleEvent: RemoteEvent
+local LayerService
 
 local function IsAlive(Character: Model): boolean
 	return Character:IsDescendantOf(workspace) and not Character:GetAttribute("Died")
@@ -88,13 +89,25 @@ local function GetSightParams(): RaycastParams
 	return Params
 end
 
+-- Horses and objects of a Layer the observer cannot perceive do not block its view either.
+local function IsSightClear(Observer: Model, Eye: Vector3, Offset: Vector3): boolean
+	local Params = GetSightParams()
+	local Hit = workspace:Raycast(Eye, Offset, Params)
+	while Hit and not LayerService:CanSee(Observer, Hit.Instance) do
+		Params:AddToFilter(LayerService:GetEntity(Hit.Instance) or Hit.Instance)
+		Hit = workspace:Raycast(Eye, Offset, Params)
+	end
+
+	return Hit == nil
+end
+
 local function Shout(Npc: Model, Message: string)
 	local Root = Npc.PrimaryPart
 	if not Root then
 		return
 	end
 
-	for _, Player in Players:GetPlayers() do
+	for _, Player in LayerService:GetObservers(Npc) do
 		local Character = Player.Character
 		if Character and (Character:GetPivot().Position - Root.Position).Magnitude <= BubbleRadius then
 			BubbleEvent:FireClient(Player, Message, Root.Position)
@@ -179,9 +192,10 @@ local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: nu
 	task.delay(Relay.Interval, SpreadWord, Npc, Member, Attacker, Until)
 end
 
+-- Single entry point of every piece of news, so a crime never reaches an NPC of another Layer.
 function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolean)
 	local Member = Members[Npc]
-	if not Member or not IsAlive(Npc) then
+	if not Member or not IsAlive(Npc) or not LayerService:CanSee(Npc, Attacker) then
 		return
 	end
 
@@ -207,6 +221,27 @@ local function SawOrHeard(Witness: Model, Attacker: Model, Position: Vector3): b
 	return IsWithin(Witness, Position, HearRadius) or CrimeService:CanSee(Witness, Attacker, WitnessRadius)
 end
 
+-- Whoever changes Layer leaves the crimes of the old one behind: an attacker is forgotten by the
+-- NPCs that knew it, and an NPC forgets everyone it was after.
+local function ForgetLayerSubject(Subject: Instance)
+	local Character = if Subject:IsA("Player") then Subject.Character else Subject
+	if not Character or not Character:IsA("Model") then
+		return
+	end
+
+	local Member = Members[Character]
+	if Member then
+		table.clear(Member.Knowledge)
+	end
+
+	if TrackedAttackers[Character] then
+		LastScans[Character] = nil
+		for _, Other in Members do
+			Other.Knowledge[Character] = nil
+		end
+	end
+end
+
 function CrimeService:Register(Npc: Model, Kind: Kind, OnAlarm: (Alarm) -> ())
 	Members[Npc] = { Kind = Kind, OnAlarm = OnAlarm, Knowledge = {}, LastShared = 0 }
 
@@ -219,7 +254,8 @@ end
 -- NPC itself, or not a living character.
 function CrimeService:Report(Victim: Model, Attacker: Model): boolean
 	local AttackerRoot = Attacker.PrimaryPart
-	if not Members[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker) then
+	if not Members[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker)
+		or not LayerService:CanSee(Victim, Attacker) then
 		return false
 	end
 
@@ -279,11 +315,11 @@ function CrimeService:CanSee(Observer: Model, Target: Model, Radius: number): bo
 
 	local Eye = ObserverRoot.Position + Vector3.yAxis * EyeHeight
 	local Offset = TargetRoot.Position - Eye
-	if Offset.Magnitude > Radius then
+	if Offset.Magnitude > Radius or not LayerService:CanSee(Observer, Target) then
 		return false
 	end
 
-	return workspace:Raycast(Eye, Offset, GetSightParams()) == nil
+	return IsSightClear(Observer, Eye, Offset)
 end
 
 function CrimeService:Knows(Npc: Model, Attacker: Model): boolean
@@ -316,6 +352,8 @@ function CrimeService:GetFreshestAttacker(Npc: Model, Except: Model?): Model?
 end
 
 function CrimeService.KnitInit()
+	LayerService = Knit.GetService("LayerService")
+	LayerService:OnLayerChanged(ForgetLayerSubject)
 	BubbleEvent = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Public"):WaitForChild("BubbleEvent") :: RemoteEvent
 end
 

@@ -24,6 +24,7 @@ local DuelService
 local RoninService
 local PickableService
 local DoorService
+local LayerService
 
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -129,6 +130,11 @@ function InteractionService.ButtonTriggered(ProximityPrompt: ProximityPrompt, Pl
 		return
 	end
 
+	-- Single dispatch of every prompt callback: nothing runs for a prompt of an incompatible Layer.
+	if not LayerService:CanInteract(Player, ProximityPrompt) then
+		return
+	end
+
 	if
 		not ProximityPrompt
 		or (ProximityPrompt.Parent:GetPivot().Position - Character:GetPivot().Position).Magnitude
@@ -160,6 +166,7 @@ function InteractionService.KnitInit()
 	RoninService = Knit.GetService("RoninService")
 	PickableService = Knit.GetService("PickableService")
 	DoorService = Knit.GetService("DoorService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function InteractionService.KnitStart()

@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local BossController = Knit.CreateController({
 	Name = "BossController",
@@ -12,6 +13,7 @@ local BossController = Knit.CreateController({
 local Player = Players.LocalPlayer
 local BossUI: ScreenGui
 local CutsceneUIController
+local LayerController
 
 local HealthBar: ImageLabel
 local PostureBar: ImageLabel
@@ -34,7 +36,7 @@ local function GetBossInRange(): (Model?, number)
 			continue
 		end
 		local Boss = Instance :: Model
-		if Boss.Parent ~= workspace.Entity then
+		if Boss.Parent ~= workspace.Entity or not LayerUtil.CanLocalPlayerSee(Boss) then
 			continue
 		end
 		if Boss.PrimaryPart and Player.Character then
@@ -166,6 +168,7 @@ end
 
 function BossController.KnitInit()
 	CutsceneUIController = Knit.GetController("CutsceneUIController")
+	LayerController = Knit.GetController("LayerController")
 end
 
 function BossController.KnitStart()
@@ -192,6 +195,13 @@ function BossController.KnitStart()
 	if Player.Character then
 		WatchCharacter(Player.Character)
 	end
+
+	-- The bar follows a Layer switch at once instead of waiting for the next periodic check.
+	LayerController:OnVisibilityChanged(function(Entity: Instance)
+		if Entity == CurrentBoss or Entity:HasTag("Boss") then
+			BossController:CheckForBoss()
+		end
+	end)
 
 	local Elapsed = 0
 	RunService.Heartbeat:Connect(function(DeltaTime: number)

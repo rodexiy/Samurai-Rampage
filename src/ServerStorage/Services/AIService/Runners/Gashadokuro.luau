@@ -99,7 +99,7 @@ function Gashadokuro:Block()
 end
 
 function Gashadokuro:MoveToTarget()
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10)
+	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
 
 	local AllyOffset = Vector3.zero
 
@@ -219,6 +219,11 @@ function Gashadokuro:Run()
 		return
 	end
 
+	if Target and not FinderService:IsValidTarget(Character, Target) then
+		Target = nil
+		self:UnbindTarget()
+	end
+
 	local _Target = FinderService:GetClosestTarget(
 		Character,
 		Config.DetectionDistanceFromSpawn,
@@ -329,6 +334,10 @@ function Gashadokuro.Start(_Config: { Lifes: { [string]: any } })
 
 	if HitboxDetected then
 		HitboxDetected.Event:Connect(function(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
+			if not FinderService:IsValidTarget(Character, Attacker) then
+				return
+			end
+
 			if not Target then
 				Target = Attacker
 			end

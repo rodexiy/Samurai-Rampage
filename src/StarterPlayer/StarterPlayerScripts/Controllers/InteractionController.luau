@@ -1,4 +1,7 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 --[[
     Recebe inputs de proximity prompts e executa seus callbacks
@@ -33,6 +36,10 @@ local callbacks = {
 
 function InteractionController.ButtonTriggered(ProximityPrompt: ProximityPrompt, Player: Player)
 	local Character = Player.Character
+
+	if not LayerUtil.CanLocalPlayerSee(ProximityPrompt) then
+		return
+	end
 
 	local callback = ProximityPrompt:GetAttribute("callback")
 	if callback and callbacks[callback] then

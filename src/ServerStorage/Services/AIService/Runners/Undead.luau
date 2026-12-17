@@ -64,7 +64,7 @@ end
 function Undead:MoveToTarget()
 	local Noise = math.noise(os.clock() + TimeOffset)
 
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10)
+	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
 
 	local AllyOffset = Vector3.zero
 
@@ -171,6 +171,11 @@ function Undead:Run()
 
 	if Character:GetAttribute("Downed") then
 		return
+	end
+
+	if Target and not FinderService:IsValidTarget(Character, Target) then
+		Target = nil
+		self:UnbindTarget()
 	end
 
 	local _Target = FinderService:GetClosestTarget(Character, Config.DetectionDistance)

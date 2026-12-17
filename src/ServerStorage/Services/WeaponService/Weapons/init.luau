@@ -19,6 +19,7 @@ local ValuesService = Knit.GetService("ValuesService")
 local ClothService = if ClothCutConfig.Enabled then Knit.GetService("ClothService") else nil
 local IntroCombatTutorialService = Knit.GetService("IntroCombatTutorialService")
 local TalentService = Knit.GetService("TalentService")
+local LayerService = Knit.GetService("LayerService")
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
@@ -195,6 +196,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 	local StartTime = tick()
 	local AttackDuration = AttackAnimation.Length / AttackAdjustSpeed
 	local TalentAttack = TalentService:BeginAttack(Attacker, false, AttackDuration)
+	local AttackLayer = LayerService:GetLayer(Attacker)
 	local AttackingDuration = AttackDuration + 0.15
 	local ChainDelay = math.max(0, AttackDuration - 0.1)
 	local IsFinisher = Flow and WeaponService:IsLastAttack(Attacker)
@@ -350,6 +352,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 				Size = M1Config.HitboxSize,
 				Frames = Frames,
 				AnimalDamage = AnimalDamage,
+				Layer = AttackLayer,
 				Data = {
 					Action = "Attack",
 				},
@@ -374,6 +377,7 @@ Weapon.Attack = function(Attacker: Model, Data: { any })
 			HandHitbox = GetHitboxHand(M1Config),
 			Action = "Attack",
 			AnimalDamage = AnimalDamage,
+			Layer = AttackLayer,
 		})
 		TalentService:SetFeintCleanup(TalentAttack, StopHitbox or Cancel)
 	end)
@@ -395,6 +399,7 @@ Weapon.StrongAttack = function(Attacker: Model, _Data: { any })
 	local DamageMultiplier = GetDamageMultiplier(M2Config, 2)
 	local AttackDelay = (M2Config and (M2Config.HitboxDelay or M2Config.Delay)) or AttackDuration * 0.35
 	local TalentAttack = TalentService:BeginAttack(Attacker, true, AttackDuration)
+	local AttackLayer = LayerService:GetLayer(Attacker)
 	local SlashDelay = M2Config and M2Config.SlashDelay
 	
 
@@ -475,6 +480,7 @@ Weapon.StrongAttack = function(Attacker: Model, _Data: { any })
 		end, Cancel, {
 			HandHitbox = GetHitboxHand(M2Config),
 			Action = "StrongAttack",
+			Layer = AttackLayer,
 			AnimalDamage = function(): number
 				return DamageService:CalculateDamage(Attacker, nil, 0, { "Weapon" }, WeaponSide) * DamageMultiplier
 			end,

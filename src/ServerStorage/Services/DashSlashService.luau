@@ -19,6 +19,7 @@ local MovementService
 local KnockbackService
 local AnimationService
 local WeaponService
+local LayerService
 
 local DashSlashAnimation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
 
@@ -138,6 +139,7 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 	Track.Looped = false
 
 	local Started = workspace:GetServerTimeNow()
+	local Layer = LayerService:GetLayer(Character)
 	DebounceService:RemoveDebounce(Character, "RollIFrame")
 	DebounceService:AddDebounce(Character, "DashSlashDebounce", COOLDOWN)
 	local ClearAttackDebounce = DebounceService:AddDebounce(Character, "AttackDebounce", ANIMATION_TIMEOUT)
@@ -218,6 +220,7 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 			HandHitbox = "Right",
 			Action = "Attack",
 			CanContinue = CanHit,
+			Layer = Layer,
 			AnimalDamage = function(): number
 				return DamageService:CalculateDamage(Character, nil, 0, { "Weapon" }, "Right")
 			end,
@@ -269,7 +272,7 @@ function DashSlashService:TryNpcAttack(Character: Model, Target: Model, AttackDi
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = { Character, Target }
 	Params.RespectCanCollide = true
-	if workspace:Raycast(Root.Position, Offset, Params) then
+	if HitboxService:LayerRaycast(Character, Root.Position, Offset, Params) then
 		return false
 	end
 
@@ -307,6 +310,7 @@ function DashSlashService.KnitInit()
 	KnockbackService = Knit.GetService("KnockbackService")
 	AnimationService = Knit.GetService("AnimationService")
 	WeaponService = Knit.GetService("WeaponService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 return DashSlashService

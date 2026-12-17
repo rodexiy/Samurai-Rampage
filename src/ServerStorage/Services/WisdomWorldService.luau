@@ -10,6 +10,7 @@ local WisdomWorldService = Knit.CreateService({
 
 local AIService
 local MobService
+local LayerService
 local WisdomService
 
 local CharacterShared = require(game.ReplicatedStorage.Shared.CharacterShared)
@@ -405,7 +406,7 @@ function WisdomWorldService:SpawnWave(Player: Player, Session)
 
 	for Index, EnemyData in Enemies do
 		local SpawnCFrame = GetSpawnCFrameAroundCharacter(Character, Session, Index, EnemyCount)
-		local Mob = MobService:SpawnMob(EnemyData.MobName, SpawnCFrame, EnemyData.Equipment)
+		local Mob = MobService:SpawnMob(EnemyData.MobName, SpawnCFrame, EnemyData.Equipment, LayerService:GetLayer(Player))
 		if not Mob then
 			Session.AliveMobs -= 1
 			Player:SetAttribute("WisdomWorldEnemiesLeft", Session.AliveMobs)
@@ -583,6 +584,7 @@ function WisdomWorldService.KnitInit()
 
 	AIService = Knit.GetService("AIService")
 	MobService = Knit.GetService("MobService")
+	LayerService = Knit.GetService("LayerService")
 	WisdomService = Knit.GetService("WisdomService")
 end
 

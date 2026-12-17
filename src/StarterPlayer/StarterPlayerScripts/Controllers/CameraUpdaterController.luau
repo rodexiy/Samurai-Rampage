@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local CameraReplication = require(ReplicatedStorage.Shared.CameraReplication)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local TiltController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.TiltController)
 local CharacterLookController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.CharacterLookController)
 
@@ -154,7 +155,8 @@ local function Render(DeltaTime: number)
 		local OtherRoot = Record.Character.PrimaryPart
 		if not Root or not OtherRoot or not Record.Character:IsDescendantOf(workspace) or not Target
 			or Now - Record.Received > CameraReplication.Timeout
-			or not CameraReplication.InRange(Root.Position, OtherRoot.Position) then
+			or not CameraReplication.InRange(Root.Position, OtherRoot.Position)
+			or not LayerUtil.CanLocalPlayerSee(Record.Character) then
 			if Record.Rendering then
 				ResetRecord(Record)
 			end

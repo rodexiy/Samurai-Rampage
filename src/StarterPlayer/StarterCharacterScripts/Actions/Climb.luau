@@ -33,6 +33,7 @@ local MaxClimbAngle = math.rad(50)
 
 local MoveAnimation: AnimationTrack
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
+local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 local function StopClimb(DontApplyForce: boolean?)
 	local PositionConstraint = AlignPosition
@@ -78,7 +79,7 @@ local OverParams = OverlapParams.new()
 OverParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function refreshFilters()
-	local Filter: { Instance } = { Character }
+	local Filter: { Instance } = LayerQuery.AppendHidden({ Character })
 	local Entity = workspace:FindFirstChild("Entity")
 
 	if Entity then

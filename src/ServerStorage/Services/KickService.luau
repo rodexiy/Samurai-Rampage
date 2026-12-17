@@ -27,6 +27,7 @@ local StatService
 local DoorService
 local StaminaService
 local RenderService
+local LayerService
 local EFFECT_RADIUS = 150
 
 type KickState = {
@@ -36,6 +37,7 @@ type KickState = {
 	Connections: { RBXScriptConnection },
 	Observers: { [Player]: boolean },
 	DoorHitbox: Part?,
+	Layer: number?,
 }
 
 local Active: { [Model]: KickState } = {}
@@ -150,14 +152,15 @@ function KickService:CheckHitbox(Character: Model, State: KickState, CanHit: boo
 	)
 
 	for _, Target: Model in Targets do
-		if Target == Character or State.Hitted[Target] or not Target.PrimaryPart then
+		if Target == Character or State.Hitted[Target] or not Target.PrimaryPart
+			or not HitboxService:CanHit(Character, Target, State.Layer) then
 			continue
 		end
 
 		local RayParams = RaycastParams.new()
 		RayParams.FilterType = Enum.RaycastFilterType.Exclude
 		RayParams.FilterDescendantsInstances = { Character, Target }
-		if workspace:Raycast(Root.Position, Target.PrimaryPart.Position - Root.Position, RayParams) then
+		if HitboxService:LayerRaycast(Character, Root.Position, Target.PrimaryPart.Position - Root.Position, RayParams) then
 			continue
 		end
 
@@ -199,6 +202,7 @@ function KickService:Kick(Character: Model)
 		Notified = {},
 		Connections = {},
 		Observers = RenderService:GetNearbyPlayers({ Character:GetPivot().Position }, EFFECT_RADIUS, { Character }),
+		Layer = LayerService:GetLayer(Character),
 	}
 	local TotalDuration = Config.HitDelay + Config.Duration
 	Active[Character] = State
@@ -258,6 +262,7 @@ function KickService.KnitInit()
 	StatService = Knit.GetService("StatService")
 	DoorService = Knit.GetService("DoorService")
 	StaminaService = Knit.GetService("StaminaService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function KickService.KnitStart()
