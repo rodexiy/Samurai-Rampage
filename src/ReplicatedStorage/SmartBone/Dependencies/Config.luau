@@ -10,6 +10,15 @@ return {
 	ALLOW_LIVE_GAME_DEBUG = false,
 	-- Most physics steps a bone tree takes in one frame. After a hitch the rest of the backlog is dropped.
 	MAX_SUBSTEPS = 8,
+	-- Forces, damping, wind and elasticity are tuned per step at this rate. Trees stepping at other rates are scaled to move the same per second.
+	REFERENCE_RATE = 60,
+	-- Fixed update rates by camera distance. MaxDistance goes from 0 at ThrottleDistance to 1 at ActivationDistance,
+	-- and the first tier that fits runs at UpdateRate * RateScale. Past ActivationDistance the tree is not simulated.
+	UPDATE_RATE_TIERS = {
+		{ MaxDistance = 0.25, RateScale = 1 },
+		{ MaxDistance = 0.5, RateScale = 0.5 },
+		{ MaxDistance = 1, RateScale = 0.25 },
+	},
 	-- Maximum distance for field of view checks, if an object is out of this distance its skipped regardless of activation distance.
 	FAR_PLANE = 500,
 	-- Debug info in output, can lag the game.

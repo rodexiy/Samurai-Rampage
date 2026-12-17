@@ -151,7 +151,7 @@ local function SampleSin(BoneTree: any, TimeModifier: number): Vector3
 	local Sin1 = math.sin(TimeModifier * Freq) ^ 2
 	local Sin2 = math.cos(TimeModifier * Freq) ^ 2
 	local Wave = (Sin1 + (Sin2 - Sin1) * Sin2) * BoneTree.WindPower
-	return BoneTree.Settings.WindDirection * Wave
+	return BoneTree.WindDirection * Wave
 end
 
 -- Wind values that are the same for the whole tree are computed once per frame in BoneTree:UpdateWind()
@@ -181,7 +181,7 @@ local function SolveWind(self: IBone, BoneTree: any): Vector3
 	end
 
 	WindMove /= math.max(self.FreeLength, 0.01)
-	WindMove *= (Settings.WindInfluence * (Settings.WindStrength * 0.01)) * (math.clamp(self.HeirarchyLength, 1, 10) * 0.1)
+	WindMove *= (Settings.WindInfluence * (BoneTree.WindStrength * 0.01)) * (math.clamp(self.HeirarchyLength, 1, 10) * 0.1)
 	WindMove *= self.Weight
 
 	return WindMove
@@ -421,9 +421,8 @@ end
 --- @within Bone
 --- @param BoneTree BoneTree
 --- @param Force Vector3
---- @param Delta number -- Δt
---- Force passed in via BoneTree:StepPhysics()
-function Class:StepPhysics(BoneTree, Force: Vector3, Delta: number) -- Parallel safe
+--- Force passed in via BoneTree:StepPhysics(), already scaled for the step rate
+function Class:StepPhysics(BoneTree, Force: Vector3) -- Parallel safe
 	if self.Anchored then
 		self.LastPosition = self.AnimatedWorldCFrame.Position
 		self.Position = self.AnimatedWorldCFrame.Position
@@ -431,29 +430,26 @@ function Class:StepPhysics(BoneTree, Force: Vector3, Delta: number) -- Parallel 
 		return
 	end
 
+	local Settings = BoneTree.Settings
+
 	-- Custom forces per bone
 	if self.Force or self.Gravity then
-		Force = (self.Gravity or BoneTree.Settings.Gravity)
-
-		Force = (Force + (self.Force or BoneTree.Settings.Force)) * Delta
+		Force = ((self.Gravity or Settings.Gravity) + (self.Force or Settings.Force)) * BoneTree.ForceScale
 	end
-
-	local Settings = BoneTree.Settings
 
 	local Velocity = (self.Position - self.LastPosition)
 	local Move = (BoneTree.ObjectAcceleration * Settings.Inertia)
-	local WindMove = SolveWind(self, BoneTree)
+	local WindMove = SolveWind(self, BoneTree) * BoneTree.WindScale
 
 	self.LastPosition = self.Position
-	self.Position += Velocity * (1 - Settings.Damping) + Force + Move + WindMove
+	self.Position += Velocity * BoneTree.DampingFactor + Force + Move + WindMove
 end
 
 --- @within Bone
 --- @param BoneTree BoneTree
 --- @param ColliderObjects Vector3
---- @param Delta number -- Δt
 --- @param RootCFrame CFrame -- Root part CFrame, read once per tree
-function Class:Constrain(BoneTree, ColliderObjects, Delta: number, RootCFrame: CFrame) -- Parallel safe
+function Class:Constrain(BoneTree, ColliderObjects, RootCFrame: CFrame) -- Parallel safe
 	if self.Anchored then
 		return
 	end
@@ -468,7 +464,7 @@ function Class:Constrain(BoneTree, ColliderObjects, Delta: number, RootCFrame: C
 	end
 
 	if BoneTree.Settings.Constraint == "Spring" then
-		Position = SpringConstraint(self, Position, nil, BoneTree, Delta)
+		Position = SpringConstraint(self, Position, nil, BoneTree)
 	elseif BoneTree.Settings.Constraint == "Distance" then
 		Position = DistanceConstraint(self, Position, BoneTree)
 	elseif BoneTree.Settings.Constraint == "Rope" then
@@ -486,7 +482,7 @@ function Class:Constrain(BoneTree, ColliderObjects, Delta: number, RootCFrame: C
 			Position = self.WeldPosition
 			Position = DistanceConstraint(self, Position, BoneTree)
 		else
-			Position = SpringConstraint(self, Position, self.WeldPosition, BoneTree, Delta)
+			Position = SpringConstraint(self, Position, self.WeldPosition, BoneTree)
 		end
 	end
 

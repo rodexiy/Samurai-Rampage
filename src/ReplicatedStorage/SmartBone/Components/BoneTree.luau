@@ -19,6 +19,23 @@ end
 
 local SB_VERBOSE_LOG = Utilities.SB_VERBOSE_LOG
 
+-- Wind attributes on the object win over workspace.GlobalWind and the Lighting attributes
+local WIND_ATTRIBUTE_TYPES = {
+	WindDirection = "Vector3",
+	WindSpeed = "number",
+	WindStrength = "number",
+}
+
+local function GetWindOverride(RootPart: BasePart, Attribute: string): any
+	local Value = RootPart:GetAttribute(Attribute)
+
+	if typeof(Value) ~= WIND_ATTRIBUTE_TYPES[Attribute] then
+		return nil
+	end
+
+	return Value
+end
+
 local function SquaredNoise(X: number, Y: number, Z: number): number
 	return math.clamp(math.noise(X, Y, Z), -1, 1) ^ 2
 end
@@ -185,12 +202,22 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 		RootBoneCFrame = CFrame.identity,
 
 		WindEnabled = false,
+		WindOverrides = {},
+		WindDirection = Vector3.xAxis,
+		WindSpeed = 0,
+		WindStrength = 0,
 		WindClock = 0,
 		WindRootPosition = Vector3.zero,
 		WindFreq = 0,
 		WindPower = 0,
 		WindNoise = Vector3.zero,
 		WindHybridNoise = Vector3.zero,
+
+		-- Per step values scaled for the step rate, set in StepPhysics
+		ForceScale = 0,
+		DampingFactor = 1,
+		WindScale = 1,
+		ElasticPull = 0,
 
 		Force = Vector3.zero,
 		ObjectMove = Vector3.zero,
@@ -205,7 +232,15 @@ function Class.new(RootBone: Bone, RootPart: BasePart): IBoneTree
 		end
 	end)
 
+	for Attribute in WIND_ATTRIBUTE_TYPES do
+		self.WindOverrides[Attribute] = GetWindOverride(RootPart, Attribute)
+	end
+
 	self.AttributeConnection = RootPart.AttributeChanged:Connect(function(Attribute)
+		if WIND_ATTRIBUTE_TYPES[Attribute] then
+			self.WindOverrides[Attribute] = GetWindOverride(RootPart, Attribute)
+		end
+
 		-- No need validating. A false attribute must stay false instead of falling back to the default.
 		local Value = RootPart:GetAttribute(Attribute)
 		if Value == nil then
@@ -265,8 +300,18 @@ function Class:UpdateThrottling(RootPosition: Vector3)
 		return
 	end
 
-	local UpdateRate = 1 - map(Distance, Settings.ThrottleDistance, Settings.ActivationDistance, 0, 1, true)
-	self.UpdateRate = Settings.UpdateRate * UpdateRate
+	-- Fixed tiers instead of a rate that changes every frame with the distance
+	local DistanceFraction = map(Distance, Settings.ThrottleDistance, Settings.ActivationDistance, 0, 1, true)
+	local RateScale = 0
+
+	for _, Tier in Config.UPDATE_RATE_TIERS do
+		if DistanceFraction <= Tier.MaxDistance then
+			RateScale = Tier.RateScale
+			break
+		end
+	end
+
+	self.UpdateRate = Settings.UpdateRate * RateScale
 end
 
 --- @within BoneTree
@@ -306,22 +351,24 @@ function Class:UpdateWind()
 		return
 	end
 
+	local Overrides = self.WindOverrides
+	local WindDirection, WindSpeed
+
 	if Settings.MatchWorkspaceWind == true then
 		local GW = workspace.GlobalWind
-		Settings.WindDirection = SafeUnit(GW)
-		Settings.WindSpeed = GW.Magnitude
+		WindDirection = GW
+		WindSpeed = GW.Magnitude
 	else
-		local WindDirection = Lighting:GetAttribute("WindDirection") or DefaultObjectSettings.WindDirection
-		local WindSpeed = Lighting:GetAttribute("WindSpeed") or DefaultObjectSettings.WindSpeed
-
-		Settings.WindDirection = SafeUnit(WindDirection)
-		Settings.WindSpeed = WindSpeed
+		WindDirection = Lighting:GetAttribute("WindDirection") or DefaultObjectSettings.WindDirection
+		WindSpeed = Lighting:GetAttribute("WindSpeed") or DefaultObjectSettings.WindSpeed
 	end
 
-	Settings.WindStrength = Lighting:GetAttribute("WindStrength") or DefaultObjectSettings.WindStrength
+	self.WindDirection = SafeUnit(Overrides.WindDirection or WindDirection)
+	self.WindSpeed = Overrides.WindSpeed or WindSpeed
+	self.WindStrength = Overrides.WindStrength or Lighting:GetAttribute("WindStrength") or DefaultObjectSettings.WindStrength
 
-	local Freq = Settings.WindStrength ^ 0.8
-	local Power = Settings.WindSpeed * 2
+	local Freq = self.WindStrength ^ 0.8
+	local Power = self.WindSpeed * 2
 	local Seed = self.WindOffset
 
 	-- The noise samples do not depend on time or on the bone, so one sample serves the whole tree
@@ -331,8 +378,8 @@ function Class:UpdateWind()
 	self.WindRootPosition = self.Root.WorldPosition
 	self.WindFreq = Freq
 	self.WindPower = Power
-	self.WindNoise = Settings.WindDirection * Noise * Power
-	self.WindHybridNoise = Settings.WindDirection * Noise * (Power + 0.5)
+	self.WindNoise = self.WindDirection * Noise * Power
+	self.WindHybridNoise = self.WindDirection * Noise * (Power + 0.5)
 end
 
 --- @within BoneTree
@@ -355,23 +402,30 @@ end
 --- Calculates forces. Also calls Bone:StepPhysics()
 function Class:StepPhysics(Delta: number)
 	local Settings = self.Settings
-	local Force = Settings.Gravity
 
-	Force = (Force + Settings.Force) * Delta -- Dont really want delta here but everything breaks if i remove it and i cant be bothered to fix it
+	-- The settings were tuned per step at REFERENCE_RATE. RateScale is 1 there and grows for slower steps,
+	-- so a tree stepping at 30 or 15 Hz falls, settles and sways like one stepping at 60 Hz.
+	local RateScale = Delta * Config.REFERENCE_RATE
+
+	self.ForceScale = Delta * RateScale
+	self.DampingFactor = math.max(1 - Settings.Damping, 0) ^ RateScale
+	self.WindScale = RateScale * RateScale
+	self.ElasticPull = 1 - (1 - math.clamp(Settings.Elasticity / Config.REFERENCE_RATE, 0, 1)) ^ RateScale
+
+	local Force = (Settings.Gravity + Settings.Force) * self.ForceScale
 
 	for _, Bone in self.Bones do
-		Bone:StepPhysics(self, Force, Delta)
+		Bone:StepPhysics(self, Force)
 	end
 end
 
 --- @within BoneTree
 --- @param ColliderObjects table
---- @param Delta number -- Δt
-function Class:Constrain(ColliderObjects, Delta: number)
+function Class:Constrain(ColliderObjects)
 	local RootCFrame = self.RootPart.CFrame
 
 	for _, Bone in self.Bones do
-		Bone:Constrain(self, ColliderObjects, Delta, RootCFrame)
+		Bone:Constrain(self, ColliderObjects, RootCFrame)
 	end
 end
 

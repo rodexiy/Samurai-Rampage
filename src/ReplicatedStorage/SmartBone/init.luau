@@ -301,7 +301,7 @@ function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Index: number, Delta: numbe
 		Steps += 1
 
 		BoneTree:StepPhysics(UpdateHz)
-		BoneTree:Constrain(self.ColliderObjects, Delta)
+		BoneTree:Constrain(self.ColliderObjects)
 	end
 
 	if Steps == 0 then
