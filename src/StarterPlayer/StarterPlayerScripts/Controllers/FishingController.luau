@@ -15,7 +15,7 @@ local FishingMinigame = require(ReplicatedStorage.Shared.FishingMinigame)
 local FishingController = Knit.CreateController({ Name = "FishingController" })
 
 type Binding = ControlBindings.Binding
-type Phase = "None" | "Ready" | "Charging" | "Casting" | "Waiting" | "Bite" | "Reeling" | "Result"
+type Phase = "None" | "Ready" | "Charging" | "Casting" | "Waiting" | "Bite" | "Pulling" | "Reeling" | "Result"
 
 type Tracks = {
 	Cast: AnimationTrack,
@@ -362,7 +362,24 @@ local function Cast()
 	end
 end
 
+local function PlayPullAnimation()
+	local CurrentTracks = Tracks
+	if not CurrentTracks or CurrentTracks.Cast.Length <= 0 then
+		return
+	end
+
+	StopTrack(CurrentTracks.IdleFishing)
+	StopTrack(CurrentTracks.Struggle)
+
+	local Throw = CurrentTracks.Cast
+	Throw:Play(FADE, 1, 0)
+	Throw.TimePosition = Throw.Length
+	Throw:AdjustSpeed(-1)
+	Throw.Stopped:Wait()
+end
+
 local function Reel()
+	Phase = "Pulling"
 	Busy = true
 	local Current = Generation
 
@@ -370,11 +387,20 @@ local function Reel()
 	if Current ~= Generation then
 		return
 	end
-	Busy = false
+	if Result == "Hooked" or Result == "ReeledIn" then
+		SetControls({})
+		FishingUIController:SetHint(nil)
+		FishingUIController:SetAlert(false)
+		PlayPullAnimation()
+	end
+	if Current ~= Generation then
+		return
+	end
 
-	if Result == "Hooked" and Name then
+	Busy = false
+	if Result == "Hooked" and Name and Character and Character:GetAttribute("FishingPhase") then
 		StartMinigame(Name)
-	elseif Result == "ReeledIn" then
+	else
 		ResetToReady()
 	end
 end
