@@ -2,24 +2,43 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
+local SmartBone = require(ReplicatedStorage.Shared.SmartBone)
 
+-- Runs the SmartBone cloth and hair physics at the quality of the player's "SmartBone" setting: Off, Low or High.
 local SmartBoneController = Knit.CreateController({ Name = "SmartBoneController" })
-local Player = Players.LocalPlayer
 
-function SmartBoneController.KnitStart()
-	local SmartBone = require(ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Libraries"):WaitForChild("SmartBone") :: ModuleScript)
-	local Runtime = SmartBone.Start()
-	if not Runtime then
+local SETTING_KEY = "SmartBone"
+local OFF = "Off"
+
+local Player = Players.LocalPlayer
+local Runtime: { Stop: () -> (), SetQuality: (Quality: string) -> () }? = nil
+
+local function GetQuality(): string
+	return SettingsConfig.Read(Player, SETTING_KEY) :: string
+end
+
+local function Update()
+	local Quality = GetQuality()
+
+	if Quality == OFF then
+		if Runtime then
+			Runtime.Stop()
+			Runtime = nil
+		end
+
 		return
 	end
 
-	local function Update()
-		--Runtime.SetEnabled(Player:GetAttribute("SmartBone") ~= false)
+	if Runtime then
+		Runtime.SetQuality(Quality)
+	else
+		Runtime = SmartBone.Start(Quality)
 	end
+end
 
-	--Player:GetAttributeChangedSignal("SmartBone"):Connect(Update)
-
-	-- Saved settings may change while SmartBone.Start yields.
+function SmartBoneController.KnitStart()
+	Player:GetAttributeChangedSignal(SETTING_KEY):Connect(Update)
 	Update()
 end
 

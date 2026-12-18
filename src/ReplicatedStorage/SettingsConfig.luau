@@ -22,6 +22,8 @@ export type Setting = {
 	Suffix: string?,
 	-- Carousel and Dropdown choices.
 	Options: { Option }?,
+	-- For a setting that used to be a toggle: the option a saved true or false becomes.
+	FromToggle: { On: string, Off: string }?,
 	-- Only shown while the player uses one of these devices.
 	Devices: { Device }?,
 	-- A setting turned off is hidden and never saved.
@@ -184,10 +186,16 @@ SettingsConfig.Tabs = {
 			},
 			{
 				Key = "SmartBone",
-				Label = "Bone Physics",
-				Description = "Hair and clothes sway with movement.",
-				Kind = "Toggle",
-				Default = true,
+				Label = "Cloth & Hair Physics",
+				Description = "Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close.",
+				Kind = "Carousel",
+				Default = "High",
+				Options = {
+					{ Value = "Off", Label = "Off" },
+					{ Value = "Low", Label = "Low" },
+					{ Value = "High", Label = "High" },
+				},
+				FromToggle = { On = "High", Off = "Off" },
 			},
 			{
 				Key = "ClothCut",
@@ -338,6 +346,10 @@ function SettingsConfig.Sanitize(Key: string, Value: any): Value?
 		return if typeof(Value) == "boolean" then Value else nil
 	elseif Setting.Kind == "Slider" then
 		return if typeof(Value) == "number" then SanitizeNumber(Setting, Value) else nil
+	end
+
+	if typeof(Value) == "boolean" and Setting.FromToggle then
+		return if Value then Setting.FromToggle.On else Setting.FromToggle.Off
 	end
 
 	return if typeof(Value) == "string" and HasOption(Setting, Value) then Value else nil
