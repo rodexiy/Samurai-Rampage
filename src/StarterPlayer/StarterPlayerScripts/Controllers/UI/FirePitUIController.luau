@@ -330,11 +330,16 @@ function FirePitUIController.KnitStart()
 	Menu = Menus:WaitForChild(MENU_NAME) :: ScreenGui
 	Cook = Menu:WaitForChild("Cook") :: Frame
 	RelightButton = Menu:WaitForChild("Relight") :: ImageButton
+	local CloseButton = Menu:WaitForChild("Close") :: ImageButton
 	Scroll = Cook.ScrollWrapper.Scroll :: ScrollingFrame
 	CookTemplate = Scroll.Tempalte :: Frame
 	CookTemplate.Visible = false
 	Menu.Enabled = false
 	HotbarController:HideWhileMenuOpen(Menu)
+
+	MenuController:BindCloseButton(CloseButton, function()
+		MenuController:CloseMenu(MENU_NAME)
+	end)
 
 	RelightButton.Activated:Connect(function()
 		local FirePit = ActiveFirePit
