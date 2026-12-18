@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
+local Visibility = require(ReplicatedStorage.Shared.Utils.Visibility)
 local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
 -- Moves the ocean around the character at the quality of the player's "Waves" setting: Off, Low or High.
@@ -87,69 +88,10 @@ local function GetGridCenter(Position: Vector3): Vector3
 		math.round(Position.Z / GRID_SIZE) * GRID_SIZE)
 end
 
--- True unless the box (corners in Frame's space) lies wholly outside one side of the camera's view
-local function IsBoxInView(Camera: Camera, Frame: CFrame, Min: Vector3, Max: Vector3): boolean
-	local View = Camera.CFrame
-	local Vertical = math.tan(math.rad(Camera.FieldOfView) / 2)
-	local Horizontal = Vertical * Camera.ViewportSize.X / math.max(Camera.ViewportSize.Y, 1)
-	local Behind, Left, Right, Below, Above = 0, 0, 0, 0, 0
-
-	for _, X in { Min.X, Max.X } do
-		for _, Y in { Min.Y, Max.Y } do
-			for _, Z in { Min.Z, Max.Z } do
-				local Local = View:PointToObjectSpace(Frame:PointToWorldSpace(Vector3.new(X, Y, Z)))
-				local Depth = -Local.Z
-				Behind += if Depth <= 0 then 1 else 0
-				Left += if Local.X < -Depth * Horizontal then 1 else 0
-				Right += if Local.X > Depth * Horizontal then 1 else 0
-				Below += if Local.Y < -Depth * Vertical then 1 else 0
-				Above += if Local.Y > Depth * Vertical then 1 else 0
-			end
-		end
-	end
-
-	return Behind < 8 and Left < 8 and Right < 8 and Below < 8 and Above < 8
-end
-
-local function IsUnobstructed(Origin: Vector3, Target: Vector3, Params: RaycastParams, Excluded: { Instance }): boolean
-	local Direction = Target - Origin
-	if Direction.Magnitude < 1 then
-		return true
-	end
-
-	Params.FilterDescendantsInstances = Excluded
-	local Skipped: { Instance }?
-	for _ = 1, 4 do
-		local Hit = workspace:Raycast(Origin, Direction, Params)
-		if not Hit then
-			return true
-		end
-		if not Hit.Instance:IsA("BasePart") or Hit.Instance.Transparency == 0 then
-			return false
-		end
-
-		-- Glass and invisible trigger volumes must not hide the ocean animation.
-		Skipped = Skipped or table.clone(Excluded)
-		table.insert(Skipped, Hit.Instance)
-		Params.FilterDescendantsInstances = Skipped
-	end
-
-	return true
-end
-
-local function IsPointInView(Camera: Camera, Point: Vector3): boolean
-	local Local = Camera.CFrame:PointToObjectSpace(Point)
-	local Depth = -Local.Z
-	local Vertical = math.tan(math.rad(Camera.FieldOfView) / 2)
-	local Horizontal = Vertical * Camera.ViewportSize.X / math.max(Camera.ViewportSize.Y, 1)
-
-	return Depth > 0 and math.abs(Local.X) <= Depth * Horizontal and math.abs(Local.Y) <= Depth * Vertical
-end
-
 -- Seen when enough of the tile's sample points are on screen and not behind terrain or buildings
 local function IsTileVisible(Tile: Tile, Camera: Camera, Params: RaycastParams, Excluded: { Instance }): boolean
 	local Frame = Tile.Part.CFrame
-	if not IsBoxInView(Camera, Frame, Tile.Min - WAVE_BOUNDS, Tile.Max + WAVE_BOUNDS) then
+	if not Visibility.IsBoxInView(Camera, Frame, Tile.Min - WAVE_BOUNDS, Tile.Max + WAVE_BOUNDS) then
 		return false
 	end
 
@@ -166,7 +108,7 @@ local function IsTileVisible(Tile: Tile, Camera: Camera, Params: RaycastParams, 
 				Tile.Min.Z + Size.Z * (Row - 0.5) / SAMPLES_PER_SIDE
 			))
 
-			if IsPointInView(Camera, Point) and IsUnobstructed(Origin, Point, Params, Excluded) then
+			if Visibility.IsPointInView(Camera, Point) and Visibility.IsUnobstructed(Origin, Point, Params, Excluded) then
 				Seen += 1
 				if Seen >= MIN_SEEN_SAMPLES then
 					return true

@@ -9,6 +9,7 @@ local Dependencies = script:WaitForChild("Dependencies")
 
 local CeiveImOverlay = require(Dependencies:WaitForChild("CeiveImOverlay"))
 local Config = require(Dependencies:WaitForChild("Config"))
+local Culling = require(Dependencies:WaitForChild("Culling"))
 local Frustum = require(Dependencies:WaitForChild("Frustum"))
 local Utilities = require(Dependencies:WaitForChild("Utilities"))
 local ImOverlay
@@ -854,7 +855,18 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 		Assignment.Worker.Actor:SendMessage("Remove", Object)
 	end
 
-	local StopWatching = WatchTaggedObjects(SetupObject, ReleaseObject)
+	-- Meshes out of sight lose their bones and leave their worker until they are seen again
+	local Culler = Culling.new(Config.FAR_PLANE, function(Object: BasePart)
+		task.spawn(SetupObject, Object)
+	end, ReleaseObject)
+
+	local StopWatching = WatchTaggedObjects(function(Object: BasePart)
+		Culler.Add(Object)
+		SetupObject(Object)
+	end, function(Object: BasePart)
+		ReleaseObject(Object)
+		Culler.Remove(Object)
+	end)
 
 	if Config.DEBUG_OVERLAY_ENABLED and not ImOverlay then
 		ImOverlay = CeiveImOverlay.new()
@@ -891,6 +903,7 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 			ActorFolder:SetAttribute(GENERATION_ATTRIBUTE, Generation + 1)
 
 			StopWatching()
+			Culler.Destroy()
 			table.clear(Assigned)
 
 			for _, Worker in Workers do
@@ -912,38 +925,17 @@ end
 --- A mesh without bones draws in its rest pose and skips skinning, which costs frames even when the bones stand still.
 --- Stop the simulation first: a simulated tree whose bones leave is dropped.
 function Class.RemoveBones(): { Restore: () -> () }
-	-- The top bone of each chain and the instance it was under; the rest of the chain goes with it
-	local Removed: { [BasePart]: { { Bone: Bone, Parent: Instance } } } = {}
+	local Removed: { [BasePart]: { Culling.Chain } } = {}
 
 	local function RemoveFrom(Object: BasePart)
-		local Chains = {}
-
-		for _, Bone in Object:QueryDescendants("Bone") do
-			if not Bone.Parent:IsA("Bone") then
-				table.insert(Chains, { Bone = Bone, Parent = Bone.Parent })
-			end
-		end
-
-		for _, Chain in Chains do
-			Chain.Bone.Parent = nil
-		end
-
-		Removed[Object] = Chains
+		Removed[Object] = Culling.DetachBones(Object)
 	end
 
 	local function RestoreTo(Object: BasePart)
 		local Chains = Removed[Object]
-		if not Chains then
-			return
-		end
-
-		Removed[Object] = nil
-
-		for _, Chain in Chains do
-			-- Nothing to put back into an object that was destroyed or streamed out
-			if Chain.Parent:IsDescendantOf(game) then
-				Chain.Bone.Parent = Chain.Parent
-			end
+		if Chains then
+			Removed[Object] = nil
+			Culling.AttachBones(Chains)
 		end
 	end
 
