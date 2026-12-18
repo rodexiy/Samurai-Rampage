@@ -258,9 +258,10 @@ end
 --- :::
 --- Updates the provided bone tree with all optimizations. Parallel safe.
 function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number, Quality): boolean
-	-- Bones taken out of the object, like RemoveBones does, cannot be simulated
+	-- Bones taken out of the object, by the culling or RemoveBones, are not simulated. The tree waits, and resyncs
+	-- with the bones once they are back.
 	if not BoneTree.Root:IsDescendantOf(BoneTree.RootPart) then
-		BoneTree.Destroyed = true
+		BoneTree.Resting = true
 		return false
 	end
 
@@ -855,10 +856,8 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 		Assignment.Worker.Actor:SendMessage("Remove", Object)
 	end
 
-	-- Meshes out of sight lose their bones and leave their worker until they are seen again
-	local Culler = Culling.new(Config.FAR_PLANE, function(Object: BasePart)
-		task.spawn(SetupObject, Object)
-	end, ReleaseObject)
+	-- Meshes out of sight lose their bones; their workers skip them until the bones are back
+	local Culler = Culling.new(Config.FAR_PLANE)
 
 	local StopWatching = WatchTaggedObjects(function(Object: BasePart)
 		Culler.Add(Object)
@@ -923,7 +922,7 @@ end
 --- @return {Restore: () -> ()}
 --- Takes the bones out of every SmartBone object in the workspace, and of the ones that arrive later, until Restore.
 --- A mesh without bones draws in its rest pose and skips skinning, which costs frames even when the bones stand still.
---- Stop the simulation first: a simulated tree whose bones leave is dropped.
+--- A simulated tree waits while its bones are out; Stop the simulation first to reset them to rest.
 function Class.RemoveBones(): { Restore: () -> () }
 	local Removed: { [BasePart]: { Culling.Chain } } = {}
 

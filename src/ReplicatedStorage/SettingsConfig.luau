@@ -156,6 +156,21 @@ SettingsConfig.Tabs = {
 			{
 				Key = "Shadows",
 				Label = "Shadows",
+				Description = "Objects cast shadows. Off gives the biggest performance boost.",
+				Kind = "Toggle",
+				Default = true,
+			},
+			{
+				Key = "SurfaceDetail",
+				Label = "Surface Detail",
+				Description = "Wood grain and wear drawn over houses and props. Off hides it for better performance.",
+				Kind = "Toggle",
+				Default = true,
+			},
+			{
+				Key = "LanternEffects",
+				Label = "Lantern Effects",
+				Description = "Glow and sparks around the lanterns at night. Off keeps only their light, for better performance.",
 				Kind = "Toggle",
 				Default = true,
 			},

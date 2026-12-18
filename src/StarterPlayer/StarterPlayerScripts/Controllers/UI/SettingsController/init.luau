@@ -1,10 +1,10 @@
 local ContextActionService = game:GetService("ContextActionService")
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local LightLoader = require(ReplicatedStorage.Shared.LightLoader)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 local Toggle = require(ReplicatedStorage.Shared.UIComponents.Toggle)
@@ -581,12 +581,8 @@ local function OnEnabledChanged()
 end
 
 local function BindShadows()
-	local function Apply()
-		Lighting.GlobalShadows = SettingsConfig.Read(Player, "Shadows") == true
-	end
-
-	Player:GetAttributeChangedSignal("Shadows"):Connect(Apply)
-	Apply()
+	Player:GetAttributeChangedSignal("Shadows"):Connect(LightLoader.ApplyShadows)
+	LightLoader.ApplyShadows()
 end
 
 function SettingsController.KnitInit()

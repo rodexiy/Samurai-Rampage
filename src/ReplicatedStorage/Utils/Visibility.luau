@@ -42,11 +42,12 @@ function Visibility.IsBoxInView(Camera: Camera, Frame: CFrame, Min: Vector3, Max
 	return Behind < 8 and Left < 8 and Right < 8 and Below < 8 and Above < 8
 end
 
--- True when nothing opaque stands between Origin and Target. Glass and invisible volumes do not hide anything.
-function Visibility.IsUnobstructed(Origin: Vector3, Target: Vector3, Params: RaycastParams, Excluded: { Instance }): boolean
+-- The first opaque thing between Origin and Target, or nil when there is none. Glass and invisible volumes are
+-- looked through.
+function Visibility.GetBlockingHit(Origin: Vector3, Target: Vector3, Params: RaycastParams, Excluded: { Instance }): RaycastResult?
 	local Direction = Target - Origin
 	if Direction.Magnitude < 1 then
-		return true
+		return nil
 	end
 
 	Params.FilterDescendantsInstances = Excluded
@@ -55,10 +56,10 @@ function Visibility.IsUnobstructed(Origin: Vector3, Target: Vector3, Params: Ray
 	for _ = 1, MAX_SKIPPED_HITS do
 		local Hit = workspace:Raycast(Origin, Direction, Params)
 		if not Hit then
-			return true
+			return nil
 		end
 		if not Hit.Instance:IsA("BasePart") or Hit.Instance.Transparency == 0 then
-			return false
+			return Hit
 		end
 
 		Skipped = Skipped or table.clone(Excluded)
@@ -66,7 +67,12 @@ function Visibility.IsUnobstructed(Origin: Vector3, Target: Vector3, Params: Ray
 		Params.FilterDescendantsInstances = Skipped
 	end
 
-	return true
+	return nil
+end
+
+-- True when nothing opaque stands between Origin and Target
+function Visibility.IsUnobstructed(Origin: Vector3, Target: Vector3, Params: RaycastParams, Excluded: { Instance }): boolean
+	return Visibility.GetBlockingHit(Origin, Target, Params, Excluded) == nil
 end
 
 return Visibility

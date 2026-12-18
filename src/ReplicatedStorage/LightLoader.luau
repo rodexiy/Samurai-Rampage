@@ -1,6 +1,23 @@
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
+
 local LightLoader = {}
 
-local Lighting = game:GetService("Lighting")
+-- The shadows of the last preset applied; the player's "Shadows" setting can still turn them off
+local PRESET_SHADOWS_ATTRIBUTE = "PresetGlobalShadows"
+
+-- Shadows are on when the current preset has them and the player's setting allows them
+function LightLoader.ApplyShadows()
+	local PresetShadows = Lighting:GetAttribute(PRESET_SHADOWS_ATTRIBUTE)
+	if PresetShadows == nil then
+		PresetShadows = true
+	end
+
+	Lighting.GlobalShadows = PresetShadows and SettingsConfig.Read(Players.LocalPlayer, "Shadows") == true
+end
 
 function LightLoader:Apply(Settings)
 	if Settings:IsA("Configuration") and Settings:GetAttribute("Ambient") ~= nil then
@@ -27,7 +44,8 @@ function LightLoader:Apply(Settings)
 		Lighting.ColorShift_Top = Settings:GetAttribute("ColorShift_Top")
 		Lighting.EnvironmentDiffuseScale = Settings:GetAttribute("EnvironmentDiffuseScale")
 		Lighting.EnvironmentSpecularScale = Settings:GetAttribute("EnvironmentSpecularScale")
-		Lighting.GlobalShadows = Settings:GetAttribute("GlobalShadows")
+		Lighting:SetAttribute(PRESET_SHADOWS_ATTRIBUTE, Settings:GetAttribute("GlobalShadows") == true)
+		LightLoader.ApplyShadows()
 		Lighting.OutdoorAmbient = Settings:GetAttribute("OutdoorAmbient")
 		Lighting.ShadowSoftness = Settings:GetAttribute("ShadowSoftness")
 
