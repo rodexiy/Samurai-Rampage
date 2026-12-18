@@ -1,5 +1,6 @@
 -- Worker of the ocean wave actor pool. Moves the ocean bones OceanWaveController gives it: the wave offsets are
--- worked out in parallel, then written in a single serial phase.
+-- worked out in parallel, then written in a single serial phase. Surface is any one tile: they all move and turn
+-- together.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -16,6 +17,8 @@ local Session = 0
 local Surface: BasePart? = nil
 local Origin = Vector3.zero
 local Bones: { Bone } = {}
+-- How much of the wave each bone takes: 0 at the ocean's edge, where it meets the flat water
+local Fades: { number } = {}
 local Sample: Sampler? = nil
 
 -- Indices into Bones: near ones update every NearInterval seconds, far ones every FarInterval
@@ -43,7 +46,7 @@ local function Collect(Indices: { number }, Time: number, Offset: Vector3, Frame
 
 	for _, Index in Indices do
 		table.insert(WriteIndices, Index)
-		table.insert(WriteTransforms, CFrame.new(Frame:VectorToObjectSpace(Displacements[Index])))
+		table.insert(WriteTransforms, CFrame.new(Frame:VectorToObjectSpace(Displacements[Index] * Fades[Index])))
 	end
 end
 
@@ -110,13 +113,21 @@ end
 
 Actor:BindToMessage(
 	"Setup",
-	function(NewSession: number, NewSurface: BasePart, NewOrigin: Vector3, NewBones: { Bone }, Positions: { Vector3 })
+	function(
+		NewSession: number,
+		NewSurface: BasePart,
+		NewOrigin: Vector3,
+		NewBones: { Bone },
+		Positions: { Vector3 },
+		NewFades: { number }
+	)
 		Clear()
 
 		Session = NewSession
 		Surface = NewSurface
 		Origin = NewOrigin
 		Bones = NewBones
+		Fades = NewFades
 		Sample = if #Positions > 0 then WaveFunction:CreateDisplacementSampler(Positions) else nil
 	end
 )

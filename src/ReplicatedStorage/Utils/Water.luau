@@ -48,8 +48,9 @@ function Water.GetWaveSurfaceY(Position: Vector3, Depth: number, Ground: Raycast
 	local RestY = OceanRestY
 	if RestY == nil then
 		local Ocean = ReplicatedFirst:FindFirstChild("Ocean")
-		local Surface = Ocean and Ocean:FindFirstChild("HighQuality")
-		if not Ocean or not Ocean:IsA("Model") or not Surface or not Surface:IsA("BasePart") then
+		local Tiles = Ocean and Ocean:FindFirstChild("Tiles")
+		local Surface = Tiles and Tiles:FindFirstChildWhichIsA("BasePart")
+		if not Ocean or not Ocean:IsA("Model") or not Surface then
 			return nil
 		end
 		RestY = WaveFunction.OceanPivotY + Surface.Position.Y - Ocean:GetPivot().Position.Y
