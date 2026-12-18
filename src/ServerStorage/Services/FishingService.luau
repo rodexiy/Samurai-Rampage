@@ -27,6 +27,8 @@ export type ReelResult = "Hooked" | "ReeledIn" | "None"
 
 local BLOCKING_ATTRIBUTES = { "Died", "Downed", "Ragdoll", "Mounted", "Carried", "PostureBreak", "InCell", "InLabor" }
 local STOP_ATTRIBUTES = { "Died", "Downed", "Ragdoll", "Mounted", "Carried", "InWater" }
+local ANIMATED_ROD_PART_NAME = "StylizedFishingRod"
+local ANIMATED_ROD_GRIP = CFrame.new(-0.160919189, -0.971358061, -2.32939148) * CFrame.Angles(0, math.pi, 0)
 
 local Sessions: { [Player]: Session } = {}
 local NextToken = 0
@@ -263,8 +265,24 @@ function FishingService.Client:Stop(Player: Player)
 	self.Server:Stop(Player)
 end
 
--- The rod's animations pose a joint named after the rod mesh under the Right Arm, so the rod is
--- held by a Motor6D of that name instead of the default tool grip.
+local function UnrigRod(Character: Model, Rod: Tool?)
+	local Arm = Character:FindFirstChild("Right Arm")
+	local Motor = Arm and Arm:FindFirstChild(ANIMATED_ROD_PART_NAME)
+	if not Motor or not Motor:IsA("Motor6D") then
+		return
+	end
+
+	local AnimatedPart = Motor.Part1
+	if Rod and (not AnimatedPart or AnimatedPart.Parent ~= Rod) then
+		return
+	end
+
+	Motor:Destroy()
+	if AnimatedPart then
+		AnimatedPart:Destroy()
+	end
+end
+
 local function RigRod(Character: Model, Rod: Tool)
 	local Arm = Character:FindFirstChild("Right Arm")
 	local Mesh = Rod:FindFirstChild(FishingConfig.RodPartName)
@@ -272,25 +290,33 @@ local function RigRod(Character: Model, Rod: Tool)
 		return
 	end
 
-	local Old = Arm:FindFirstChild(FishingConfig.RodPartName)
-	if Old then
-		Old:Destroy()
-	end
+	UnrigRod(Character)
+
+	-- The animation poses target this part and its original grip. The visible rod follows via
+	-- a weld offset that keeps its own resting position and orientation.
+	local AnimatedPart = Instance.new("Part")
+	AnimatedPart.Name = ANIMATED_ROD_PART_NAME
+	AnimatedPart.Size = Vector3.one * 0.1
+	AnimatedPart.Transparency = 1
+	AnimatedPart.CanCollide = false
+	AnimatedPart.CanTouch = false
+	AnimatedPart.CanQuery = false
+	AnimatedPart.Massless = true
+	AnimatedPart.CFrame = Arm.CFrame * ANIMATED_ROD_GRIP
+
+	local Weld = Instance.new("Weld")
+	Weld.Part0 = AnimatedPart
+	Weld.Part1 = Mesh
+	Weld.C0 = ANIMATED_ROD_GRIP:ToObjectSpace(FishingConfig.RodGrip)
+	Weld.Parent = AnimatedPart
+	AnimatedPart.Parent = Rod
 
 	local Motor = Instance.new("Motor6D")
-	Motor.Name = FishingConfig.RodPartName
+	Motor.Name = ANIMATED_ROD_PART_NAME
 	Motor.Part0 = Arm
-	Motor.Part1 = Mesh
-	Motor.C0 = FishingConfig.RodGrip
+	Motor.Part1 = AnimatedPart
+	Motor.C0 = ANIMATED_ROD_GRIP
 	Motor.Parent = Arm
-end
-
-local function UnrigRod(Character: Model)
-	local Arm = Character:FindFirstChild("Right Arm")
-	local Motor = Arm and Arm:FindFirstChild(FishingConfig.RodPartName)
-	if Motor then
-		Motor:Destroy()
-	end
 end
 
 local function WatchRodEquip(Character: Model)
@@ -301,9 +327,14 @@ local function WatchRodEquip(Character: Model)
 	end)
 	Character.ChildRemoved:Connect(function(Child: Instance)
 		if Child:IsA("Tool") and Child.Name == FishingConfig.ToolName then
-			UnrigRod(Character)
+			UnrigRod(Character, Child)
 		end
 	end)
+
+	local Rod = GetRod(Character)
+	if Rod then
+		RigRod(Character, Rod)
+	end
 end
 
 local function WatchPlayer(Player: Player)

@@ -65,9 +65,6 @@ local ChargeStartedAt = 0
 local Minigame: FishingMinigame.State? = nil
 local FishName: string? = nil
 local ReelSound: AudioPlayer? = nil
--- Whether the fish has been inside the bar, and whether it left it after that.
-local EnteredBar = false
-local LeftBar = false
 local Busy = false
 -- Bumped whenever fishing resets, so late replies from the server are ignored.
 local Generation = 0
@@ -211,32 +208,11 @@ local function ShowBite()
 	end
 end
 
-local function PlayResultSound(Caught: boolean, Perfect: boolean)
-	if not Caught then
-		PlaySound("Bad")
-		return
-	end
-
-	PlaySound("Catch")
-	if Perfect then
-		PlaySound("Perfect")
-	end
-end
-
-local function TrackBar(State: FishingMinigame.State)
-	if State.InBar then
-		EnteredBar = true
-	elseif EnteredBar then
-		LeftBar = true
-	end
-end
-
 local function FinishMinigame(Result: FishingMinigame.Result)
 	RunService:UnbindFromRenderStep(RENDER_STEP)
 	StopReelSound()
 	Phase = "Result"
 	local Caught = Result == "Caught"
-	local Perfect = not LeftBar
 	local Name = FishName
 	local Current = Generation
 
@@ -254,7 +230,7 @@ local function FinishMinigame(Result: FishingMinigame.Result)
 	end
 	FishingUIController:CloseMinigame()
 	FishingUIController:ShowResult(Accepted, Name)
-	PlayResultSound(Accepted, Perfect)
+	PlaySound(if Accepted then "Catch" else "Bad")
 
 	task.delay(RESULT_HOLD, function()
 		if Current == Generation then
@@ -272,7 +248,6 @@ local function StepMinigame(DeltaTime: number)
 	local Holding = MobileHolding or UseAction:GetState() == true
 	FishingMinigame.Step(State, DeltaTime, Holding)
 	FishingUIController:UpdateMinigame(State)
-	TrackBar(State)
 	if ReelSound then
 		ReelSound.Volume = if Holding then 1 else 0
 	end
@@ -298,8 +273,6 @@ local function StartMinigame(Name: string)
 	FishName = Name
 	local State = FishingMinigame.new(Fish)
 	Minigame = State
-	EnteredBar = false
-	LeftBar = false
 	ReelSound = PlaySound("Reel", true)
 	ReelSound.Volume = 0
 	FishingUIController:SetAlert(false)
@@ -392,9 +365,6 @@ end
 local function Reel()
 	Busy = true
 	local Current = Generation
-	if Phase == "Bite" then
-		PlaySound("ShakeClick")
-	end
 
 	local Result, Name = FishingService:Reel()
 	if Current ~= Generation then

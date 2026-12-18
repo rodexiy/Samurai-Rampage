@@ -16,30 +16,26 @@ export type Fish = {
 
 export type Phase = "Waiting" | "Bite" | "Reeling"
 
-export type SoundName = "Cast" | "Splash" | "Reel" | "Bad" | "Perfect" | "ShakePop" | "ShakeClick" | "Catch"
+export type SoundName = "Cast" | "Splash" | "Reel" | "Bad" | "ShakePop" | "Catch"
 
 -- Cast: the rod is thrown. Splash: the bobber lands. Reel: loops while holding in the minigame.
--- ShakePop: a fish bites. ShakeClick: the fish is hooked. Catch / Perfect / Bad: the minigame
--- ends caught / caught without the fish ever leaving the bar / escaped.
+-- ShakePop: a fish bites. Catch: the catch is confirmed. Bad: the catch fails.
 local Sounds: { read [SoundName]: string } = {
-	Cast = "rbxassetid://119135010875996",
-	Splash = "rbxassetid://9125703162",
-	Reel = "rbxassetid://79404754846319",
-	Bad = "rbxassetid://89595839127625",
-	Perfect = "rbxassetid://124743961969068",
-	ShakePop = "rbxassetid://114423989561011",
-	ShakeClick = "rbxassetid://135202593848667",
-	Catch = "rbxassetid://86740905540872",
+	Cast = "rbxassetid://87102506273005",
+	Splash = "rbxassetid://9125702803",
+	Reel = "rbxassetid://95763461069627",
+	Bad = "rbxasetid://89595839127625",
+	ShakePop = "rbxassetid://125284540530211",
+	Catch = "rbxassetid://124279162156159",
 }
 FishingConfig.Sounds = Sounds
 
 FishingConfig.ToolName = "FishingRod"
--- The rod mesh inside the tool. Its animations pose a joint of this name under the Right Arm,
--- and its "End" attachment is where the line leaves the rod.
-FishingConfig.RodPartName = "StylizedFishingRod"
+-- The visible rod part holds the attachment where the line leaves the rod.
+FishingConfig.RodPartName = "Main"
 FishingConfig.LineAttachmentName = "End"
--- The rod joint's C0 relative to the Right Arm, taken from the rig the animations were made on.
-FishingConfig.RodGrip = CFrame.new(-0.160919189, -0.971358061, -2.32939148) * CFrame.Angles(0, math.pi, 0)
+-- The visible rod part's resting transform relative to the Right Arm.
+FishingConfig.RodGrip = CFrame.new(-0.160919189, -0.971358061, 0) * CFrame.Angles(math.rad(90), 0, math.rad(90))
 
 FishingConfig.Cast = {
 	MinDistance = 8,
