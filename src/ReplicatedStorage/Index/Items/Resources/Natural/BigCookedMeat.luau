@@ -8,6 +8,7 @@ return {
 	HungerRestore = 60,
 
 	RecipeType = "FirePit",
+	CookingTime = 30,
 	CraftingRequirements = { ["Big Raw Meat"] = 1 },
 	UsesCookingPot = true,
 }

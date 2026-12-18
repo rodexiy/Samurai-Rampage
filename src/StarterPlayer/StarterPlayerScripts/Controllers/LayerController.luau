@@ -1,6 +1,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
@@ -37,6 +38,8 @@ type Listener = (...any) -> ()
 
 local LocalPlayer = Players.LocalPlayer
 local AudioController
+local BUBBLE_ANCHOR_NAME = "LayerBubbleAnchor"
+local HIDDEN_BUBBLE_OFFSET = Vector3.new(0, -10000, 0)
 
 local Rules: { Rule } = {
 	{ Class = "BasePart", Property = "LocalTransparencyModifier", Value = 1 },
@@ -58,6 +61,7 @@ local Rules: { Rule } = {
 
 local States: { [Instance]: EntityState } = {}
 local LinkedOwners: { [Instance]: Instance } = {}
+local BubbleAnchors: { [Instance]: Attachment } = {}
 local LocalLayer = LayerUtil.PublicLayerId
 
 local VisibilityListeners: { Listener } = {}
@@ -195,6 +199,11 @@ local function SetHidden(State: EntityState, Hidden: boolean)
 	end
 	State.Hidden = Hidden
 
+	local BubbleAnchor = BubbleAnchors[State.Entity]
+	if BubbleAnchor then
+		BubbleAnchor.Position = if Hidden then HIDDEN_BUBBLE_OFFSET else Vector3.zero
+	end
+
 	if Hidden then
 		for _, Root in GetRoots(State) do
 			HideRoot(State, Root)
@@ -317,7 +326,31 @@ local function WatchPlayer(Player: Player)
 	local function TrackCharacter(Character: Model)
 		Track(Character)
 
+		local function UpdateBubbleAnchor()
+			local PreviousAnchor = BubbleAnchors[Character]
+			if PreviousAnchor then
+				PreviousAnchor:Destroy()
+				BubbleAnchors[Character] = nil
+			end
+
+			local Root = Character.PrimaryPart
+			if not Root then
+				return
+			end
+
+			local Anchor = Instance.new("Attachment")
+			Anchor.Name = BUBBLE_ANCHOR_NAME
+			if Character ~= LocalPlayer.Character and not LayerUtil.CanLayerSee(LocalLayer, Character) then
+				Anchor.Position = HIDDEN_BUBBLE_OFFSET
+			end
+			Anchor.Parent = Root
+			BubbleAnchors[Character] = Anchor
+		end
+
+		Character:GetPropertyChangedSignal("PrimaryPart"):Connect(UpdateBubbleAnchor)
+		UpdateBubbleAnchor()
 		Character.Destroying:Connect(function()
+			BubbleAnchors[Character] = nil
 			Untrack(Character)
 		end)
 	end
@@ -390,6 +423,12 @@ function LayerController.KnitStart()
 	Players.PlayerAdded:Connect(WatchPlayer)
 	for _, Player in Players:GetPlayers() do
 		WatchPlayer(Player)
+	end
+
+	-- Native chat keeps delivering messages while the overhead bubble follows this local anchor.
+	local BubbleChat = TextChatService:FindFirstChildWhichIsA("BubbleChatConfiguration")
+	if BubbleChat then
+		BubbleChat.AdorneeName = BUBBLE_ANCHOR_NAME
 	end
 end
 

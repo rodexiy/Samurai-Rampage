@@ -11,6 +11,9 @@ local FirePitService = Knit.CreateService({
 	Name = "FirePitService",
 	Client = {
 		OpenCooking = Knit.CreateSignal(),
+		Cook = Knit.CreateSignal(),
+		Collect = Knit.CreateSignal(),
+		Relight = Knit.CreateSignal(),
 	},
 })
 
@@ -19,11 +22,20 @@ local ASH_TIME = 5 * 60
 local RAIN_TIME = 10
 local CHECK_INTERVAL = 0.5
 local ASH_SURFACE_OFFSET = 0.2
+local MAX_COOKING_ITEMS = 3
 
-type FirePitState = { Lit: boolean, ExpiresAt: number, RainSince: number? }
+type FirePitState = {
+	Lit: boolean,
+	ExpiresAt: number,
+	RainSince: number?,
+	CookingItems: Folder,
+	Prompt: ProximityPrompt,
+}
+type CookingRecipe = { Name: string, CookingTime: number?, UsesCookingPot: boolean? }
 
 local FirePits: { [Model]: FirePitState } = {}
 local FirePitsByOwner: { [number]: Model } = {}
+local Collecting: { [Folder]: boolean } = {}
 local FirePitFolder: Folder
 local CheckingFirePits = false
 local SkyParams = RaycastParams.new()
@@ -32,6 +44,10 @@ local InventoryService
 local WeatherService
 local AlertService
 local LayerService
+local CraftingService
+local DataService
+local ItemService
+local QuestService
 
 local function GetUsableCharacter(Player: Player): Model?
 	local Character = Player.Character
@@ -54,8 +70,36 @@ local function Extinguish(FirePit: Model, State: FirePitState, Now: number)
 	State.ExpiresAt = Now + ASH_TIME
 	State.RainSince = nil
 
+	local ServerTime = workspace:GetServerTimeNow()
+	for _, Item in State.CookingItems:GetChildren() do
+		local ReadyAt = Item:GetAttribute("ReadyAt") :: number?
+		if ReadyAt and ReadyAt > ServerTime then
+			Item:SetAttribute("Remaining", ReadyAt - ServerTime)
+			Item:SetAttribute("ReadyAt", nil)
+		end
+	end
+
+	State.Prompt.ActionText = "Open"
 	FirePit:SetAttribute("HasAsh", true)
 	FirePit:SetAttribute("Lit", false)
+end
+
+local function Relight(FirePit: Model, State: FirePitState)
+	State.Lit = true
+	State.ExpiresAt = os.clock() + BURN_TIME
+	State.RainSince = nil
+
+	local ServerTime = workspace:GetServerTimeNow()
+	for _, Item in State.CookingItems:GetChildren() do
+		local Remaining = Item:GetAttribute("Remaining") :: number?
+		if Remaining then
+			Item:SetAttribute("ReadyAt", ServerTime + Remaining)
+			Item:SetAttribute("Remaining", nil)
+		end
+	end
+
+	State.Prompt.ActionText = "Cook"
+	FirePit:SetAttribute("Lit", true)
 end
 
 local function CheckFirePits()
@@ -102,6 +146,10 @@ function FirePitService:CanUse(Player: Player, Target: Model?): boolean
 		return false
 	end
 
+	if not LayerService:CanInteract(Player, Target) then
+		return false
+	end
+
 	local State = FirePits[Target]
 	local Character = GetUsableCharacter(Player)
 	local Root = Character and Character.PrimaryPart
@@ -121,21 +169,82 @@ function FirePitService:CanUse(Player: Player, Target: Model?): boolean
 	return workspace:Raycast(Root.Position, Direction, Params) == nil
 end
 
-function FirePitService:OnCrafted(FirePit: Model, UsesCookingPot: boolean)
+function FirePitService:StartCooking(
+	Player: Player,
+	Target: Model?,
+	Recipe: CookingRecipe,
+	Requirements: { [string]: number }
+): boolean
+	local Duration = Recipe.CookingTime
+	local RawItemName, RawAmount = next(Requirements)
+	if not Duration or Duration <= 0 or not RawItemName or RawAmount ~= 1 or next(Requirements, RawItemName) then
+		return false
+	end
+
+	if not Target or not self:CanUse(Player, Target) then
+		AlertService:AlertPlayer(Player, "Get closer to a fire pit to cook.", "Warn")
+		return false
+	end
+
+	local FirePit = Target :: Model
 	local State = FirePits[FirePit]
-	if not State then
+	if not State.Lit or os.clock() >= State.ExpiresAt then
+		AlertService:AlertPlayer(Player, "Relight the fire pit to cook.", "Warn")
+		return false
+	end
+	if #State.CookingItems:GetChildren() >= MAX_COOKING_ITEMS then
+		AlertService:AlertPlayer(Player, "The fire pit is full. Pick up an item to make room.", "Warn")
+		return false
+	end
+
+	local Item = Instance.new("Folder")
+	Item.Name = Recipe.Name
+	Item:SetAttribute("RawItemName", RawItemName)
+	Item:SetAttribute("Duration", Duration)
+	Item:SetAttribute("ReadyAt", workspace:GetServerTimeNow() + Duration)
+	Item.Parent = State.CookingItems
+
+	InventoryService:RemoveItemFromPlayer(Player, RawItemName, 1)
+
+	State.ExpiresAt = os.clock() + BURN_TIME
+	if Recipe.UsesCookingPot then
+		FirePit:SetAttribute("HasPot", true)
+	end
+	return true
+end
+
+function FirePitService:Collect(Player: Player, FirePit: Model, Item: Folder)
+	if not self:CanUse(Player, FirePit) then
 		return
 	end
 
-	State.Lit = true
-	State.ExpiresAt = os.clock() + BURN_TIME
-	FirePit:SetAttribute("Lit", true)
-	if UsesCookingPot then
-		FirePit:SetAttribute("HasPot", true)
+	local State = FirePits[FirePit]
+	if typeof(Item) ~= "Instance" or not Item:IsA("Folder") or Item.Parent ~= State.CookingItems or Collecting[Item] then
+		return
+	end
+
+	if not DataService:GetData(Player) then
+		return
+	end
+
+	local ReadyAt = Item:GetAttribute("ReadyAt") :: number?
+	local IsCooked = ReadyAt ~= nil and ReadyAt <= workspace:GetServerTimeNow()
+	local ItemName = if IsCooked then Item.Name else Item:GetAttribute("RawItemName") :: string
+	Collecting[Item] = true
+	local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemName, 1))
+	Collecting[Item] = nil
+	if Added == 0 then
+		AlertService:AlertPlayer(Player, "Not enough backpack space to collect this item.", "Warn")
+		return
+	end
+
+	Item:Destroy()
+	if IsCooked then
+		QuestService:CallQuestFunction(Player, "CraftItem", ItemName, Added, FirePitPlacement.RecipeType)
 	end
 end
 
-local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): Model
+local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): (Model, FirePitState)
 	local FirePit = FirePitPlacement.GetTemplate():Clone()
 	FirePit.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	FirePit:PivotTo(Pivot)
@@ -171,6 +280,10 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): Model
 	PromptPart.Parent = FirePit
 	FirePit.PrimaryPart = PromptPart
 
+	local CookingItems = Instance.new("Folder")
+	CookingItems.Name = "CookingItems"
+	CookingItems.Parent = FirePit
+
 	local Prompt = Instance.new("ProximityPrompt")
 	Prompt.ObjectText = "Fire Pit"
 	Prompt.ActionText = "Cook"
@@ -178,9 +291,11 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): Model
 	Prompt.KeyboardKeyCode = Enum.KeyCode.F
 	Prompt.MaxActivationDistance = FirePitPlacement.UseDistance
 	Prompt.Triggered:Connect(function(Player: Player)
-		if LayerService:CanInteract(Player, FirePit) and FirePitService:CanUse(Player, FirePit) then
-			FirePitService.Client.OpenCooking:Fire(Player, FirePit)
+		if not FirePitService:CanUse(Player, FirePit) then
+			return
 		end
+
+		FirePitService.Client.OpenCooking:Fire(Player, FirePit)
 	end)
 	Prompt.Parent = FirePit
 
@@ -191,7 +306,7 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): Model
 		end
 	end)
 	CollectionService:AddTag(FirePit, FirePitPlacement.Tag)
-	return FirePit
+	return FirePit, { Lit = true, ExpiresAt = os.clock() + BURN_TIME, CookingItems = CookingItems, Prompt = Prompt }
 end
 
 function FirePitService:Place(Player: Player)
@@ -217,12 +332,12 @@ function FirePitService:Place(Player: Player)
 		return
 	end
 
-	local FirePit = CreateFirePit(Pivot, OwnerUserId)
+	local FirePit, State = CreateFirePit(Pivot, OwnerUserId)
 	InventoryService:RemoveItemFromPlayer(Player, Stack.Name, 1, false, StackId)
 
 	PreviousFirePit = FirePitsByOwner[OwnerUserId]
 	FirePitsByOwner[OwnerUserId] = FirePit
-	FirePits[FirePit] = { Lit = true, ExpiresAt = os.clock() + BURN_TIME }
+	FirePits[FirePit] = State
 	FirePit.Parent = FirePitFolder
 	if PreviousFirePit then
 		FirePits[PreviousFirePit] = nil
@@ -239,10 +354,37 @@ function FirePitService.KnitInit()
 	WeatherService = Knit.GetService("WeatherService")
 	AlertService = Knit.GetService("AlertService")
 	LayerService = Knit.GetService("LayerService")
+	CraftingService = Knit.GetService("CraftingService")
+	DataService = Knit.GetService("DataService")
+	ItemService = Knit.GetService("ItemService")
+	QuestService = Knit.GetService("QuestService")
 
 	FirePitFolder = Instance.new("Folder")
 	FirePitFolder.Name = "FirePits"
 	FirePitFolder.Parent = workspace
+end
+
+function FirePitService.KnitStart()
+	FirePitService.Client.Cook:Connect(function(Player: Player, FirePit: Model, Recipe: string)
+		if typeof(Recipe) == "string" then
+			CraftingService:Craft(Player, Recipe, 1, FirePitPlacement.RecipeType, nil, FirePit)
+		end
+	end)
+
+	FirePitService.Client.Collect:Connect(function(Player: Player, FirePit: Model, Item: Folder)
+		FirePitService:Collect(Player, FirePit, Item)
+	end)
+
+	FirePitService.Client.Relight:Connect(function(Player: Player, FirePit: Model)
+		if not FirePitService:CanUse(Player, FirePit) then
+			return
+		end
+
+		local State = FirePits[FirePit]
+		if not State.Lit then
+			Relight(FirePit, State)
+		end
+	end)
 end
 
 return FirePitService

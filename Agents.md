@@ -26,6 +26,12 @@
 ## Scalability
 - Consider possible reuse of functions, types and structures when implementing new features. Create new services to make the code easier to reuse and scale.
 
+## UI
+- Build the ui in the studio instead of creating it by scripts when the game loads
+- Dont use UI Scale preffer to set the Size property
+- Scale text with the UITextSizeConstraint
+- Use stroke with the ScaledSize in the StrokeSizingMode
+
 ## Type Checking
 - Declare the types of function parameters and return types
 - Typecast the result of `WaitForChild` and `FindFirstChild` to the appropriate subclass when it will later be used to access a property or method not defined on `Instance`.

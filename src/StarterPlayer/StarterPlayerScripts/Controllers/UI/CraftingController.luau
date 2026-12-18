@@ -1,7 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 
 local CraftingController = Knit.CreateController({
 	Name = "CraftingController",
@@ -11,7 +10,6 @@ local Player = Players.LocalPlayer
 local Items = require(ReplicatedStorage.Shared.Index.Items)
 
 local CraftingService
-local FirePitService
 local InventoryService
 local InventoryController
 local HotbarController
@@ -40,14 +38,6 @@ local Stations = {
 		UnselectedColor = Color3.fromRGB(28, 28, 28),
 		DisabledColor = Color3.fromRGB(62, 62, 62),
 	},
-	FirePit = {
-		MenuName = "Fire Pit",
-		RecipeType = FirePitPlacement.RecipeType,
-		Action = "cook",
-		EmptyText = "Choose a recipe from the list to see its ingredients.",
-		SelectedColor = Color3.fromRGB(130, 82, 46),
-		UnselectedColor = Color3.fromRGB(48, 38, 32),
-	},
 }
 
 local QuantityOptions = {
@@ -58,10 +48,6 @@ local QuantityOptions = {
 }
 
 local RecipeCategories = {
-	Cooking = {
-		Name = "COOKING RECIPES",
-		Order = 1,
-	},
 	Resource = {
 		Name = "CRAFTING MATERIALS",
 		Order = 1,
@@ -89,8 +75,7 @@ local function ClearGenerated(Container: Instance, Template: Instance?)
 end
 
 local function GetRecipeCategory(Recipe)
-	local Category = if Recipe.RecipeType == FirePitPlacement.RecipeType then "Cooking" else Recipe.Class
-	return RecipeCategories[Category] or {
+	return RecipeCategories[Recipe.Class] or {
 		Name = "OTHER",
 		Order = 5,
 	}
@@ -370,7 +355,7 @@ function CraftingController:RefreshRecipeDetails(Station: any)
 	end
 
 	Station.Status.Text = if CanCraft
-		then "You can " .. (Station.Action or "craft") .. " " .. tostring(MaxCraftable) .. " batch(es)."
+		then "You can craft " .. tostring(MaxCraftable) .. " batch(es)."
 		elseif MaxCraftable > 0 then "Not enough materials for this quantity."
 		else "Missing materials or no inventory space."
 end
@@ -490,8 +475,7 @@ function CraftingController:BindStation(Menus: Instance, Station: any)
 			Station.SelectedRecipe.Name,
 			Station.SelectedAmount,
 			Station.RecipeType,
-			Station.SelectedRequirementOptions,
-			Station.Target
+			Station.SelectedRequirementOptions
 		)
 	end)
 
@@ -499,12 +483,6 @@ function CraftingController:BindStation(Menus: Instance, Station: any)
 		if Station.Gui.Enabled then
 			self:RefreshInventory()
 			self:RefreshRecipes(Station)
-		else
-			if Station.TargetConnection then
-				Station.TargetConnection:Disconnect()
-				Station.TargetConnection = nil
-			end
-			Station.Target = nil
 		end
 	end)
 end
@@ -518,29 +496,8 @@ function CraftingController:BindUI()
 	end
 end
 
-function CraftingController:OpenFirePit(Target: Model)
-	local Station = Stations.FirePit
-	if not Target or not Target:IsDescendantOf(workspace) or Station.Gui.Enabled then
-		return
-	end
-
-	Station.Target = Target
-	MenuController:OpenMenu(Station.MenuName)
-	if not Station.Gui.Enabled then
-		Station.Target = nil
-		return
-	end
-
-	Station.TargetConnection = Target.AncestryChanged:Connect(function()
-		if not Target:IsDescendantOf(workspace) then
-			MenuController:CloseMenu(Station.MenuName)
-		end
-	end)
-end
-
 function CraftingController.KnitInit()
 	CraftingService = Knit.GetService("CraftingService")
-	FirePitService = Knit.GetService("FirePitService")
 	InventoryService = Knit.GetService("InventoryService")
 	InventoryController = Knit.GetController("InventoryController")
 	HotbarController = Knit.GetController("HotbarController")
@@ -549,16 +506,6 @@ end
 
 function CraftingController.KnitStart()
 	CraftingController:BindUI()
-
-	FirePitService.OpenCooking:Connect(function(Target: Model)
-		CraftingController:OpenFirePit(Target)
-	end)
-	Player.CharacterRemoving:Connect(function()
-		local Station = Stations.FirePit
-		if Station.Gui.Enabled then
-			MenuController:CloseMenu(Station.MenuName)
-		end
-	end)
 
 	InventoryService.InventoryUpdated:Connect(function(Entries: { InventoryEntry })
 		CraftingController:ReceiveInventory(Entries)

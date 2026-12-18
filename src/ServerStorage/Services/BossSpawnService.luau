@@ -11,23 +11,23 @@ local AIService
 local IsDev = game.GameId == 9047199245
 
 local Bosses = {
-	{
-		Name = "Hanzo",
-		Runner = "Bandit",
-		Config = "Hanzo",
+	-- {
+	-- 	Name = "Hanzo",
+	-- 	Runner = "Bandit",
+	-- 	Config = "Hanzo",
 
-		SpawnTime = { 0 },
-		SpawnLocation = CFrame.new(-125.963, 90.951, 196.373) * CFrame.Angles(0, math.rad(90), 0),
-	},
+	-- 	SpawnTime = { 0 },
+	-- 	SpawnLocation = CFrame.new(-125.963, 90.951, 196.373) * CFrame.Angles(0, math.rad(90), 0),
+	-- },
 
-	{
-		Name = "Yamarashi",
-		Runner = "Yamarashi",
-		Config = "Yamarashi",
+	-- {
+	-- 	Name = "Yamarashi",
+	-- 	Runner = "Yamarashi",
+	-- 	Config = "Yamarashi",
 
-		SpawnTime = { 10 },
-		SpawnLocation = CFrame.new(-2004.175, 30.801, -926.825) * CFrame.Angles(0, math.rad(180), 0),
-	},
+	-- 	SpawnTime = { 10 },
+	-- 	SpawnLocation = CFrame.new(-2004.175, 30.801, -926.825) * CFrame.Angles(0, math.rad(180), 0),
+	-- },
 }
 
 function BossSpawnService:SpawnBoss(Data: { any })

@@ -154,12 +154,6 @@ function CraftingService:Craft(
 		return 0
 	end
 
-	local UsesFirePit = GetRecipeType(ItemData) == FirePitPlacement.RecipeType
-	if UsesFirePit and not FirePitService:CanUse(Player, Target) then
-		AlertService:AlertPlayer(Player, "Get closer to a fire pit to cook.", "Warn")
-		return 0
-	end
-
 	local Requirements, MaxCraftable = ResolveRequirements(Player, ItemData, SelectedOptions, true)
 	if not Requirements then
 		AlertService:AlertPlayer(Player, "Select an option for every material group.", "Error")
@@ -171,6 +165,10 @@ function CraftingService:Craft(
 	if MaxCraftable <= 0 then
 		AlertService:AlertPlayer(Player, "You do not have the required items to craft this item.", "Error")
 		return 0
+	end
+
+	if GetRecipeType(ItemData) == FirePitPlacement.RecipeType then
+		return if FirePitService:StartCooking(Player, Target, ItemData, Requirements) then 1 else 0
 	end
 
 	local Amount = if RequestedAmount == "All"
@@ -192,10 +190,7 @@ function CraftingService:Craft(
 	end
 
 	local CraftedAmount = AmountPerCraft * Amount
-	local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemToCraft, CraftedAmount))
-	if UsesFirePit and Added > 0 then
-		FirePitService:OnCrafted(Target :: Model, ItemData.UsesCookingPot == true)
-	end
+	InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemToCraft, CraftedAmount))
 	QuestService:CallQuestFunction(Player, "CraftItem", ItemToCraft, CraftedAmount, RecipeType)
 	-- AlertService:AlertPlayer(
 	-- 	Player,
@@ -226,6 +221,7 @@ function CraftingService:GetAvailableRecipes(Player: Player, RecipeType: string?
 		table.insert(Recipes, {
 			AmountPerCraft = ItemData.AmountPerCraft or 1,
 			Class = ItemData.Class,
+			CookingTime = ItemData.CookingTime,
 			CraftingRequirements = ItemData.CraftingRequirements,
 			Description = ItemData.Description,
 			DisplayName = ItemData.DisplayName or ItemData.Name,

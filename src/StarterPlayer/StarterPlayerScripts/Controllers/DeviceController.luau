@@ -144,6 +144,20 @@ function DeviceController:RegisterAction(ActionName: string, Name: string, Posit
 	end
 end
 
+function DeviceController:SetActionLabel(ActionName: string, Name: string)
+	local Binding = BoundActions[ActionName]
+	if not Binding then
+		return
+	end
+
+	Binding.Name = Name
+	local Action = content:FindFirstChild(ActionName)
+	local Label = Action and Action:FindFirstChild("ActionName") :: TextLabel?
+	if Label then
+		Label.Text = Name
+	end
+end
+
 function DeviceController:BindJumpAction(ActionName: string, Callback: (Enum.UserInputState) -> ())
 	JumpActions[ActionName] = Callback
 end

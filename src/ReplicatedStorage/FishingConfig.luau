@@ -71,8 +71,6 @@ FishingConfig.Minigame = {
 	StartProgress = 0.3,
 	GainPerSecond = 0.12,
 	LossPerSecond = 0.18,
-	-- Size of the fish icon as a share of the track. The fish counts as inside the bar by its center.
-	FishSize = 0.1,
 }
 
 -- The server refuses a catch reported faster than a perfect run allows, minus this margin.

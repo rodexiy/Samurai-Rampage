@@ -7,7 +7,7 @@ local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local FishingMinigame = require(ReplicatedStorage.Shared.FishingMinigame)
 
--- The local player's fishing rod. One use button drives everything:
+-- The local player's fishing rod. The fishing action drives the whole sequence:
 --   hold and release to cast, press while waiting to reel in, press on a bite to hook the fish,
 --   then hold to raise the green bar during the minigame.
 -- FishingService decides where the bobber lands, when fish bite and which fish it is; this
@@ -27,6 +27,8 @@ type Tracks = {
 local RENDER_STEP = "FishingMinigame"
 local CHARGE_STEP = "FishingCharge"
 local INPUT_PRIORITY = 2000
+local MOBILE_ACTION = "FishingCast"
+local MOBILE_POSITION = UDim2.fromScale(0.775, 0.4)
 -- Control hints shown while fishing, over the base hints that show the rod's Cast binding.
 local HINT_CONTEXT = "Fishing"
 local HINT_PRIORITY = 2
@@ -48,9 +50,12 @@ local FishingUIController
 local ControlHintsController
 local AnimationController
 local AudioController
+local DeviceController
 
 local UseAction: InputAction
 local Context: InputContext
+local MobileInput: (Enum.UserInputState) -> ()
+local MobileHolding = false
 
 local Phase: Phase = "None"
 local Character: Model? = nil
@@ -148,7 +153,8 @@ end
 local function ShowReady()
 	SetControls(nil)
 	FishingUIController:SetHint(nil)
-	FishingUIController:SetUseButton("Cast")
+	DeviceController:BindAction(MOBILE_ACTION, MobileInput, "Cast", MOBILE_POSITION)
+	DeviceController:SetActionLabel(MOBILE_ACTION, "Cast")
 end
 
 local function StopMinigame()
@@ -184,7 +190,7 @@ local function ShowWaiting()
 	FishingUIController:SetAlert(false)
 	SetControls({ Fishing.ReelIn })
 	FishingUIController:SetHint("Waiting for a bite...")
-	FishingUIController:SetUseButton("Reel in")
+	DeviceController:SetActionLabel(MOBILE_ACTION, "Reel in")
 	if Tracks then
 		StopTrack(Tracks.Struggle)
 		if not Tracks.Cast.IsPlaying then
@@ -199,7 +205,7 @@ local function ShowBite()
 	PlaySound("ShakePop")
 	SetControls({ Fishing.Hook }, Fishing.Hook)
 	FishingUIController:SetHint(nil)
-	FishingUIController:SetUseButton("Hook")
+	DeviceController:SetActionLabel(MOBILE_ACTION, "Hook")
 	if Tracks then
 		Tracks.Struggle:Play(FADE)
 	end
@@ -236,7 +242,7 @@ local function FinishMinigame(Result: FishingMinigame.Result)
 
 	SetControls({})
 	FishingUIController:SetHint(nil)
-	FishingUIController:SetUseButton(nil)
+	DeviceController:UnbindAction(MOBILE_ACTION)
 	if Tracks then
 		StopTrack(Tracks.Reel)
 		StopTrack(Tracks.Struggle)
@@ -263,7 +269,7 @@ local function StepMinigame(DeltaTime: number)
 		return
 	end
 
-	local Holding = UseAction:GetState() == true
+	local Holding = MobileHolding or UseAction:GetState() == true
 	FishingMinigame.Step(State, DeltaTime, Holding)
 	FishingUIController:UpdateMinigame(State)
 	TrackBar(State)
@@ -290,16 +296,18 @@ local function StartMinigame(Name: string)
 
 	Phase = "Reeling"
 	FishName = Name
-	Minigame = FishingMinigame.new(Fish)
+	local State = FishingMinigame.new(Fish)
+	Minigame = State
 	EnteredBar = false
 	LeftBar = false
 	ReelSound = PlaySound("Reel", true)
 	ReelSound.Volume = 0
 	FishingUIController:SetAlert(false)
+	FishingUIController:UpdateMinigame(State)
 	FishingUIController:OpenMinigame(Name)
 	SetControls({ Fishing.RaiseBar })
 	FishingUIController:SetHint(nil)
-	FishingUIController:SetUseButton("Reel")
+	DeviceController:SetActionLabel(MOBILE_ACTION, "Reel")
 	if Tracks then
 		StopTrack(Tracks.IdleFishing)
 		Tracks.Reel:Play(FADE)
@@ -384,7 +392,6 @@ end
 local function Reel()
 	Busy = true
 	local Current = Generation
-	FishingUIController:PressUseButton()
 	if Phase == "Bite" then
 		PlaySound("ShakeClick")
 	end
@@ -420,6 +427,30 @@ local function OnReleased()
 	end
 end
 
+MobileInput = function(State: Enum.UserInputState)
+	if State == Enum.UserInputState.Begin then
+		MobileHolding = true
+		if UseAction:GetState() ~= true then
+			OnPressed()
+		end
+	elseif MobileHolding then
+		MobileHolding = false
+		if UseAction:GetState() == true then
+			return
+		end
+
+		if State == Enum.UserInputState.Cancel or Player:GetAttribute("EditingMobileControls")
+			or not DeviceController:IsMobile() or not Rod or Rod.Parent ~= Character or Character ~= Player.Character then
+			if Phase == "Charging" then
+				ResetToReady()
+			end
+			return
+		end
+
+		OnReleased()
+	end
+end
+
 -- Follows the server's view of the session: bites, missed bites and sessions it ended.
 local function OnServerPhase()
 	local ServerPhase = Character and Character:GetAttribute("FishingPhase")
@@ -445,6 +476,7 @@ local function OnUnequipped()
 	ResetToReady()
 	Tracks = nil
 	Context.Enabled = false
+	DeviceController:UnbindAction(MOBILE_ACTION)
 	if WasFishing then
 		FishingService:Stop()
 	end
@@ -474,7 +506,7 @@ local function BindCharacter(NewCharacter: Model)
 	end
 end
 
-local function CreateInput(UseButton: GuiButton)
+local function CreateInput()
 	Context = Instance.new("InputContext")
 	Context.Name = "FishingContext"
 	Context.Priority = INPUT_PRIORITY
@@ -496,13 +528,16 @@ local function CreateInput(UseButton: GuiButton)
 	Gamepad.KeyCode = Enum.KeyCode.ButtonR2
 	Gamepad.Parent = UseAction
 
-	local Touch = Instance.new("InputBinding")
-	Touch.Name = "TouchBinding"
-	Touch.UIButton = UseButton
-	Touch.Parent = UseAction
-
-	UseAction.Pressed:Connect(OnPressed)
-	UseAction.Released:Connect(OnReleased)
+	UseAction.Pressed:Connect(function()
+		if not MobileHolding then
+			OnPressed()
+		end
+	end)
+	UseAction.Released:Connect(function()
+		if not MobileHolding then
+			OnReleased()
+		end
+	end)
 	Context.Parent = Player:WaitForChild("PlayerScripts")
 end
 
@@ -512,12 +547,24 @@ function FishingController.KnitInit()
 	ControlHintsController = Knit.GetController("ControlHintsController")
 	AnimationController = Knit.GetController("AnimationController")
 	AudioController = Knit.GetController("AudioController")
+	DeviceController = Knit.GetController("DeviceController")
 end
 
 function FishingController.KnitStart()
-	CreateInput(FishingUIController:GetUseButton())
+	-- StarterGui is copied when the first character spawns.
+	FishingUIController:BindUI()
+	CreateInput()
+	DeviceController:RegisterAction(MOBILE_ACTION, "Cast", MOBILE_POSITION)
 
 	Player.CharacterAdded:Connect(BindCharacter)
+	Player.CharacterRemoving:Connect(function(OldCharacter: Model)
+		if Character == OldCharacter then
+			Character = nil
+			if Rod then
+				OnUnequipped()
+			end
+		end
+	end)
 	if Player.Character then
 		BindCharacter(Player.Character)
 	end
