@@ -187,7 +187,7 @@ SettingsConfig.Tabs = {
 			{
 				Key = "SmartBone",
 				Label = "Cloth & Hair Physics",
-				Description = "Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close.",
+				Description = "Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close. Off keeps them still for the best performance.",
 				Kind = "Carousel",
 				Default = "High",
 				Options = {

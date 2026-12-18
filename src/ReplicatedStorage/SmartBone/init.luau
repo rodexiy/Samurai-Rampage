@@ -19,6 +19,9 @@ local ColliderObjectClass = require(Components:WaitForChild("Collision"):WaitFor
 
 local ActorRuntime = Dependencies:WaitForChild("Runtime")
 
+-- Objects with this tag are simulated
+local TAG = "SmartBone"
+
 -- Marks the tail bones SmartBone creates at the end of each chain.
 local TAIL_ATTRIBUTE = "SmartBoneTail"
 
@@ -39,6 +42,10 @@ local PoolFolder: Folder? = nil
 
 -- Attribute of the pool folder holding the current key of Config.QUALITY_LEVELS
 local QUALITY_ATTRIBUTE = "Quality"
+
+-- Attribute of the pool folder counting the Starts. Workers ignore objects sent by a Start that has since stopped:
+-- those messages can still be queued when Stop runs, and the bones may be gone by the time they arrive.
+local GENERATION_ATTRIBUTE = "Generation"
 
 local function CopyPasteAttributes(Object1: BasePart, Object2: BasePart)
 	for k, v in Object1:GetAttributes() do
@@ -250,6 +257,12 @@ end
 --- :::
 --- Updates the provided bone tree with all optimizations. Parallel safe.
 function Class:m_UpdateBoneTree(BoneTree: IBoneTree, Delta: number, Quality): boolean
+	-- Bones taken out of the object, like RemoveBones does, cannot be simulated
+	if not BoneTree.Root:IsDescendantOf(BoneTree.RootPart) then
+		BoneTree.Destroyed = true
+		return false
+	end
+
 	BoneTree:UpdateObject(Delta, Quality)
 
 	if BoneTree:ShouldSkip() then
@@ -610,6 +623,89 @@ local function GetLightestWorker(Workers: { IWorker }): IWorker
 	return Lightest
 end
 
+--- @private
+--- Calls OnEnter for every BasePart with the SmartBone tag once it is in the workspace, now or later, and OnLeave
+--- when an entered one is untagged or leaves the DataModel. Templates kept in storage are never on screen, so they
+--- only enter when they reach the workspace. Returns a function that stops watching.
+local function WatchTaggedObjects(OnEnter: (BasePart) -> (), OnLeave: (BasePart) -> ()): () -> ()
+	local Stopped = false
+	local Entered: { [BasePart]: true } = {}
+	local Waiting: { [BasePart]: RBXScriptConnection } = {}
+	local Connections: { RBXScriptConnection } = {}
+
+	local function TryEnter(Object: Instance)
+		if Stopped or not Object:IsA("BasePart") or Entered[Object] or Waiting[Object] then
+			return
+		end
+
+		if Object:IsDescendantOf(workspace) then
+			Entered[Object] = true
+			OnEnter(Object)
+			return
+		end
+
+		Waiting[Object] = Object.AncestryChanged:Connect(function()
+			if not Object:IsDescendantOf(workspace) then
+				return
+			end
+
+			Waiting[Object]:Disconnect()
+			Waiting[Object] = nil
+			TryEnter(Object)
+		end)
+	end
+
+	table.insert(Connections, CollectionService:GetInstanceAddedSignal(TAG):Connect(TryEnter))
+
+	-- Removed from the DataModel (destroyed, streamed out) or untagged
+	table.insert(
+		Connections,
+		CollectionService:GetInstanceRemovedSignal(TAG):Connect(function(Object: Instance)
+			local Connection = Waiting[Object]
+			if Connection then
+				Connection:Disconnect()
+				Waiting[Object] = nil
+			end
+
+			if Entered[Object] then
+				Entered[Object] = nil
+				OnLeave(Object)
+			end
+		end)
+	)
+
+	-- The objects already tagged are spread over a few frames
+	task.spawn(function()
+		for Index, Object in CollectionService:GetTagged(TAG) do
+			if Stopped then
+				return
+			end
+
+			TryEnter(Object)
+
+			if Index % Config.SETUP_BATCH_SIZE == 0 then
+				task.wait()
+			end
+		end
+	end)
+
+	return function()
+		Stopped = true
+
+		for _, Connection in Connections do
+			Connection:Disconnect()
+		end
+
+		for _, Connection in Waiting do
+			Connection:Disconnect()
+		end
+
+		table.clear(Connections)
+		table.clear(Waiting)
+		table.clear(Entered)
+	end
+end
+
 --- @client
 --- @within SmartBone
 --- @param Quality string? -- A key of Config.QUALITY_LEVELS, Config.DEFAULT_QUALITY when nil
@@ -636,8 +732,6 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 	local PlayerScripts = Player:WaitForChild("PlayerScripts")
 
 	local Stopped = false
-	local Connections: { RBXScriptConnection } = {}
-	local WaitingObjects: { [BasePart]: RBXScriptConnection } = {}
 	local Assigned: { [BasePart]: { Worker: IWorker, Weight: number } } = {}
 
 	-- Start can run again after Stop, so the overlay event and its listener are made only once.
@@ -675,6 +769,9 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 	end
 
 	SetQuality(Quality)
+
+	local Generation = (ActorFolder:GetAttribute(GENERATION_ATTRIBUTE) or 0) + 1
+	ActorFolder:SetAttribute(GENERATION_ATTRIBUTE, Generation)
 
 	local function GatherColliders()
 		local ColliderObjects = {
@@ -743,7 +840,7 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 			return
 		end
 
-		Worker.Actor:SendMessage("Add", Object, ColliderDescriptions)
+		Worker.Actor:SendMessage("Add", Object, ColliderDescriptions, Generation)
 	end
 
 	local function ReleaseObject(Object: BasePart)
@@ -757,58 +854,7 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 		Assignment.Worker.Actor:SendMessage("Remove", Object)
 	end
 
-	-- Templates kept in storage are never on screen: they are simulated only once they reach the workspace.
-	local function TrySetupObject(Object: Instance)
-		if Stopped or not Object:IsA("BasePart") or WaitingObjects[Object] or Assigned[Object] then
-			return
-		end
-
-		if Object:IsDescendantOf(workspace) then
-			SetupObject(Object)
-			return
-		end
-
-		WaitingObjects[Object] = Object.AncestryChanged:Connect(function()
-			if not Object:IsDescendantOf(workspace) then
-				return
-			end
-
-			WaitingObjects[Object]:Disconnect()
-			WaitingObjects[Object] = nil
-			TrySetupObject(Object)
-		end)
-	end
-
-	table.insert(Connections, CollectionService:GetInstanceAddedSignal("SmartBone"):Connect(TrySetupObject))
-
-	-- Removed from the DataModel (destroyed, streamed out) or untagged
-	table.insert(
-		Connections,
-		CollectionService:GetInstanceRemovedSignal("SmartBone"):Connect(function(Object: Instance)
-			local Waiting = WaitingObjects[Object]
-			if Waiting then
-				Waiting:Disconnect()
-				WaitingObjects[Object] = nil
-			end
-
-			ReleaseObject(Object)
-		end)
-	)
-
-	-- Loading an object creates its tail bones in the worker, so the objects already tagged are spread over a few frames.
-	task.spawn(function()
-		for Index, Object in CollectionService:GetTagged("SmartBone") do
-			if Stopped then
-				return
-			end
-
-			TrySetupObject(Object)
-
-			if Index % Config.SETUP_BATCH_SIZE == 0 then
-				task.wait()
-			end
-		end
-	end)
+	local StopWatching = WatchTaggedObjects(SetupObject, ReleaseObject)
 
 	if Config.DEBUG_OVERLAY_ENABLED and not ImOverlay then
 		ImOverlay = CeiveImOverlay.new()
@@ -841,15 +887,10 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 			Stopped = true
 			Class.Running = false
 
-			for _, Connection in Connections do
-				Connection:Disconnect()
-			end
-			table.clear(Connections)
+			-- Objects still queued for the workers are now stale
+			ActorFolder:SetAttribute(GENERATION_ATTRIBUTE, Generation + 1)
 
-			for _, Connection in WaitingObjects do
-				Connection:Disconnect()
-			end
-			table.clear(WaitingObjects)
+			StopWatching()
 			table.clear(Assigned)
 
 			for _, Worker in Workers do
@@ -859,6 +900,62 @@ function Class.Start(Quality: string?): { Stop: () -> (), SetQuality: (Quality: 
 				if Worker.Actor:GetAttribute(WORKER_READY_ATTRIBUTE) then
 					Worker.Actor:SendMessage("Clear")
 				end
+			end
+		end,
+	}
+end
+
+--- @client
+--- @within SmartBone
+--- @return {Restore: () -> ()}
+--- Takes the bones out of every SmartBone object in the workspace, and of the ones that arrive later, until Restore.
+--- A mesh without bones draws in its rest pose and skips skinning, which costs frames even when the bones stand still.
+--- Stop the simulation first: a simulated tree whose bones leave is dropped.
+function Class.RemoveBones(): { Restore: () -> () }
+	-- The top bone of each chain and the instance it was under; the rest of the chain goes with it
+	local Removed: { [BasePart]: { { Bone: Bone, Parent: Instance } } } = {}
+
+	local function RemoveFrom(Object: BasePart)
+		local Chains = {}
+
+		for _, Bone in Object:QueryDescendants("Bone") do
+			if not Bone.Parent:IsA("Bone") then
+				table.insert(Chains, { Bone = Bone, Parent = Bone.Parent })
+			end
+		end
+
+		for _, Chain in Chains do
+			Chain.Bone.Parent = nil
+		end
+
+		Removed[Object] = Chains
+	end
+
+	local function RestoreTo(Object: BasePart)
+		local Chains = Removed[Object]
+		if not Chains then
+			return
+		end
+
+		Removed[Object] = nil
+
+		for _, Chain in Chains do
+			-- Nothing to put back into an object that was destroyed or streamed out
+			if Chain.Parent:IsDescendantOf(game) then
+				Chain.Bone.Parent = Chain.Parent
+			end
+		end
+	end
+
+	local StopWatching = WatchTaggedObjects(RemoveFrom, RestoreTo)
+
+	return {
+		-- Puts every removed bone back
+		Restore = function()
+			StopWatching()
+
+			for Object in Removed do
+				RestoreTo(Object)
 			end
 		end,
 	}

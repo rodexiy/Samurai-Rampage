@@ -15,6 +15,7 @@ local OverlayEvent = SmartBoneModule:WaitForChild("OverlayEvent") :: BindableEve
 
 local READY_ATTRIBUTE = "Ready"
 local QUALITY_ATTRIBUTE = "Quality"
+local GENERATION_ATTRIBUTE = "Generation"
 local FRAME_COUNTER_OVERFLOW = 2 ^ 17 -- Maximum number frame counter can go to before it resets to 0 =(131072)
 
 local ShouldDebug = RunService:IsStudio() or Config.ALLOW_LIVE_GAME_DEBUG
@@ -191,7 +192,12 @@ local function Step(Delta: number)
 	table.clear(DebugRoots)
 end
 
-Actor:BindToMessage("Add", function(Object: BasePart, ColliderDescriptions: { any })
+Actor:BindToMessage("Add", function(Object: BasePart, ColliderDescriptions: { any }, Generation: number)
+	-- Sent by a Start that has stopped since
+	if Generation ~= ActorFolder:GetAttribute(GENERATION_ATTRIBUTE) then
+		return
+	end
+
 	-- The same object can come back, after leaving the workspace and returning
 	RemoveRoot(Object)
 
