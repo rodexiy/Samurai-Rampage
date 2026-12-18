@@ -18,7 +18,6 @@ type View = {
 	FishMarker: Frame,
 	FishIcon: ImageLabel,
 	ProgressFill: Frame,
-	FishName: TextLabel,
 	Hint: TextLabel,
 	Result: TextLabel,
 }
@@ -73,7 +72,6 @@ local function Bind(Gui: ScreenGui): View
 		FishMarker = FishMarker,
 		FishIcon = FishMarker:WaitForChild("Fish") :: ImageLabel,
 		ProgressFill = (Panel:WaitForChild("Progress") :: Frame):WaitForChild("Fill") :: Frame,
-		FishName = Panel:WaitForChild("FishName") :: TextLabel,
 		Hint = Root:WaitForChild("Hint") :: TextLabel,
 		Result = Root:WaitForChild("Result") :: TextLabel,
 	}
@@ -100,8 +98,7 @@ function FishingUIController:SetAlert(Visible: boolean)
 	View.Alert.Visible = Visible
 end
 
-function FishingUIController:OpenMinigame(FishName: string)
-	View.FishName.Text = FishName
+function FishingUIController:OpenMinigame()
 	View.Bar.Size = UDim2.fromScale(View.Bar.Size.X.Scale, FishingConfig.Minigame.BarSize)
 	View.Panel.Visible = true
 	Pop(View.Panel, 0.6)

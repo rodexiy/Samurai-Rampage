@@ -304,7 +304,7 @@ local function StartMinigame(Name: string)
 	ReelSound.Volume = 0
 	FishingUIController:SetAlert(false)
 	FishingUIController:UpdateMinigame(State)
-	FishingUIController:OpenMinigame(Name)
+	FishingUIController:OpenMinigame()
 	SetControls({ Fishing.RaiseBar })
 	FishingUIController:SetHint(nil)
 	DeviceController:SetActionLabel(MOBILE_ACTION, "Reel")
