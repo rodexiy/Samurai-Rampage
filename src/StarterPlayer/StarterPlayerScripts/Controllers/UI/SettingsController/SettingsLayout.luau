@@ -31,6 +31,10 @@ export type Row = {
 	ControlSlot: Frame,
 }
 
+local MENU_WIDTH = 1024
+local MAX_SCREEN_FRACTION = Vector2.new(0.8, 0.86)
+local CONTROL_WIDTH = 280
+local COLUMN_GAP = 24
 local ICON_SIZE = 36
 local PAGE_SLIDE = 60
 local ROW_SLIDE = 40
@@ -78,6 +82,29 @@ local function BindButtonHover(Button: GuiButton)
 	end)
 end
 
+-- Keep the templates' pixel offsets and the panel in the same coordinate space.
+local function FitMenu(Gui: ScreenGui, Root: GuiObject)
+	local Aspect = Root:WaitForChild("UIAspectRatioConstraint") :: UIAspectRatioConstraint
+	local Height = MENU_WIDTH / Aspect.AspectRatio
+	Aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	Root.AnchorPoint = Vector2.new(0.5, 0.5)
+	Root.Position = UDim2.fromScale(0.5, 0.5)
+	Root.Size = UDim2.fromOffset(MENU_WIDTH, Height)
+
+	local Scale = Root:FindFirstChildWhichIsA("UIScale") or Instance.new("UIScale")
+	Scale.Parent = Root
+
+	local function Resize()
+		local Size = Gui.AbsoluteSize * MAX_SCREEN_FRACTION
+		if Size.X > 0 and Size.Y > 0 then
+			Scale.Scale = math.min(Size.X / MENU_WIDTH, Size.Y / Height)
+		end
+	end
+
+	Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Resize)
+	Resize()
+end
+
 function SettingsLayout.Bind(Gui: ScreenGui): Layout
 	local Root = Gui:WaitForChild("Root") :: GuiObject
 	local Content = Root:WaitForChild("Content") :: Frame
@@ -86,6 +113,13 @@ function SettingsLayout.Bind(Gui: ScreenGui): Layout
 	local Footer = Content:WaitForChild("Footer") :: Frame
 	local Close = Content:WaitForChild("Close") :: GuiButton
 	local Reset = Footer:WaitForChild("Reset") :: TextButton
+	local ResetLabel = Reset:WaitForChild("Label") :: TextLabel
+
+	FitMenu(Gui, Root)
+	Reset.AutomaticSize = Enum.AutomaticSize.X
+	ResetLabel.Size = UDim2.fromScale(0, 1)
+	ResetLabel.TextScaled = false
+	ResetLabel.TextWrapped = false
 
 	for _, Label in Gui:QueryDescendants("TextLabel, TextButton, TextBox") do
 		if Label ~= Close and not Label:IsDescendantOf(Close) then
@@ -111,7 +145,7 @@ function SettingsLayout.Bind(Gui: ScreenGui): Layout
 		Hints = Footer:WaitForChild("Hints") :: Frame,
 		Reset = Reset,
 		ResetIcon = Reset:WaitForChild("Icon") :: Frame,
-		ResetLabel = Reset:WaitForChild("Label") :: TextLabel,
+		ResetLabel = ResetLabel,
 		Templates = Gui:WaitForChild("Templates") :: Folder,
 	}
 end
@@ -146,6 +180,13 @@ function SettingsLayout.CreateTab(Layout: Layout, Label: string, Order: number):
 	Tab.Name = Label
 	Tab.LayoutOrder = Order
 	Tab.Text = string.upper(Label)
+	Tab.Size = UDim2.fromScale(0, 1)
+	Tab.TextScaled = false
+	Tab.TextWrapped = false
+
+	local Padding = Tab:WaitForChild("UIPadding") :: UIPadding
+	Padding.PaddingLeft = UDim.new(0, 8)
+	Padding.PaddingRight = UDim.new(0, 8)
 	Tab.Parent = Layout.Tabs
 
 	Tab.MouseEnter:Connect(function()
@@ -175,11 +216,12 @@ function SettingsLayout.MoveIndicator(Layout: Layout, Tab: TextButton?, Animate:
 		return
 	end
 
-	local X = Tab.AbsolutePosition.X - Layout.Content.AbsolutePosition.X
-	local Width = Tab.AbsoluteSize.X
+	local ContentWidth = math.max(Layout.Content.AbsoluteSize.X, 1)
+	local X = (Tab.AbsolutePosition.X - Layout.Content.AbsolutePosition.X) / ContentWidth
+	local Width = Tab.AbsoluteSize.X / ContentWidth
 	local Goal = {
-		Position = UDim2.new(UDim.new(0, X), Indicator.Position.Y),
-		Size = UDim2.new(UDim.new(0, Width), Indicator.Size.Y),
+		Position = UDim2.new(UDim.new(X, 0), Indicator.Position.Y),
+		Size = UDim2.new(UDim.new(Width, 0), Indicator.Size.Y),
 	}
 
 	if Animate then
@@ -199,6 +241,12 @@ function SettingsLayout.CreateRow(Layout: Layout, Label: string, Description: st
 	local Text = Body:WaitForChild("Text") :: Frame
 	local DescriptionLabel = Text:WaitForChild("Description") :: TextLabel
 	local NameLabel = Text:WaitForChild("Label") :: TextLabel
+	local ControlSlot = Body:WaitForChild("Control") :: Frame
+	ControlSlot.Size = UDim2.fromOffset(CONTROL_WIDTH, 0)
+	Text.Size = UDim2.new(1, -CONTROL_WIDTH - COLUMN_GAP, 0, 0)
+	NameLabel.TextScaled = false
+	DescriptionLabel.TextScaled = false
+
 	NameLabel.Text = string.upper(Label)
 	if Description then
 		DescriptionLabel.Text = string.upper(Description)
@@ -211,7 +259,7 @@ function SettingsLayout.CreateRow(Layout: Layout, Label: string, Description: st
 		Button = Button,
 		Body = Body,
 		Marker = Body:WaitForChild("Marker") :: Frame,
-		ControlSlot = Body:WaitForChild("Control") :: Frame,
+		ControlSlot = ControlSlot,
 	}
 end
 
@@ -223,6 +271,7 @@ function SettingsLayout.AttachControl(Row: Row, Control: GuiObject)
 		ApplyTextStroke(Label)
 	end
 
+	Control.Size = UDim2.new(UDim.new(1, 0), Control.Size.Y)
 	Control.Parent = Row.ControlSlot
 end
 
