@@ -389,7 +389,7 @@ function NpcRoutineService.KnitStart()
 
 	local function Bind(Child: Instance)
 		local Definition = ByName[Child.Name]
-		if Definition and Child:IsA("Model") and not Routines[Child] then
+		if Definition and Child:IsA("Model") and not Child:GetAttribute("DisableNpcRoutine") and not Routines[Child] then
 			local Success, Failure = NpcRoutineService:Register(Child, Definition)
 			if not Success then
 				warn(string.format("[NpcRoutineService] %s: %s", Child.Name, tostring(Failure)))

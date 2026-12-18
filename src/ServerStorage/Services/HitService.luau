@@ -165,8 +165,10 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 	end
 
 	local Fling = Data.FlingOnLast and not KnockedOff
-	local CanSurrender = Fling and Character:GetAttribute("RoninCanSurrender")
-	if Fling and not CanSurrender then
+	local CanStartEscape = Character:GetAttribute("FirstMissionRole") == "Bandit"
+		and not Character:GetAttribute("FirstMissionFleeing")
+	local DelayFling = Fling and (Character:GetAttribute("RoninCanSurrender") or CanStartEscape)
+	if Fling and not DelayFling then
 		WeaponService:TryFling(Character, Attacker)
 	end
 
@@ -174,7 +176,7 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 	if Character:GetAttribute("RoninYielding") then
 		return "Hit"
 	end
-	if CanSurrender then
+	if DelayFling and not Character:GetAttribute("FirstMissionFleeing") then
 		WeaponService:TryFling(Character, Attacker)
 	end
 	if Data.TalentPosture and Data.TalentPosture > 0 then

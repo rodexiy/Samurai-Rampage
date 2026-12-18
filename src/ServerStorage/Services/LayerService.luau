@@ -37,6 +37,7 @@ export type LayerInfo = {
 type LayerState = {
 	Id: number,
 	Name: string,
+	BodyGroup: string?,
 	Permanent: boolean,
 	Destroying: boolean,
 	Players: { [Player]: boolean },
@@ -65,6 +66,7 @@ local PlayerLayers: { [Player]: number } = {}
 local Characters: { [Instance]: Player } = {}
 local Tracked: { [Instance]: boolean } = {}
 local EntityLayers: { [Instance]: number } = {}
+local EntityBodyGroups: { [Instance]: string } = {}
 local SharedEntities: { [Instance]: boolean } = {}
 local HiddenLayers: { [Instance]: { [number]: boolean } } = {}
 local TemporaryHomes: { [Instance]: number } = {}
@@ -155,11 +157,11 @@ end
 
 -- Gives a part the group it is meant to have in the public world, replaced by its private
 -- counterpart while Private. The public group is remembered so it can come back later.
-local function SetPartCollisionGroup(Part: BasePart, Group: string, Private: boolean)
+local function SetPartCollisionGroup(Part: BasePart, Group: string, Layer: LayerState?, BodyGroup: string?)
 	local PrivateGroup = LayerUtil.PrivateCollisionGroups[Group]
-	if Private and PrivateGroup then
+	if Layer and not Layer.Permanent and PrivateGroup then
 		PublicGroups[Part] = Group
-		Part.CollisionGroup = PrivateGroup
+		Part.CollisionGroup = if PrivateGroup == "LayerEntity" then BodyGroup or Layer.BodyGroup or PrivateGroup else PrivateGroup
 	else
 		PublicGroups[Part] = nil
 		Part.CollisionGroup = Group
@@ -167,7 +169,8 @@ local function SetPartCollisionGroup(Part: BasePart, Group: string, Private: boo
 end
 
 local function ApplyCollisionProfile(Entity: Instance, LayerId: number?)
-	local Private = LayerId ~= nil and LayerId ~= PUBLIC
+	local Layer = LayerId and Layers[LayerId]
+	local BodyGroup = EntityBodyGroups[Entity]
 	local Parts = Entity:QueryDescendants("BasePart") :: { BasePart }
 	if Entity:IsA("BasePart") then
 		table.insert(Parts, Entity)
@@ -176,9 +179,9 @@ local function ApplyCollisionProfile(Entity: Instance, LayerId: number?)
 	for _, Part in Parts do
 		local Template = LayerUtil.PrivateGroupTemplates[Part.CollisionGroup]
 		if Template then
-			SetPartCollisionGroup(Part, PublicGroups[Part] or Template, Private)
-		elseif Private and LayerUtil.PrivateCollisionGroups[Part.CollisionGroup] then
-			SetPartCollisionGroup(Part, Part.CollisionGroup, true)
+			SetPartCollisionGroup(Part, PublicGroups[Part] or Template, Layer, BodyGroup)
+		elseif Layer and not Layer.Permanent and LayerUtil.PrivateCollisionGroups[Part.CollisionGroup] then
+			SetPartCollisionGroup(Part, Part.CollisionGroup, Layer, BodyGroup)
 		end
 	end
 end
@@ -221,6 +224,7 @@ local function ForgetEntity(Entity: Instance)
 
 	RemoveFromLayerIndex(Entity)
 	ClearSharedState(Entity)
+	EntityBodyGroups[Entity] = nil
 	TemporaryHomes[Entity] = nil
 	ReturnStates[Entity] = nil
 	Tracked[Entity] = nil
@@ -448,12 +452,15 @@ local function LinkFaceHead(FaceHead: Instance)
 end
 
 -- Creates a temporary Layer and returns its server-generated id.
-function LayerService:CreateLayer(Name: string?): number
+function LayerService:CreateLayer(Name: string?, BodyGroup: string?): number
 	local Id = NextLayerId
 	NextLayerId += 1
 
 	local Trimmed = if typeof(Name) == "string" then string.match(Name, "^%s*(.-)%s*$") else nil
-	CreateLayerState(Id, if Trimmed and Trimmed ~= "" then Trimmed else "Layer " .. Id, false)
+	local Layer = CreateLayerState(Id, if Trimmed and Trimmed ~= "" then Trimmed else "Layer " .. Id, false)
+	if BodyGroup and LayerUtil.PrivateGroupTemplates[BodyGroup] == "Entity" then
+		Layer.BodyGroup = BodyGroup
+	end
 	return Id
 end
 
@@ -673,7 +680,13 @@ end
 function LayerService:ResolveCollisionGroup(Subject: Instance, Group: string): string
 	local PrivateGroup = LayerUtil.PrivateCollisionGroups[Group]
 	local LayerId = PrivateGroup and self:GetLayer(Subject)
-	return if LayerId and LayerId ~= PUBLIC then PrivateGroup else Group
+	local Layer = LayerId and Layers[LayerId]
+	if Layer and not Layer.Permanent then
+		local Entity = ResolveEntity(Subject)
+		local BodyGroup = Entity and EntityBodyGroups[Entity]
+		return if PrivateGroup == "LayerEntity" then BodyGroup or Layer.BodyGroup or PrivateGroup else PrivateGroup
+	end
+	return Group
 end
 
 -- Puts Part in the public collision group Group, or in its private counterpart while the entity
@@ -681,7 +694,19 @@ end
 -- groups go through here, so the group they asked for is restored when the entity leaves the Layer.
 function LayerService:SetCollisionGroup(Part: BasePart, Group: string)
 	local LayerId = self:GetLayer(Part)
-	SetPartCollisionGroup(Part, Group, LayerId ~= nil and LayerId ~= PUBLIC)
+	local Entity = ResolveEntity(Part)
+	SetPartCollisionGroup(Part, Group, LayerId and Layers[LayerId], Entity and EntityBodyGroups[Entity])
+end
+
+function LayerService:SetEntityBodyCollisionGroup(Entity: Instance, Group: string): boolean
+	local LayerId = EntityLayers[Entity]
+	if not LayerId or LayerId == PUBLIC or LayerUtil.PrivateGroupTemplates[Group] ~= "Entity" then
+		return false
+	end
+
+	EntityBodyGroups[Entity] = Group
+	ApplyCollisionProfile(Entity, LayerId)
+	return true
 end
 
 -- Hides one shared NPC instance for a Layer and blocks its interactions there.

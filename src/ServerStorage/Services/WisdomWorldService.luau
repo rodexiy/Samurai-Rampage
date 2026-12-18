@@ -499,6 +499,9 @@ function WisdomWorldService:RunWaves(Player: Player)
 end
 
 function WisdomWorldService:Enter(Player: Player): (boolean, string?)
+	if Player:GetAttribute("FirstMissionActive") then
+		return false, "Finish your story mission before entering the Wisdom World."
+	end
 	if ActiveWorlds[Player] then
 		return false, "You are already in the Wisdom World."
 	end

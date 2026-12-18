@@ -24,10 +24,6 @@ type Sequence = {
 	Values: { CFrameValue },
 	Tweens: { Tween },
 	Animations: { AnimationTrack },
-	Grounding: {
-		Restore: () -> (),
-		Connections: { RBXScriptConnection },
-	}?,
 }
 
 type ParryState = {
@@ -85,20 +81,7 @@ local function ApplyWaveShake(Sequence: Sequence, Frame: CFrame): CFrame
 	)
 end
 
-local function StopGrounding(Sequence: Sequence)
-	if Sequence.Grounding then
-		local Grounding = Sequence.Grounding
-		for _, Connection in Grounding.Connections do
-			Connection:Disconnect()
-		end
-		Grounding.Restore()
-		Sequence.Grounding = nil
-	end
-end
-
 local function ClearVisuals(Sequence: Sequence)
-	StopGrounding(Sequence)
-
 	for _, Track in Sequence.Animations do
 		Track:Stop(0.1)
 		Track:Destroy()
@@ -374,11 +357,9 @@ function TsunamiCutsceneController:Reveal(Token: string, Character: Model, Boss:
 	IntroCutsceneService.TsunamiFinished:Fire(Token)
 end
 
-local function GetGameplayView(Character: Model): (CFrame, Vector3)
-	local Root = assert(Character.PrimaryPart, "Intro wake-up requires a PrimaryPart")
-	local Target = Root.Position + Vector3.yAxis * WakeUpConfig.GameplayFocusHeight
-	local Position = CameraController:GetCollisionSafePosition(Target, Root.CFrame:PointToWorldSpace(WakeUpConfig.GameplayOffset))
-	return CFrame.lookAt(Position, Target), Target
+local function GetWakeUpView(Head: BasePart): (CFrame, Vector3)
+	local Frame = Head.CFrame * WakeUpConfig.EyeOffset
+	return Frame, Frame.Position + Frame.LookVector
 end
 
 local function ReleaseWakeUp(Sequence: Sequence)
@@ -392,88 +373,11 @@ local function ReleaseWakeUp(Sequence: Sequence)
 	end
 	Active = nil
 	CutsceneController:Finish()
+	CameraController:SetZoomDistance(WakeUpConfig.GameplayZoom)
 	CameraController:BlendFromCurrentCamera()
 	CutsceneUIController:Finish()
 	CombatMusicController:Restore()
 	IntroCutsceneService.WakeUpFinished:Fire(Sequence.Token)
-end
-
-local function GetPoseClearance(Frame: CFrame, Size: Vector3, Ground: RaycastResult): number
-	local Normal = Ground.Normal
-	local Extent = (math.abs(Frame.RightVector:Dot(Normal)) * Size.X
-		+ math.abs(Frame.UpVector:Dot(Normal)) * Size.Y + math.abs(Frame.LookVector:Dot(Normal)) * Size.Z) * 0.5
-	return (Frame.Position - Ground.Position):Dot(Normal) - Extent
-end
-
-local function GroundWakeUpPose(Sequence: Sequence, Track: AnimationTrack)
-	local Root = Sequence.Character.PrimaryPart
-	local Joint = Root and Root:FindFirstChild("RootJoint") :: Motor6D?
-	local Torso = Joint and Joint.Part1
-	if not Root or not Joint or not Torso then
-		return
-	end
-
-	local Excluded = { Sequence.Character } :: { Instance }
-	local Entities = workspace:FindFirstChild("Entity")
-	if Entities then
-		table.insert(Excluded, Entities)
-	end
-	local Params = RaycastParams.new()
-	Params.FilterType = Enum.RaycastFilterType.Exclude
-	Params.FilterDescendantsInstances = Excluded
-	Params.IgnoreWater = true
-	Params.RespectCanCollide = true
-	local Ground = workspace:Raycast(Root.Position + Vector3.yAxis * 12, -Vector3.yAxis * 128, Params)
-	if not Ground or Ground.Normal.Y <= 0.001 then
-		return
-	end
-
-	local Limbs: { Motor6D } = {}
-	for _, Name in { "Neck", "Left Shoulder", "Right Shoulder", "Left Hip", "Right Hip" } do
-		local Limb = Torso:FindFirstChild(Name)
-		if Limb and Limb:IsA("Motor6D") and Limb.Part0 == Torso then
-			table.insert(Limbs, Limb)
-		end
-	end
-
-	local OriginalTransform: CFrame?
-	local function RestoreGrounding()
-		if OriginalTransform and Joint.Parent then
-			Joint.Transform = OriginalTransform
-		end
-		OriginalTransform = nil
-	end
-
-	local function ApplyGrounding()
-		if not Track.IsPlaying or not Joint.Parent then
-			return
-		end
-
-		-- Motor transforms contain this frame's pose before the parts move.
-		local Transform = Joint.Transform
-		local Basis = Root.CFrame * Joint.C0
-		local TorsoFrame = Basis * Transform * Joint.C1:Inverse()
-		local Clearance = GetPoseClearance(TorsoFrame, Torso.Size, Ground)
-		for _, Limb in Limbs do
-			local Part = Limb.Part1
-			if Part and Limb.Enabled then
-				local Frame = TorsoFrame * Limb.C0 * Limb.Transform * Limb.C1:Inverse()
-				Clearance = math.min(Clearance, GetPoseClearance(Frame, Part.Size, Ground))
-			end
-		end
-
-		local LocalOffset = Basis:VectorToObjectSpace(Vector3.yAxis * (-Clearance / Ground.Normal.Y))
-		OriginalTransform = Transform
-		Joint.Transform = CFrame.new(LocalOffset) * Transform
-	end
-
-	Sequence.Grounding = {
-		Restore = RestoreGrounding,
-		Connections = {
-			RunService.PreAnimation:Connect(RestoreGrounding),
-			RunService.PreSimulation:Connect(ApplyGrounding),
-		},
-	}
 end
 
 local function WaitForWakeUp(Sequence: Sequence, Track: AnimationTrack): boolean
@@ -513,14 +417,15 @@ function TsunamiCutsceneController:WakeUp(Token: string, Character: Model, Spawn
 		Sequence.Sound = nil
 	end
 	assert(Character.PrimaryPart, "Intro wake-up requires a PrimaryPart")
+	local Head = Character:FindFirstChild("Head") :: BasePart?
+	assert(Head, "Intro wake-up requires a Head")
 	local Humanoid = assert(Character:FindFirstChildWhichIsA("Humanoid"), "Intro wake-up requires a Humanoid")
 	local Animator = assert(Humanoid:FindFirstChildWhichIsA("Animator"), "Intro wake-up requires an Animator")
 	StopAttacks(Character)
-	CutsceneController:Begin(Character)
+	CutsceneController:Begin(Character, function(): (CFrame, Vector3)
+		return GetWakeUpView(Head)
+	end, true)
 	CutsceneUIController:Prepare()
-	local Target = SpawnFrame.Position
-	CutsceneController:SetView(CFrame.lookAt(Target + Vector3.yAxis * WakeUpConfig.CameraHeight, Target, SpawnFrame.LookVector),
-		Target, WakeUpConfig.CameraFov)
 
 	local Track = Animator:LoadAnimation(WakeUpAnimation)
 	Track.Priority = Enum.AnimationPriority.Action4
@@ -533,8 +438,12 @@ function TsunamiCutsceneController:WakeUp(Token: string, Character: Model, Spawn
 	end
 	Character:PivotTo(SpawnFrame)
 	Track:Play(0, 1, 0)
-	GroundWakeUpPose(Sequence, Track)
 	RunService.PostSimulation:Wait()
+	if not IsActive(Sequence) then
+		return
+	end
+	local Frame, Focus = GetWakeUpView(Head)
+	CutsceneController:SetView(Frame, Focus, WakeUpConfig.CameraFov)
 	if not IsActive(Sequence) or not CutsceneUIController:FadeIn(WakeUpConfig.FadeTime) or not IsActive(Sequence) then
 		return
 	end
@@ -542,9 +451,7 @@ function TsunamiCutsceneController:WakeUp(Token: string, Character: Model, Spawn
 		return
 	end
 
-	StopGrounding(Sequence)
-	local Frame, Focus = GetGameplayView(Character)
-	CameraController:SetZoomDistance((Frame.Position - Focus).Magnitude)
+	Frame, Focus = GetWakeUpView(Head)
 	if CutsceneController:MoveTo(Frame, Focus, CameraController:GetDefaultFieldOfView(), WakeUpConfig.TransitionTime) then
 		ReleaseWakeUp(Sequence)
 	end
@@ -597,8 +504,6 @@ function TsunamiCutsceneController.KnitStart()
 			warn("Intro wake-up failed:", Error)
 			local Sequence = Active
 			if Sequence and Sequence.Token == Token and IsActive(Sequence) then
-				local Frame, Focus = GetGameplayView(Character)
-				CutsceneController:SetView(Frame, Focus, CameraController:GetDefaultFieldOfView())
 				ReleaseWakeUp(Sequence)
 			end
 		end

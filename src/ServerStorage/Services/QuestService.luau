@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
@@ -9,6 +10,7 @@ local QuestService = Knit.CreateService({
 		CreateTargetBillboard = Knit.CreateSignal(),
 		CreateTargetBillboardAtPosition = Knit.CreateSignal(),
 		RemoveTargetBillboard = Knit.CreateSignal(),
+		StoryChanged = Knit.CreateSignal(),
 	},
 })
 
@@ -18,6 +20,17 @@ local ObjectiveService
 local DataService
 
 local QuestsData = {}
+local StoryStates: { [Player]: { [string]: any } } = {}
+
+function QuestService:PublishStory(Player: Player, State: { [string]: any }?)
+	StoryStates[Player] = State
+	self.Client.StoryChanged:Fire(Player, State)
+end
+
+function QuestService.Client:GetStory(Player: Player): { [string]: any }?
+	return StoryStates[Player]
+end
+
 function QuestService:GetQuestData(QuestName: string)
 	return QuestsData[QuestName]
 end
@@ -49,6 +62,9 @@ end
 
 function QuestService:GiveQuest(Player: Player, QuestName: string, ...)
 	if not QuestService:MeetRequirements(Player, QuestName) then
+		return false
+	end
+	if not self:CanAbandonQuest(Player) then
 		return false
 	end
 
@@ -137,6 +153,9 @@ end
 
 function QuestService.KnitStart()
 	QuestsData = require(ServerStorage.Services.Index.Quests)
+	Players.PlayerRemoving:Connect(function(Player: Player)
+		StoryStates[Player] = nil
+	end)
 end
 
 return QuestService

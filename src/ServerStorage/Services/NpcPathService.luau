@@ -704,6 +704,11 @@ function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanConti
 	return Reached
 end
 
+function NpcPathService:WalkWaypoints(Character: Model, Points: { Vector3 }, Run: boolean?): boolean
+	local Reached = Follow(Character, Points, nil, false, Run)
+	return Reached
+end
+
 function NpcPathService:Cancel(Character: Model)
 	local State = ActiveWalks[Character]
 	if not State then

@@ -661,7 +661,7 @@ local function CheckTravelers(Now: number)
 	end
 
 	for _, Player in Players:GetPlayers() do
-		local Character = GetFighter(Player)
+		local Character = if Player:GetAttribute("FirstMissionActive") then nil else GetFighter(Player)
 		if not Character then
 			Travelers[Player] = nil
 			continue

@@ -124,7 +124,7 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 			Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonA)
 		DeviceController:BindAction("HorseGait", function(State: Enum.UserInputState)
 			GaitAction("HorseGait", State)
-		end, "Galopar", UDim2.fromScale(0.625, 0.9), true)
+		end, "Gallop", UDim2.fromScale(0.625, 0.9), true)
 	end
 
 	for Horse in HorseConnections do
@@ -253,7 +253,7 @@ end
 function HorseController.KnitStart()
 	HorseService = Knit.GetService("HorseService")
 	DeviceController:RegisterAction("DismountHorse", "Dismount", UDim2.fromScale(0.925, 0.9))
-	DeviceController:RegisterAction("HorseGait", "Galopar", UDim2.fromScale(0.625, 0.9))
+	DeviceController:RegisterAction("HorseGait", "Gallop", UDim2.fromScale(0.625, 0.9))
 	HorseReinController.Start()
 
 	CollectionService:GetInstanceAddedSignal(HorseConfig.Tag):Connect(TrackHorse)

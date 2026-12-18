@@ -315,6 +315,16 @@ function InventoryController:GetCurrentTab(): string
 	return CurrentTab
 end
 
+function InventoryController:GetTutorialTarget(Name: string): GuiObject?
+	if Name == "Items" then
+		return (MainMenu and MainMenu:FindFirstChild("Tabs") and MainMenu.Tabs:FindFirstChild("Items")) :: GuiObject?
+	elseif Name == "Equip" then
+		return EquipButton
+	end
+	local Entry = RenderedItems[Name]
+	return Entry and Entry.Button
+end
+
 function InventoryController:GetInventoryItem(Name: string): ItemData?
 	for _, Item in CachedEntries or {} do
 		if InventoryStacks.Key(Item) == Name then

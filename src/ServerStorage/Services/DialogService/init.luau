@@ -47,10 +47,10 @@ type Conversation = {
 local Conversations: { [Model]: Conversation } = {}
 local ConversationUpdates: RBXScriptConnection? = nil
 
-local function InConversationRange(Player: Player, NPC: Model, Character: Model?): boolean
+local function InConversationRange(Player: Player, NPC: Model, Character: Model?, Range: number?): boolean
 	return Character ~= nil and Character == Player.Character and Character:IsDescendantOf(workspace)
 		and NPC:IsDescendantOf(workspace) and not Character:GetAttribute("Died") and not NPC:GetAttribute("Died")
-		and (NPC:GetPivot().Position - Character:GetPivot().Position).Magnitude <= MaxDialogDistance
+		and (NPC:GetPivot().Position - Character:GetPivot().Position).Magnitude <= (Range or MaxDialogDistance)
 end
 
 -- Dialog a world instance offers: the NPC attribute of its Dialog prompt, or its own name.
@@ -171,7 +171,7 @@ end
 local function CheckConversations()
 	for Player, State in DialogData do
 		local NPC = State.NPCModel
-		if NPC and not InConversationRange(Player, NPC, State.Character) then
+		if NPC and not InConversationRange(Player, NPC, State.Character, State.Range) then
 			DialogService:CloseModelDialog(Player, NPC)
 		end
 	end
@@ -304,7 +304,13 @@ function DialogService:GetDialogTree(player, npc: string)
 	return DialogTreeIndex
 end
 
-local function BuildDialogBody(Player: Player, NPC: string, DialogBody: { [string]: any }, Target: Model?): { [string]: any }
+local function BuildDialogBody(
+	Player: Player,
+	NPC: string,
+	DialogBody: { [string]: any },
+	Target: Model?,
+	Range: number?
+): { [string]: any }
 	local Answers = {}
 	for Index, Answer in DialogBody.answers do
 		if Answer.validateAnswer and not Answer.validateAnswer(Player) then
@@ -326,6 +332,7 @@ local function BuildDialogBody(Player: Player, NPC: string, DialogBody: { [strin
 	return {
 		NPC = NPC,
 		target = Target,
+		range = Range,
 		npcName = DialogBody.npcName,
 		npcText = if DialogBody.customText then DialogBody.customText(Player) else DialogBody.npcText,
 		answers = Answers,
@@ -393,10 +400,10 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	return Body
 end
 
-function DialogService:StartModelDialog(Player: Player, NPC: Model, Tree: { [number]: any }): boolean
+function DialogService:StartModelDialog(Player: Player, NPC: Model, Tree: { [number]: any }, Range: number?): boolean
 	local Character = Player.Character
 	local Root = NPC.PrimaryPart
-	if not Root or not Tree[1] or self:IsInDialog(Player) or not InConversationRange(Player, NPC, Character)
+	if not Root or not Tree[1] or self:IsInDialog(Player) or not InConversationRange(Player, NPC, Character, Range)
 		or not LayerService:CanInteract(Player, NPC) then
 		return false
 	end
@@ -404,12 +411,13 @@ function DialogService:StartModelDialog(Player: Player, NPC: Model, Tree: { [num
 	self:LeaveDialog(Player)
 	local State = {
 		npc = NPC.Name, Character = Character, NPCModel = NPC, Source = NPC, Target = NPC, Tree = Tree, DialogBody = 1,
+		Range = Range,
 	}
 	DialogData[Player] = State
 	WatchSource(Player, State)
 	LockDialogAttacks(Character)
 	BeginConversation(NPC, Root, Player)
-	self.Client.StartDialogEvent:Fire(Player, BuildDialogBody(Player, NPC.Name, Tree[1], NPC))
+	self.Client.StartDialogEvent:Fire(Player, BuildDialogBody(Player, NPC.Name, Tree[1], NPC, Range))
 	return true
 end
 
@@ -474,7 +482,7 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 		return nil
 	end
 
-	if State.Target and not InConversationRange(Player, State.Target, State.Character) then
+	if State.Target and not InConversationRange(Player, State.Target, State.Character, State.Range) then
 		self:CloseModelDialog(Player, State.Target)
 		return nil
 	end
@@ -483,7 +491,7 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 	local Body = Tree[State.DialogBody]
 	local Answer = Body.answers[AnswerIndex]
 	if not Answer or (Answer.validateAnswer and not Answer.validateAnswer(Player)) then
-		return BuildDialogBody(Player, State.npc, Body, State.Target)
+		return BuildDialogBody(Player, State.npc, Body, State.Target, State.Range)
 	end
 
 	State.Answering = true
@@ -508,7 +516,7 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 
 	State.DialogBody = NextIndex
 	State.Answering = false
-	return BuildDialogBody(Player, State.npc, NextBody, State.Target)
+	return BuildDialogBody(Player, State.npc, NextBody, State.Target, State.Range)
 end
 
 function DialogService.Client:Answer(Player: Player, AnswerIndex: number): { [string]: any } | string?

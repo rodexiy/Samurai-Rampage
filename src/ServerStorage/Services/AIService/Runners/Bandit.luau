@@ -38,6 +38,7 @@ local BindedTarget: Model? = nil
 local TargetConnections = {}
 
 local UpdateWait = 0.5
+local NextMeleeParry = 0
 
 local function GetAssignedTarget(): Model?
 	local Candidate = AssignedTarget and AssignedTarget.Value
@@ -90,8 +91,10 @@ local function TryDodge()
 	EnemyReactionService:Dodge(Character, if math.random(1, 2) == 1 then Side else "Backward")
 end
 
-function Bandit:UnbindTarget()
-	MovementService:SetNpcRunning(Character, false)
+function Bandit:UnbindTarget(KeepMovement: boolean?)
+	if not KeepMovement then
+		MovementService:SetNpcRunning(Character, false)
+	end
 
 	for _, Connection in TargetConnections do
 		Connection:Disconnect()
@@ -99,7 +102,7 @@ function Bandit:UnbindTarget()
 	end
 
 	UpdateWait = 0.5
-	if not Target then
+	if not Target and not KeepMovement then
 		Character:MoveTo(RootPart.CFrame.Position)
 	end
 	Align.Enabled = false
@@ -157,7 +160,7 @@ function Bandit:BindTarget()
 	UpdateWait = if AssignedTarget then 0.15 else 0
 end
 
-function Bandit:Block()
+function Bandit:Block(Attacker: Model)
 	if Character:GetAttribute("UsingSkillCantAttack") then
 		return
 	end
@@ -167,17 +170,35 @@ function Bandit:Block()
 			return
 		end
 
-		if not AnimationService:GetAnimationFind(Character, "Block") then
-			if math.random(0, 100) < Config.ActionChance and math.random(0, 100) < Config.DeflectChance then
-				AnimationService:PlayAnimation(Character, CombatAnimations.Block)
+		local ParryChance = Config.MeleeParryChance
+		if ParryChance then
+			local Frame = Character:GetPivot()
+			local Offset = Attacker:GetPivot().Position - Frame.Position
+			if os.clock() < NextMeleeParry or Character:GetAttribute("FirstMissionFleeing")
+				or Character:GetAttribute("ForceField") or Character:GetAttribute("BeenHitted")
+				or Character:GetAttribute("Blocking") or Frame.LookVector:Dot(Offset) <= 0
+				or math.random(1, 100) > ParryChance then
+				return
+			end
+		else
+			if not AnimationService:GetAnimationFind(Character, "Block") then
+				if math.random(0, 100) < Config.ActionChance and math.random(0, 100) < Config.DeflectChance then
+					AnimationService:PlayAnimation(Character, CombatAnimations.Block)
+				end
+			end
+
+			if not AnimationService:GetAnimationFind(Character, "Block") then
+				return
 			end
 		end
 
-		if not AnimationService:GetAnimationFind(Character, "Block") then
-			return
+		local Blocking = PostureService:Block(Character, true)
+		if ParryChance then
+			if not Blocking then
+				return
+			end
+			NextMeleeParry = os.clock() + (Config.MeleeParryCooldown or 0)
 		end
-
-		PostureService:Block(Character, true)
 
 		task.delay(0.2, function()
 			PostureService:Block(Character, false)
@@ -502,7 +523,7 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 			if Data.DodgeOnly then
 				TryDodge()
 			else
-				Bandit:Block()
+				Bandit:Block(Attacker)
 			end
 		end)
 	end
@@ -511,6 +532,11 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			if Character:GetAttribute("FirstMissionFleeing") then
+				Target = nil
+				Bandit:UnbindTarget(true)
+				return
+			end
 			MovementService:SetNpcRunning(Character, false)
 			Bandit:Run()
 			return

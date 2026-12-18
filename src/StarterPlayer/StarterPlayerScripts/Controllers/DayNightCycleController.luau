@@ -19,6 +19,7 @@ local WAIT_TIME_ATTRIBUTE = "DayNightCycleWaitTime"
 
 
 local WISDOM_WORLD_CLOCK_TIME = 14
+local FIRST_MISSION_CLOCK_TIME = 8
 local STREET_LIGHT_ON_COLOR = Color3.fromRGB(248, 248, 248)
 local STREET_LIGHT_OFF_COLOR = Color3.fromRGB(0, 0, 0)
 
@@ -95,7 +96,9 @@ local function ToggleLights(IsLightsOn: boolean)
 end
 
 local function UpdateClock()
-	if Player:GetAttribute("InIntroStorm") then
+	if Player:GetAttribute("FirstMissionActive") then
+		Lighting.ClockTime = FIRST_MISSION_CLOCK_TIME
+	elseif Player:GetAttribute("InIntroStorm") then
 		Lighting.ClockTime = IntroCutsceneConfig.Environment.ClockTime
 	elseif Player:GetAttribute("InWisdomWorld") then
 		Lighting.ClockTime = WISDOM_WORLD_CLOCK_TIME
@@ -116,6 +119,7 @@ function DayNightCycleController.KnitStart()
 
 	Player:GetAttributeChangedSignal("InWisdomWorld"):Connect(UpdateClock)
 	Player:GetAttributeChangedSignal("InIntroStorm"):Connect(UpdateClock)
+	Player:GetAttributeChangedSignal("FirstMissionActive"):Connect(UpdateClock)
 
 	local Elapsed = 0
 	RunService.Heartbeat:Connect(function(DeltaTime: number)

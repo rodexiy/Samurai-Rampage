@@ -21,6 +21,7 @@ local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local SkillTreeService
 local TalentService
 local LayerService
+local FirstMissionService
 
 function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
 	local Event = DamageApplied or Instance.new("BindableEvent")
@@ -160,6 +161,11 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		return
 	end
 
+	local OutgoingMultiplier = Attacker and Attacker:GetAttribute("OutgoingDamageMultiplier")
+	if typeof(OutgoingMultiplier) == "number" then
+		Amount *= OutgoingMultiplier
+	end
+
 	local AttackerPlayer = Attacker and Players:GetPlayerFromCharacter(Attacker)
 	local AttackerParty = PartyService:GetPlayerParty(AttackerPlayer)
 
@@ -187,6 +193,13 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		if SurrenderHealth then
 			NextHealth = math.min(PreviousHealth, SurrenderHealth)
 			Amount = PreviousHealth - NextHealth
+		end
+	end
+	if Character:GetAttribute("FirstMissionRole") == "Bandit" then
+		NextHealth = FirstMissionService:LimitBanditDamage(Character, Attacker, NextHealth)
+		Amount = math.max(0, PreviousHealth - NextHealth)
+		if Amount == 0 then
+			return
 		end
 	end
 	if NextHealth < PreviousHealth and Character:FindFirstChild("ShapeshiftAppearance") then
@@ -242,6 +255,7 @@ function DamageService.KnitInit()
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	TalentService = Knit.GetService("TalentService")
 	LayerService = Knit.GetService("LayerService")
+	FirstMissionService = Knit.GetService("FirstMissionService")
 end
 
 function DamageService.KnitStart() end

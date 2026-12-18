@@ -561,7 +561,8 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 		return
 	end
 
-	if not Character or not HorseConfig.CanMount(Character) or Character:GetAttribute("Loaded") ~= true then
+	if Player:GetAttribute("FirstMissionActive") or not Character or not HorseConfig.CanMount(Character)
+		or Character:GetAttribute("Loaded") ~= true then
 		return
 	end
 

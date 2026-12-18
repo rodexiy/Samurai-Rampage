@@ -40,7 +40,7 @@ local PAGE_SLIDE = 60
 local ROW_SLIDE = 40
 local ROW_STAGGER = 0.025
 local OPEN_RISE = 40
-local MARKER_OVERHANG = 36
+local FOCUSED_MARKER_HEIGHT = 48
 local BODY_TRANSPARENCY = 0.3
 local TEXT_STROKE_COLOR = Color3.fromRGB(12, 12, 12)
 local TEXT_STROKE_THICKNESS = 0.05
@@ -293,7 +293,8 @@ function SettingsLayout.SetRowFocused(Row: Row, Focused: boolean)
 		BackgroundTransparency = if Focused then 0 else BODY_TRANSPARENCY,
 	})
 	Theme.Tween(Row.Marker, if Focused then Theme.Spring else Theme.Fast, {
-		Size = if Focused then UDim2.new(0, 5, 1, MARKER_OVERHANG) else UDim2.fromOffset(5, 0),
+		-- A relative height feeds the marker back into the row's AutomaticSize calculation.
+		Size = UDim2.fromOffset(5, if Focused then FOCUSED_MARKER_HEIGHT else 0),
 	})
 end
 

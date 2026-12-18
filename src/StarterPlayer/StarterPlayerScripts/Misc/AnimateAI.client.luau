@@ -131,7 +131,7 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 
 	local function updateAnimation(animName: string, transitionTime: number?)
 		local anim: Instance? = nil
-		local RoutineClip = if Character:HasTag("Npc") then GetRoutineClip(Character) else nil
+		local RoutineClip = GetRoutineClip(Character)
 		local function getanim()
 			if animName == "idle" and Character:HasTag("Npc") then
 				local Idle = Character:FindFirstChild("Idle")
@@ -205,11 +205,11 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 	Connections:Add(Character:GetAttributeChangedSignal("AnimationPreset"):Connect(function()
 		updateAnimation(currentState or "idle", 0.1)
 	end))
+	Connections:Add(Character:GetAttributeChangedSignal("RoutineAnimation"):Connect(function()
+		local State = if Character:GetAttribute("RoutineAnimation") then "idle" else currentState or "idle"
+		updateAnimation(State, 0.1)
+	end))
 	if Character:HasTag("Npc") then
-		Connections:Add(Character:GetAttributeChangedSignal("RoutineAnimation"):Connect(function()
-			local State = if Character:GetAttribute("RoutineAnimation") then "idle" else currentState or "idle"
-			updateAnimation(State, 0.1)
-		end))
 
 		local function JointChanged(Descendant: Instance)
 			local Tracked = TrackedAIs[Character]
@@ -274,7 +274,7 @@ local function ReconcileAI(Character: Model)
 		Tracked = TrackedAIs[Character]
 	end
 
-	local RoutineId = if IsNpc then Character:GetAttribute("RoutineAnimation") else nil
+	local RoutineId = Character:GetAttribute("RoutineAnimation")
 	local Velocity = Root.AssemblyLinearVelocity
 	local HorizontalSpeed = Vector2.new(Velocity.X, Velocity.Z).Magnitude
 	-- A standing humanoid keeps a tiny residual velocity, so any speed above zero is not enough.

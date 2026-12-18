@@ -141,10 +141,9 @@ local IntroCutsceneConfig = {
         AnimationId = "rbxassetid://118381390979531",
         AnimationDuration = 5,
         AnimationTimeout = 30,
-        CameraHeight = 18,
+        EyeOffset = CFrame.new(0, 0.15, -0.5),
         CameraFov = 55,
-        GameplayOffset = Vector3.new(0, 4, 15),
-        GameplayFocusHeight = 1.5,
+        GameplayZoom = 15,
         TransitionTime = 2
     }
 }

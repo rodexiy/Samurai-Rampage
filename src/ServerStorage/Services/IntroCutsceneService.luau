@@ -57,6 +57,7 @@ local PostureService
 local DebounceService
 local BuffService
 local IntroCombatTutorialService
+local FirstMissionService
 local Sessions: { [Player]: Session } = {}
 local ForcedReplays: { [Player]: boolean } = {}
 local OccupiedSlots: { [number]: boolean } = {}
@@ -219,6 +220,7 @@ function IntroCutsceneService:PrepareCharacter(Player: Player, Character: Model)
 	Session.WakeUpFrame = nil
 	Session.PreviousCantAttack = Player:GetAttribute("CantAttack")
 
+	FirstMissionService:PrepareIntroWeapon(Player)
 	if Character:GetAttribute("WeaponType") ~= "Katana" then
 		local Item = InventoryService:GetPlayerItemByName(Player, IntroCutsceneConfig.StarterWeapon)
 		if not Item then
@@ -603,7 +605,11 @@ function IntroCutsceneService:StartWakeUp(Player: Player, Token: string)
 
 	Session.Phase = "Teleporting"
 	SetOpeningLock(Character, true)
-	local SpawnFrame = CharacterService:GetGroundedCFrame(Character, Marker.CFrame, { Marker })
+	FirstMissionService:PrepareWakeUp(Player)
+	if Sessions[Player] ~= Session or Player.Character ~= Character then
+		return
+	end
+	local SpawnFrame = Marker.CFrame
 	TeleportCharacter(Character, SpawnFrame)
 	if Sessions[Player] ~= Session or Player.Character ~= Character or not Character.Parent then
 		return
@@ -628,8 +634,9 @@ function IntroCutsceneService:Complete(Player: Player): boolean
 
 	Character:PivotTo(Session.WakeUpFrame)
 	PlayerData.IntroCutsceneCompleted = true
-	DataService:Checkpoint(Player)
 	self:Cleanup(Player)
+	FirstMissionService:Begin(Player)
+	DataService:Checkpoint(Player)
 	return true
 end
 
@@ -655,6 +662,9 @@ function IntroCutsceneService:FinishWakeUp(Player: Player, Token: string)
 end
 
 function IntroCutsceneService:Replay(Player: Player): (boolean, string?)
+	if FirstMissionService:IsInProgress(Player) then
+		return false, "Finish your story mission before replaying the introduction."
+	end
 	if not DataService:IsDataLoaded(Player) or Player.Parent ~= Players then
 		return false, "Player data is not loaded."
 	end
@@ -710,6 +720,7 @@ function IntroCutsceneService.KnitInit()
 	DebounceService = Knit.GetService("DebounceService")
 	BuffService = Knit.GetService("BuffService")
 	IntroCombatTutorialService = Knit.GetService("IntroCombatTutorialService")
+	FirstMissionService = Knit.GetService("FirstMissionService")
 
 	ShipsFolder = Instance.new("Folder")
 	ShipsFolder.Name = IntroCutsceneConfig.ShipsFolderName

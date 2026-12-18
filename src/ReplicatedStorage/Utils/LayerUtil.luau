@@ -34,6 +34,7 @@ LayerUtil.PrivateCollisionGroups = {
 -- Private collision group -> public group whose collisions with the scenery it copies.
 LayerUtil.PrivateGroupTemplates = {
 	LayerEntity = "Entity",
+	FirstMissionEntity = "Entity",
 	LayerHorseMount = "HorseMount",
 }
 

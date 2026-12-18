@@ -20,6 +20,10 @@ local ClientTargetsFolder = workspace:FindFirstChild("ClientQuestTargets") or In
 ClientTargetsFolder.Name = "ClientQuestTargets"
 ClientTargetsFolder.Parent = workspace
 
+function QuestTargetController:IsVisible(Target: BillboardGui): boolean
+	return not Player:GetAttribute("FirstMissionActive") or Target:GetAttribute("QuestTargetGroup") == "FirstMission"
+end
+
 function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Options)
 	if not Parent then
 		return
@@ -30,6 +34,12 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 	Target.Info.Text = Title:find("DONTSHOW") and "" or Title
 
 	if typeof(Options) == "table" then
+		if typeof(Options.Group) == "string" then
+			Target:SetAttribute("QuestTargetGroup", Options.Group)
+		end
+		if Options.CompassOnly == true then
+			Target:SetAttribute("CompassOnly", true)
+		end
 		if typeof(Options.CompassMode) == "string" then
 			Target:SetAttribute("CompassMode", Options.CompassMode)
 		end
@@ -77,7 +87,7 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 	end
 
 	Target.Parent = Parent
-	Target.Enabled = not (typeof(Options) == "table" and Options.CompassOnly == true)
+	Target.Enabled = not Target:GetAttribute("CompassOnly") and self:IsVisible(Target)
 
 	table.insert(Targets, Target)
 	TargetAdded:Fire(Target)
@@ -147,6 +157,11 @@ end
 
 function QuestTargetController.KnitStart()
 	QuestService = Knit.GetService("QuestService")
+	Player:GetAttributeChangedSignal("FirstMissionActive"):Connect(function()
+		for _, Target in Targets do
+			Target.Enabled = not Target:GetAttribute("CompassOnly") and QuestTargetController:IsVisible(Target)
+		end
+	end)
 
 	QuestService.CreateTargetBillboard:Connect(function(Title: string, Parent: Instance, Options)
 		QuestTargetController:CreateTarget(Title, Parent, Options)

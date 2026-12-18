@@ -276,7 +276,8 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 		end
 
 		local Position = GetWorldPosition(Target)
-		if not Position or Target.Name:find("DONTSHOW") or not LayerUtil.CanLocalPlayerSee(Target) then
+		if not Position or Target.Name:find("DONTSHOW") or not QuestTargetController:IsVisible(Target)
+			or not LayerUtil.CanLocalPlayerSee(Target) then
 			continue
 		end
 

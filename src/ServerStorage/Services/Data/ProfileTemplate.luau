@@ -45,6 +45,7 @@ return {
 	},
 
 	IntroCutsceneCompleted = false,
+	FirstMission = {},
 	CompletedTriggers = {},
 
 	RaceVariant = 1,

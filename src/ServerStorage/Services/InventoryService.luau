@@ -32,6 +32,7 @@ local InventoryGridService
 local FloorDropService
 local LayerService
 local InventoryStackService
+local FirstMissionService
 
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
@@ -142,19 +143,19 @@ function InventoryService:CanReceiveItem(Player: Player, Item: ItemData): boolea
 	return InventoryGridService:CanAdd(Player, Item)
 end
 
-function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): number
+function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): (number, string?)
 	local PlayerData = InventoryStackService:GetData(Player)
 	local Layout = InventoryGridService:GetLayout(Player)
 	local AmountToAdd, Updates, NewItems, Positions = InventoryStackService:PlanAdd(PlayerData, Item, Layout)
 	if AmountToAdd <= 0 then
-		return 0
+		return 0, nil
 	end
 	local HotbarChanged = self:ApplyPlannedAddition(Player, PlayerData, Updates, NewItems, Positions)
 
 	InventoryService.Client.ItemAdded:Fire(Player, Item.DisplayName or Item.Name, AmountToAdd)
 	InventoryService:UpdateUI(Player, HotbarChanged)
 
-	return AmountToAdd
+	return AmountToAdd, NewItems[1] and NewItems[1].Id
 end
 
 function InventoryService:ApplyPlannedAddition(
@@ -481,7 +482,8 @@ function InventoryService:DeleteItem(Player: Player, ItemName: string, ExpectedS
 	local Data = DataService:GetData(Player)
 	local Raw = Data and self:GetRawPlayerStack(Player, ItemName)
 	local Item = Raw and ItemService:ImplementData(Raw)
-	if not InventoryDeletion.CanDelete(Item) or self:IsEquipped(Player, ItemName) then
+	if not InventoryDeletion.CanDelete(Item) or self:IsEquipped(Player, ItemName)
+		or FirstMissionService:IsRequiredItem(Player, ItemName) then
 		return false, "This item cannot be deleted."
 	end
 	if Raw.Stack ~= ExpectedStack then
@@ -504,7 +506,8 @@ function InventoryService:DropItem(
 	local Data = DataService:GetData(Player)
 	local Raw = Data and self:GetRawPlayerStack(Player, ItemName)
 	local Item = Raw and ItemService:ImplementData(Raw)
-	if not InventoryDropping.CanDrop(Item) or self:IsEquipped(Player, ItemName) then
+	if not InventoryDropping.CanDrop(Item) or self:IsEquipped(Player, ItemName)
+		or FirstMissionService:IsRequiredItem(Player, ItemName) then
 		return false, "This item cannot be dropped."
 	end
 	if Raw.Stack ~= ExpectedStack or not InventoryDropping.IsValidAmount(Amount, Raw.Stack) then
@@ -546,6 +549,8 @@ function InventoryService:CommitEquipment(
 	local Success, Reason = InventoryGridService:SetEquippedItems(Player, NextEquipped, PreferredName)
 	if not Success then
 		AlertService:AlertPlayer(Player, Reason, "Warn")
+	else
+		FirstMissionService:CheckEquipment(Player)
 	end
 
 	return Success, Reason
@@ -953,6 +958,7 @@ function InventoryService.KnitInit()
 	FloorDropService = Knit.GetService("FloorDropService")
 	LayerService = Knit.GetService("LayerService")
 	InventoryStackService = Knit.GetService("InventoryStackService")
+	FirstMissionService = Knit.GetService("FirstMissionService")
 end
 
 function InventoryService:HandleInventoryAction(Player: Player, Request: any)

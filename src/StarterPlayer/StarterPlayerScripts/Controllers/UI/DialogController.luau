@@ -22,6 +22,7 @@ type DialogBody = {
 	NPC: string,
 	target: Model?,
 	model: Model?,
+	range: number?,
 	npcName: string?,
 	npcText: string?,
 	answers: { DialogAnswer },
@@ -31,6 +32,7 @@ type DialogState = {
 	Body: DialogBody,
 	Answers: { DialogAnswer },
 	IntimidationAnswer: DialogAnswer?,
+	EndConversationAnswer: DialogAnswer?,
 	AnswerPage: number,
 	Answering: boolean,
 	AnswersReady: boolean,
@@ -39,11 +41,9 @@ type DialogState = {
 	Tweens: { Tween },
 	Prompt: ProximityPrompt?,
 	DistanceConnection: RBXScriptConnection?,
-	Animation: AnimationTrack?,
 }
 
 local Player = Players.LocalPlayer
-local TalkingAnimations = ReplicatedStorage.Assets.Animations.Misc.Talk:GetChildren()
 local MAX_DIALOG_DISTANCE = 12
 local TYPEWRITER_DELAY = { [","] = 0.1, ["."] = 0.25, ["-"] = 0.1 }
 local TYPEWRITER_SOUND_ID = "rbxassetid://96949444184991"
@@ -244,9 +244,6 @@ local function FinishDialog(NotifyServer: boolean?)
 	if State.DistanceConnection then
 		State.DistanceConnection:Disconnect()
 	end
-	if State.Animation then
-		State.Animation:Stop()
-	end
 	if State.Prompt and State.Prompt.Parent then
 		State.Prompt.Enabled = true
 	end
@@ -287,10 +284,6 @@ local function EndDialog(NotifyServer: boolean?, Immediately: boolean?)
 		State.DistanceConnection:Disconnect()
 		State.DistanceConnection = nil
 	end
-	if State.Animation then
-		State.Animation:Stop()
-	end
-
 	CancelTweens(State)
 	HideAnswers()
 	local WavesExitPosition, HolderExitPosition = GetOffscreenPositions()
@@ -309,10 +302,6 @@ local function TypeDialogText(State: DialogState, Body: DialogBody)
 	end
 
 	local Text = Body.npcText or ""
-	if State.Animation then
-		State.Animation:Play()
-	end
-
 	local Graphemes = 0
 	for FirstByte, LastByte in utf8.graphemes(Text) do
 		if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
@@ -330,9 +319,6 @@ local function TypeDialogText(State: DialogState, Body: DialogBody)
 
 	if ActiveDialog == State and not State.Closing and State.Body == Body then
 		DialogText.MaxVisibleGraphemes = -1
-		if State.Animation then
-			State.Animation:Stop()
-		end
 	end
 end
 
@@ -417,6 +403,7 @@ local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tw
 	State.AnswersReady = false
 	State.SkipTyping = false
 	State.IntimidationAnswer = nil
+	State.EndConversationAnswer = nil
 	table.clear(State.Answers)
 	HideAnswers()
 
@@ -424,6 +411,8 @@ local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tw
 	for _, Answer in Body.answers do
 		if Answer.actionType == "intimidate" then
 			State.IntimidationAnswer = Answer
+		elseif Answer.actionType == "exit" then
+			State.EndConversationAnswer = Answer
 		elseif Answer.isExit then
 			ExitAnswer = ExitAnswer or Answer
 		else
@@ -503,18 +492,10 @@ local function StartDialog(Body: DialogBody)
 			Prompt.Enabled = false
 		end
 
-		local Character = Player.Character
-		local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
-		local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
-		if Animator and #TalkingAnimations > 0 then
-			local Animation = TalkingAnimations[math.random(#TalkingAnimations)] :: Animation
-			State.Animation = Animator:LoadAnimation(Animation)
-		end
-
 		State.DistanceConnection = RunService.Heartbeat:Connect(function()
 			local CurrentCharacter = Player.Character
 			if not CurrentCharacter or not NPC.Parent
-				or (NPC:GetPivot().Position - CurrentCharacter:GetPivot().Position).Magnitude > MAX_DIALOG_DISTANCE
+				or (NPC:GetPivot().Position - CurrentCharacter:GetPivot().Position).Magnitude > (Body.range or MAX_DIALOG_DISTANCE)
 			then
 				EndDialog(true)
 			end
@@ -597,7 +578,13 @@ function DialogController.KnitStart()
 	end)
 	EndConversation.Activated:Connect(function()
 		local State = ActiveDialog
-		if State and State.AnswersReady and RetractAnswers(State) then
+		if not State or not State.AnswersReady or State.Answering then
+			return
+		end
+
+		if State.EndConversationAnswer then
+			ChooseAnswer(State, State.EndConversationAnswer)
+		elseif RetractAnswers(State) then
 			EndDialog(true)
 		end
 	end)

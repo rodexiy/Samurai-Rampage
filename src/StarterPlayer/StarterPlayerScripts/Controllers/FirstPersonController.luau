@@ -7,6 +7,7 @@ local FirstPersonVisibilityController = require(Players.LocalPlayer.PlayerScript
 local FirstPersonController = Knit.CreateController({ Name = "FirstPersonController" })
 local Player = Players.LocalPlayer
 local Visibility: FirstPersonVisibilityController.State? = nil
+local CinematicCharacter: Model?
 local CAMERA_HEIGHT_OFFSET = 0.6
 local CAMERA_FORWARD_OFFSET = 0.5
 
@@ -42,12 +43,21 @@ function FirstPersonController.IsFirstPerson(Camera: Camera, Character: Model): 
 	return (Camera.CFrame.Position - Camera.Focus.Position).Magnitude <= 1
 end
 
+function FirstPersonController:SetCinematicFirstPerson(Character: Model, Enabled: boolean)
+	if Enabled then
+		CinematicCharacter = Character
+	elseif CinematicCharacter == Character then
+		CinematicCharacter = nil
+	end
+end
+
 function FirstPersonController.KnitStart()
 	Player.CharacterAdded:Connect(SetCharacter)
 	Player.CharacterRemoving:Connect(function(Character: Model)
 		if Visibility and Visibility.Character == Character then
 			SetCharacter(nil)
 		end
+		FirstPersonController:SetCinematicFirstPerson(Character, false)
 	end)
 	SetCharacter(Player.Character)
 
@@ -60,7 +70,9 @@ function FirstPersonController.KnitStart()
 	RunService:BindToRenderStep("FirstPersonVisibility", Enum.RenderPriority.Camera.Value + 6, function()
 		local Camera = workspace.CurrentCamera
 		if Visibility then
-			local Active = Camera ~= nil and FirstPersonController.IsFirstPerson(Camera, Visibility.Character)
+			local Character = Visibility.Character
+			local Active = Camera ~= nil and ((Camera.CameraType == Enum.CameraType.Scriptable and CinematicCharacter == Character)
+				or FirstPersonController.IsFirstPerson(Camera, Character))
 			FirstPersonVisibilityController.Update(Visibility, Active)
 		end
 	end)
