@@ -162,8 +162,15 @@ SettingsConfig.Tabs = {
 			{
 				Key = "Waves",
 				Label = "Ocean Waves",
-				Kind = "Toggle",
-				Default = true,
+				Description = "The sea rolls with waves. Low updates them less often far away. Off keeps the sea flat for the best performance.",
+				Kind = "Carousel",
+				Default = "High",
+				Options = {
+					{ Value = "Off", Label = "Off" },
+					{ Value = "Low", Label = "Low" },
+					{ Value = "High", Label = "High" },
+				},
+				FromToggle = { On = "High", Off = "Off" },
 			},
 			{
 				Key = "Birds",

@@ -3,23 +3,69 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
+-- Moves the ocean around the character at the quality of the player's "Waves" setting: Off, Low or High.
+-- The wave offsets are worked out in parallel by a pool of actors (OceanWaveWorker). Off also takes the bones out
+-- of the ocean mesh, since a skinned mesh costs frames even when its bones stand still.
 local OceanWaveController = {}
+local SETTING_KEY = "Waves"
+local OFF = "Off"
 local GRID_SIZE = 512
 local CHUNK_SIZE = 128
 local VISIBILITY_INTERVAL = 0.25
-local FULL_RATE_DISTANCE = 256
-local DISTANT_INTERVAL = 1 / 15
+local WORKER_COUNT = 4
+local READY_ATTRIBUTE = "Ready"
+
+-- Bones closer to the camera than FullRateDistance update every NearInterval seconds (0 is every frame),
+-- the others every FarInterval
+local QUALITY_LEVELS: { [string]: { FullRateDistance: number, NearInterval: number, FarInterval: number } } = {
+	High = { FullRateDistance = 256, NearInterval = 0, FarInterval = 1 / 15 },
+	Low = { FullRateDistance = 128, NearInterval = 1 / 30, FarInterval = 1 / 8 },
+}
 -- Spread occlusion raycasts over frames instead of producing a periodic spike.
 local CHUNKS_PER_STEP = 16
 -- Include adjacent vertices and the wave displacement in visibility bounds.
 local VISIBILITY_MARGIN = 64
 local WAVE_HEIGHT_MARGIN = 16
 
-type BoneData = { Bone: Bone, RestPosition: Vector3 }
+type BoneData = { Bone: Bone, RestPosition: Vector3, Worker: number, WorkerIndex: number }
 type Chunk = { Min: Vector3, Max: Vector3, Indices: { number } }
-type Sampler = (number, { number }?, Vector3?) -> { Vector3 }
+
+local Workers: { Actor }? = nil
+local Session = 0
+
+local function GetWorkers(): { Actor }
+	if Workers then
+		return Workers
+	end
+
+	local Pool: { Actor } = {}
+	local Folder = Instance.new("Folder")
+	Folder.Name = "OceanWave-Actors"
+	Folder.Parent = Players.LocalPlayer:WaitForChild("PlayerScripts")
+
+	for Index = 1, WORKER_COUNT do
+		local Actor = Instance.new("Actor")
+		Actor.Name = `OceanWave Worker {Index}`
+		ReplicatedStorage.Shared.OceanWaveWorker:Clone().Parent = Actor
+		Actor.Parent = Folder
+		table.insert(Pool, Actor)
+	end
+
+	Workers = Pool
+	return Pool
+end
+
+-- Yields until every worker has bound its message handlers
+local function WaitForWorkers(Pool: { Actor })
+	for _, Actor in Pool do
+		if not Actor:GetAttribute(READY_ATTRIBUTE) then
+			Actor:GetAttributeChangedSignal(READY_ATTRIBUTE):Wait()
+		end
+	end
+end
 
 local function GetGridCenter(Position: Vector3): Vector3
 	return Vector3.new(math.round(Position.X / GRID_SIZE) * GRID_SIZE, WaveFunction.OceanPivotY,
@@ -92,6 +138,12 @@ function OceanWaveController.Start(Character: Model): () -> ()
 	local Player = Players.LocalPlayer
 	local Root = Character.PrimaryPart
 	assert(Root, "Character must have a PrimaryPart")
+
+	local Pool = GetWorkers()
+	WaitForWorkers(Pool)
+	Session += 1
+	local MySession = Session
+
 	local Ocean = (ReplicatedFirst:WaitForChild("Ocean") :: Model):Clone()
 	local Surface = Ocean:WaitForChild("HighQuality") :: BasePart
 	assert(Surface:IsA("BasePart"), "Ocean.HighQuality must be a BasePart")
@@ -100,12 +152,23 @@ function OceanWaveController.Start(Character: Model): () -> ()
 	Ocean.Parent = workspace
 
 	local Bones: { BoneData } = {}
-	local Positions: { Vector3 } = {}
 	local Chunks: { [Vector3]: Chunk } = {}
+	local WorkerBones: { { Bone } } = {}
+	local WorkerPositions: { { Vector3 } } = {}
+	for Index = 1, #Pool do
+		WorkerBones[Index] = {}
+		WorkerPositions[Index] = {}
+	end
+
 	for _, Bone in Surface:QueryDescendants("Bone") :: { Bone } do
 		local Position = Surface.CFrame:PointToObjectSpace(Bone.WorldPosition)
-		table.insert(Bones, { Bone = Bone, RestPosition = Position })
-		table.insert(Positions, Bone.WorldPosition)
+
+		-- Dealt in turns, so the bones near the camera are shared by every worker
+		local Worker = #Bones % #Pool + 1
+		table.insert(WorkerBones[Worker], Bone)
+		table.insert(WorkerPositions[Worker], Bone.WorldPosition)
+
+		table.insert(Bones, { Bone = Bone, RestPosition = Position, Worker = Worker, WorkerIndex = #WorkerBones[Worker] })
 		local Key = Vector3.new(math.floor(Position.X / CHUNK_SIZE), 0, math.floor(Position.Z / CHUNK_SIZE))
 		local Chunk = Chunks[Key]
 		if not Chunk then
@@ -117,18 +180,19 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		table.insert(Chunk.Indices, #Bones)
 	end
 
-	local SampleOrigin = Center
-	local Sample: Sampler?
-	local Near: { number } = {}
-	local Far: { number } = {}
-	local PendingNear: { number } = {}
-	local PendingFar: { number } = {}
+	-- The positions were taken with the surface here; the workers shift them as the ocean recenters
+	for Index, Actor in Pool do
+		Actor:SendMessage("Setup", MySession, Surface, Surface.Position, WorkerBones[Index], WorkerPositions[Index])
+	end
+
+	-- Bone indices per worker, filled by a visibility scan and sent when it ends
+	local PendingNear: { { number } } = {}
+	local PendingFar: { { number } } = {}
 	local ChunkList: { Chunk } = {}
 	for _, Chunk in Chunks do
 		table.insert(ChunkList, Chunk)
 	end
 	local ScanIndex = 0
-	local Applied: { [number]: boolean } = {}
 	local Params = RaycastParams.new()
 	Params.IgnoreWater = true
 	Params.FilterType = Enum.RaycastFilterType.Exclude
@@ -138,61 +202,27 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		table.insert(Excluded, VFX)
 	end
 
-	local Enabled = Player:GetAttribute("Waves") ~= false
+	local Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
+	local Enabled = QUALITY_LEVELS[Quality] ~= nil
+	local BonesRemoved = false
 	local Elapsed = VISIBILITY_INTERVAL
-	local FarElapsed = DISTANT_INTERVAL
 	local LastView: CFrame?
-	local RenderConnection: RBXScriptConnection?
 	local HeartbeatConnection: RBXScriptConnection?
 	local RemovingConnection: RBXScriptConnection?
 	local SettingConnection: RBXScriptConnection?
 	local CleanedUp = false
 
-	local function StopRendering()
-		if RenderConnection then
-			RenderConnection:Disconnect()
-			RenderConnection = nil
+	local function ClearWorkers()
+		for _, Actor in Pool do
+			Actor:SendMessage("Clear", MySession)
 		end
-	end
-
-	local function Apply(Indices: { number }, Time: number)
-		if #Indices == 0 then
-			return
-		end
-
-		debug.profilebegin("OceanWaves.Sample")
-		local Sampler = Sample
-		if not Sampler then
-			Sampler = WaveFunction:CreateDisplacementSampler(Positions)
-			Sample = Sampler
-		end
-		local Displacements = Sampler(Time, Indices, Center - SampleOrigin)
-		debug.profileend()
-
-		debug.profilebegin("OceanWaves.Apply")
-		local Frame = Surface.CFrame
-		for _, Index in Indices do
-			Bones[Index].Bone.Transform = CFrame.new(Frame:VectorToObjectSpace(Displacements[Index]))
-			Applied[Index] = true
-		end
-		debug.profileend()
-	end
-
-	local function Render(DeltaTime: number)
-		debug.profilebegin("OceanWaves.Update")
-		local Time = workspace:GetServerTimeNow()
-		Apply(Near, Time)
-		FarElapsed += DeltaTime
-		if FarElapsed >= DISTANT_INTERVAL then
-			FarElapsed %= DISTANT_INTERVAL
-			Apply(Far, Time)
-		end
-		debug.profileend()
 	end
 
 	local function StartVisibilityScan()
-		table.clear(PendingNear)
-		table.clear(PendingFar)
+		for Index = 1, #Pool do
+			PendingNear[Index] = {}
+			PendingFar[Index] = {}
+		end
 		local Camera = workspace.CurrentCamera
 		LastView = if Camera then Camera.CFrame else nil
 		ScanIndex = 1
@@ -206,17 +236,17 @@ function OceanWaveController.Start(Character: Model): () -> ()
 			for ChunkIndex = ScanIndex, LastIndex do
 				local Chunk = ChunkList[ChunkIndex]
 				if IsChunkVisible(Chunk, Surface, Camera, Params, Excluded) then
+					local FullRateDistance = QUALITY_LEVELS[Quality].FullRateDistance
 					for _, Index in Chunk.Indices do
-						local Position = Surface.CFrame:PointToWorldSpace(Bones[Index].RestPosition)
-						local Target = if (Position - Camera.CFrame.Position).Magnitude <= FULL_RATE_DISTANCE then PendingNear else PendingFar
-						table.insert(Target, Index)
+						local Data = Bones[Index]
+						local Position = Surface.CFrame:PointToWorldSpace(Data.RestPosition)
+						local Target = if (Position - Camera.CFrame.Position).Magnitude <= FullRateDistance then PendingNear else PendingFar
+						table.insert(Target[Data.Worker], Data.WorkerIndex)
 					end
 				end
 			end
 			ScanIndex = LastIndex + 1
 		else
-			table.clear(PendingNear)
-			table.clear(PendingFar)
 			ScanIndex = #ChunkList + 1
 		end
 
@@ -225,33 +255,43 @@ function OceanWaveController.Start(Character: Model): () -> ()
 			return
 		end
 
-		Near, PendingNear = PendingNear, Near
-		Far, PendingFar = PendingFar, Far
 		ScanIndex = 0
-		FarElapsed = DISTANT_INTERVAL
-		if #Near + #Far > 0 then
-			if not RenderConnection then
-				RenderConnection = RunService.RenderStepped:Connect(Render)
+		if Enabled then
+			local Level = QUALITY_LEVELS[Quality]
+			local Intervals = { Level.NearInterval, Level.FarInterval }
+			for Index, Actor in Pool do
+				Actor:SendMessage("Select", MySession, PendingNear[Index], PendingFar[Index], Intervals)
 			end
-		else
-			StopRendering()
 		end
 		debug.profileend()
 	end
 
-	local function UpdateSetting()
-		Enabled = Player:GetAttribute("Waves") ~= false
-		if not Enabled then
-			StopRendering()
-			ScanIndex = 0
-			table.clear(Near)
-			table.clear(Far)
-			for Index in Applied do
-				Bones[Index].Bone.Transform = CFrame.identity
-			end
-			table.clear(Applied)
+	local function SetBonesRemoved(Removed: boolean)
+		if Removed == BonesRemoved then
+			return
 		end
+
+		BonesRemoved = Removed
+		for _, Data in Bones do
+			Data.Bone.Parent = if Removed then nil else Surface
+		end
+	end
+
+	local function UpdateSetting()
+		Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
+		Enabled = QUALITY_LEVELS[Quality] ~= nil
+
+		if Quality == OFF then
+			ScanIndex = 0
+			ClearWorkers()
+			SetBonesRemoved(true)
+		else
+			SetBonesRemoved(false)
+		end
+
+		-- Scan again at once, so the new quality shows without waiting
 		Elapsed = VISIBILITY_INTERVAL
+		ScanIndex = 0
 	end
 
 	local function Cleanup()
@@ -260,7 +300,7 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		end
 
 		CleanedUp = true
-		StopRendering()
+		ClearWorkers()
 		if HeartbeatConnection then
 			HeartbeatConnection:Disconnect()
 		end
@@ -301,7 +341,7 @@ function OceanWaveController.Start(Character: Model): () -> ()
 			StepVisibility()
 		end
 	end)
-	SettingConnection = Player:GetAttributeChangedSignal("Waves"):Connect(UpdateSetting)
+	SettingConnection = Player:GetAttributeChangedSignal(SETTING_KEY):Connect(UpdateSetting)
 	RemovingConnection = Player.CharacterRemoving:Connect(function(Removing: Model)
 		if Removing == Character then
 			Cleanup()
