@@ -3,84 +3,122 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
+local Visibility = require(ReplicatedStorage.Shared.Utils.Visibility)
 local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
+-- Moves the ocean around the character at the quality of the player's "Waves" setting: Off, Low or High.
+-- The ocean is a grid of skinned tiles (Ocean.Tiles): dense ones in the middle, light ones around them, then flat
+-- water. The wave offsets are worked out in parallel by a pool of actors (OceanWaveWorker). A tile out of sight
+-- has its bones taken out, since a skinned mesh costs frames even when its bones stand still; without bones the
+-- engine draws it like any other part, so it is also skipped off screen or behind the scenery, which skinned
+-- meshes are not. Off takes the bones out of every tile.
 local OceanWaveController = {}
-local GRID_SIZE = 512
-local CHUNK_SIZE = 128
+local SETTING_KEY = "Waves"
+-- The ocean recenters in steps of this many studs: a multiple of the tiles' bone spacing and texture repeat, so
+-- the waves and the texture do not shift when it moves
+local GRID_SIZE = 128
+-- Waves fade out between these distances from the ocean centre, so the tiles meet the flat water around them
+local FADE_START = 384
+local FADE_END = 512
 local VISIBILITY_INTERVAL = 0.25
-local FULL_RATE_DISTANCE = 256
-local DISTANT_INTERVAL = 1 / 15
--- Spread occlusion raycasts over frames instead of producing a periodic spike.
-local CHUNKS_PER_STEP = 16
--- Include adjacent vertices and the wave displacement in visibility bounds.
-local VISIBILITY_MARGIN = 64
-local WAVE_HEIGHT_MARGIN = 16
+local WORKER_COUNT = 4
+local READY_ATTRIBUTE = "Ready"
+-- Seconds a tile must stay out of sight before its bones are taken out
+local HIDE_DELAY = 1
+-- Bones taken out or put back per frame, so a large ocean does not hitch
+local BONES_PER_FRAME = 256
 
-type BoneData = { Bone: Bone, RestPosition: Vector3 }
-type Chunk = { Min: Vector3, Max: Vector3, Indices: { number } }
-type Sampler = (number, { number }?, Vector3?) -> { Vector3 }
+-- Bones closer to the camera than FullRateDistance update every NearInterval seconds (0 is every frame),
+-- the others every FarInterval
+local QUALITY_LEVELS: { [string]: { FullRateDistance: number, NearInterval: number, FarInterval: number } } = {
+	High = { FullRateDistance = 256, NearInterval = 0, FarInterval = 1 / 15 },
+	Low = { FullRateDistance = 128, NearInterval = 1 / 30, FarInterval = 1 / 8 },
+}
+-- Spread occlusion raycasts over frames instead of producing a periodic spike.
+local TILES_PER_STEP = 4
+-- A tile counts as seen only when at least MIN_SEEN_SAMPLES of its SAMPLES_PER_SIDE x SAMPLES_PER_SIDE sample points
+-- are on screen with nothing in front of them: a sliver peeking past the scenery does not count
+local SAMPLES_PER_SIDE = 3
+local MIN_SEEN_SAMPLES = 2
+-- The sample points sit this far above the water at rest, so the waves do not hide them from the rays
+local SAMPLE_HEIGHT = 2
+-- How far the waves can move a tile's surface from rest, added to its bounds for the view test
+local WAVE_BOUNDS = Vector3.new(8, 16, 8)
+
+type BoneData = { Bone: Bone, Tile: Tile, Worker: number, WorkerIndex: number, Attached: boolean }
+type Tile = { Part: BasePart, Min: Vector3, Max: Vector3, Indices: { number }, LastSeen: number, Hidden: boolean }
+
+local Workers: { Actor }? = nil
+local Session = 0
+
+local function GetWorkers(): { Actor }
+	if Workers then
+		return Workers
+	end
+
+	local Pool: { Actor } = {}
+	local Folder = Instance.new("Folder")
+	Folder.Name = "OceanWave-Actors"
+	Folder.Parent = Players.LocalPlayer:WaitForChild("PlayerScripts")
+
+	for Index = 1, WORKER_COUNT do
+		local Actor = Instance.new("Actor")
+		Actor.Name = `OceanWave Worker {Index}`
+		ReplicatedStorage.Shared.OceanWaveWorker:Clone().Parent = Actor
+		Actor.Parent = Folder
+		table.insert(Pool, Actor)
+	end
+
+	Workers = Pool
+	return Pool
+end
+
+-- Yields until every worker has bound its message handlers
+local function WaitForWorkers(Pool: { Actor })
+	for _, Actor in Pool do
+		if not Actor:GetAttribute(READY_ATTRIBUTE) then
+			Actor:GetAttributeChangedSignal(READY_ATTRIBUTE):Wait()
+		end
+	end
+end
 
 local function GetGridCenter(Position: Vector3): Vector3
 	return Vector3.new(math.round(Position.X / GRID_SIZE) * GRID_SIZE, WaveFunction.OceanPivotY,
 		math.round(Position.Z / GRID_SIZE) * GRID_SIZE)
 end
 
-local function IsInView(Camera: Camera, Center: Vector3, Radius: number): boolean
-	local Local = Camera.CFrame:PointToObjectSpace(Center)
-	local Depth = -Local.Z
-	local Vertical = math.tan(math.rad(Camera.FieldOfView) / 2)
-	local Horizontal = Vertical * Camera.ViewportSize.X / math.max(Camera.ViewportSize.Y, 1)
-
-	return Depth + Radius > 0
-		and math.abs(Local.X) <= Depth * Horizontal + Radius * math.sqrt(1 + Horizontal * Horizontal)
-		and math.abs(Local.Y) <= Depth * Vertical + Radius * math.sqrt(1 + Vertical * Vertical)
-end
-
-local function IsUnobstructed(Origin: Vector3, Target: Vector3, Params: RaycastParams, Excluded: { Instance }): boolean
-	local Direction = Target - Origin
-	if Direction.Magnitude < 1 then
-		return true
-	end
-
-	Params.FilterDescendantsInstances = Excluded
-	local Skipped: { Instance }?
-	for _ = 1, 4 do
-		local Hit = workspace:Raycast(Origin, Direction, Params)
-		if not Hit then
-			return true
-		end
-		if not Hit.Instance:IsA("BasePart") or Hit.Instance.Transparency == 0 then
-			return false
-		end
-
-		-- Glass and invisible trigger volumes must not hide the ocean animation.
-		Skipped = Skipped or table.clone(Excluded)
-		table.insert(Skipped, Hit.Instance)
-		Params.FilterDescendantsInstances = Skipped
-	end
-
-	return true
-end
-
-local function IsChunkVisible(Chunk: Chunk, Surface: BasePart, Camera: Camera, Params: RaycastParams, Excluded: { Instance }): boolean
-	local Center = (Chunk.Min + Chunk.Max) * 0.5
-	local Radius = (Chunk.Max - Chunk.Min).Magnitude * 0.5 + VISIBILITY_MARGIN
-	if not IsInView(Camera, Surface.CFrame:PointToWorldSpace(Center), Radius) then
+-- Seen when enough of the tile's sample points are on screen and not behind terrain or buildings
+local function IsTileVisible(Tile: Tile, Camera: Camera, Params: RaycastParams, Excluded: { Instance }): boolean
+	local Frame = Tile.Part.CFrame
+	if not Visibility.IsBoxInView(Camera, Frame, Tile.Min - WAVE_BOUNDS, Tile.Max + WAVE_BOUNDS) then
 		return false
 	end
 
 	local Origin = Camera.CFrame.Position
-	local RaisedCenter = Center + Vector3.yAxis * WAVE_HEIGHT_MARGIN
-	if IsUnobstructed(Origin, Surface.CFrame:PointToWorldSpace(RaisedCenter), Params, Excluded) then
-		return true
-	end
+	local Size = Tile.Max - Tile.Min
+	local Remaining = SAMPLES_PER_SIDE * SAMPLES_PER_SIDE
+	local Seen = 0
 
-	for _, X in { Chunk.Min.X - VISIBILITY_MARGIN, Chunk.Max.X + VISIBILITY_MARGIN } do
-		for _, Z in { Chunk.Min.Z - VISIBILITY_MARGIN, Chunk.Max.Z + VISIBILITY_MARGIN } do
-			local Target = Surface.CFrame:PointToWorldSpace(Vector3.new(X, RaisedCenter.Y, Z))
-			if IsUnobstructed(Origin, Target, Params, Excluded) then
-				return true
+	for Row = 1, SAMPLES_PER_SIDE do
+		for Column = 1, SAMPLES_PER_SIDE do
+			local Point = Frame:PointToWorldSpace(Vector3.new(
+				Tile.Min.X + Size.X * (Column - 0.5) / SAMPLES_PER_SIDE,
+				Tile.Min.Y + SAMPLE_HEIGHT,
+				Tile.Min.Z + Size.Z * (Row - 0.5) / SAMPLES_PER_SIDE
+			))
+
+			if Visibility.IsPointInView(Camera, Point) and Visibility.IsUnobstructed(Origin, Point, Params, Excluded) then
+				Seen += 1
+				if Seen >= MIN_SEEN_SAMPLES then
+					return true
+				end
+			end
+
+			-- Not enough points left to reach the minimum
+			Remaining -= 1
+			if Seen + Remaining < MIN_SEEN_SAMPLES then
+				return false
 			end
 		end
 	end
@@ -88,47 +126,78 @@ local function IsChunkVisible(Chunk: Chunk, Surface: BasePart, Camera: Camera, P
 	return false
 end
 
+-- 1 inside FADE_START of the ocean centre, 0 at FADE_END and beyond (square distance, like the tile grid)
+local function GetFade(Offset: Vector3): number
+	local Distance = math.max(math.abs(Offset.X), math.abs(Offset.Z))
+	return math.clamp((FADE_END - Distance) / (FADE_END - FADE_START), 0, 1)
+end
+
 function OceanWaveController.Start(Character: Model): () -> ()
 	local Player = Players.LocalPlayer
 	local Root = Character.PrimaryPart
 	assert(Root, "Character must have a PrimaryPart")
+
+	local Pool = GetWorkers()
+	WaitForWorkers(Pool)
+	Session += 1
+	local MySession = Session
+
 	local Ocean = (ReplicatedFirst:WaitForChild("Ocean") :: Model):Clone()
-	local Surface = Ocean:WaitForChild("HighQuality") :: BasePart
-	assert(Surface:IsA("BasePart"), "Ocean.HighQuality must be a BasePart")
+	local TileFolder = Ocean:WaitForChild("Tiles")
 	local Center = GetGridCenter(Root.Position)
 	Ocean:PivotTo(CFrame.new(Center))
 	Ocean.Parent = workspace
 
 	local Bones: { BoneData } = {}
-	local Positions: { Vector3 } = {}
-	local Chunks: { [Vector3]: Chunk } = {}
-	for _, Bone in Surface:QueryDescendants("Bone") :: { Bone } do
-		local Position = Surface.CFrame:PointToObjectSpace(Bone.WorldPosition)
-		table.insert(Bones, { Bone = Bone, RestPosition = Position })
-		table.insert(Positions, Bone.WorldPosition)
-		local Key = Vector3.new(math.floor(Position.X / CHUNK_SIZE), 0, math.floor(Position.Z / CHUNK_SIZE))
-		local Chunk = Chunks[Key]
-		if not Chunk then
-			Chunk = { Min = Position, Max = Position, Indices = {} }
-			Chunks[Key] = Chunk
-		end
-		Chunk.Min = Chunk.Min:Min(Position)
-		Chunk.Max = Chunk.Max:Max(Position)
-		table.insert(Chunk.Indices, #Bones)
+	local Tiles: { Tile } = {}
+	local WorkerBones: { { Bone } } = {}
+	local WorkerPositions: { { Vector3 } } = {}
+	local WorkerFades: { { number } } = {}
+	for Index = 1, #Pool do
+		WorkerBones[Index] = {}
+		WorkerPositions[Index] = {}
+		WorkerFades[Index] = {}
 	end
 
-	local SampleOrigin = Center
-	local Sample: Sampler?
-	local Near: { number } = {}
-	local Far: { number } = {}
-	local PendingNear: { number } = {}
-	local PendingFar: { number } = {}
-	local ChunkList: { Chunk } = {}
-	for _, Chunk in Chunks do
-		table.insert(ChunkList, Chunk)
+	local Pivot = Ocean:GetPivot()
+	for _, Part in TileFolder:QueryDescendants("BasePart") :: { BasePart } do
+		local Tile: Tile = { Part = Part, Min = Vector3.zero, Max = Vector3.zero, Indices = {}, LastSeen = os.clock(), Hidden = false }
+		local TileBones = Part:QueryDescendants("Bone") :: { Bone }
+		if #TileBones == 0 then
+			continue
+		end
+
+		Tile.Min = Part.CFrame:PointToObjectSpace(TileBones[1].WorldPosition)
+		Tile.Max = Tile.Min
+		for _, Bone in TileBones do
+			local Position = Part.CFrame:PointToObjectSpace(Bone.WorldPosition)
+			Tile.Min = Tile.Min:Min(Position)
+			Tile.Max = Tile.Max:Max(Position)
+
+			-- Dealt in turns, so the bones near the camera are shared by every worker
+			local Worker = #Bones % #Pool + 1
+			table.insert(WorkerBones[Worker], Bone)
+			table.insert(WorkerPositions[Worker], Bone.WorldPosition)
+			table.insert(WorkerFades[Worker], GetFade(Pivot:PointToObjectSpace(Bone.WorldPosition)))
+
+			table.insert(Bones, { Bone = Bone, Tile = Tile, Worker = Worker, WorkerIndex = #WorkerBones[Worker], Attached = true })
+			table.insert(Tile.Indices, #Bones)
+		end
+
+		table.insert(Tiles, Tile)
 	end
+
+	local Reference = Tiles[1].Part
+
+	-- The positions were taken with the ocean here; the workers shift them as it recenters
+	for Index, Actor in Pool do
+		Actor:SendMessage("Setup", MySession, Reference, Reference.Position, WorkerBones[Index], WorkerPositions[Index], WorkerFades[Index])
+	end
+
+	-- Bone indices per worker, filled by a visibility scan and sent when it ends
+	local PendingNear: { { number } } = {}
+	local PendingFar: { { number } } = {}
 	local ScanIndex = 0
-	local Applied: { [number]: boolean } = {}
 	local Params = RaycastParams.new()
 	Params.IgnoreWater = true
 	Params.FilterType = Enum.RaycastFilterType.Exclude
@@ -138,120 +207,185 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		table.insert(Excluded, VFX)
 	end
 
-	local Enabled = Player:GetAttribute("Waves") ~= false
+	local Emitters: { [ParticleEmitter]: boolean } = {}
+	for _, Emitter in Ocean:QueryDescendants("ParticleEmitter") :: { ParticleEmitter } do
+		Emitters[Emitter] = Emitter.Enabled
+	end
+
+	local Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
+	local Enabled = QUALITY_LEVELS[Quality] ~= nil
+	local EmittersOn = true
+
+	-- Bones whose tile changed state, moved a few per frame, nearest to the camera first
+	local BoneQueue: { number } = {}
+	local QueueIndex = 1
 	local Elapsed = VISIBILITY_INTERVAL
-	local FarElapsed = DISTANT_INTERVAL
 	local LastView: CFrame?
-	local RenderConnection: RBXScriptConnection?
 	local HeartbeatConnection: RBXScriptConnection?
 	local RemovingConnection: RBXScriptConnection?
 	local SettingConnection: RBXScriptConnection?
 	local CleanedUp = false
 
-	local function StopRendering()
-		if RenderConnection then
-			RenderConnection:Disconnect()
-			RenderConnection = nil
+	local function ClearWorkers()
+		for _, Actor in Pool do
+			Actor:SendMessage("Clear", MySession)
 		end
 	end
 
-	local function Apply(Indices: { number }, Time: number)
-		if #Indices == 0 then
+	-- Works for bones taken out of their tile too: their CFrame still holds the place they came from
+	local function GetBonePosition(Data: BoneData): Vector3
+		return Data.Tile.Part.CFrame:PointToWorldSpace(Data.Bone.Position)
+	end
+
+	local function IsWanted(Data: BoneData): boolean
+		return Enabled and not Data.Tile.Hidden
+	end
+
+	local function QueueTiles(Changed: { Tile })
+		if #Changed == 0 then
 			return
 		end
 
-		debug.profilebegin("OceanWaves.Sample")
-		local Sampler = Sample
-		if not Sampler then
-			Sampler = WaveFunction:CreateDisplacementSampler(Positions)
-			Sample = Sampler
+		local Queue = table.move(BoneQueue, QueueIndex, #BoneQueue, 1, {})
+		for _, Tile in Changed do
+			table.move(Tile.Indices, 1, #Tile.Indices, #Queue + 1, Queue)
 		end
-		local Displacements = Sampler(Time, Indices, Center - SampleOrigin)
-		debug.profileend()
 
-		debug.profilebegin("OceanWaves.Apply")
-		local Frame = Surface.CFrame
-		for _, Index in Indices do
-			Bones[Index].Bone.Transform = CFrame.new(Frame:VectorToObjectSpace(Displacements[Index]))
-			Applied[Index] = true
+		local Camera = workspace.CurrentCamera
+		if Camera then
+			local Eye = Camera.CFrame.Position
+			table.sort(Queue, function(A: number, B: number): boolean
+				return (GetBonePosition(Bones[A]) - Eye).Magnitude < (GetBonePosition(Bones[B]) - Eye).Magnitude
+			end)
 		end
-		debug.profileend()
+
+		BoneQueue = Queue
+		QueueIndex = 1
 	end
 
-	local function Render(DeltaTime: number)
-		debug.profilebegin("OceanWaves.Update")
-		local Time = workspace:GetServerTimeNow()
-		Apply(Near, Time)
-		FarElapsed += DeltaTime
-		if FarElapsed >= DISTANT_INTERVAL then
-			FarElapsed %= DISTANT_INTERVAL
-			Apply(Far, Time)
+	local function StepBones()
+		local Last = math.min(QueueIndex + BONES_PER_FRAME - 1, #BoneQueue)
+		for Index = QueueIndex, Last do
+			local Data = Bones[BoneQueue[Index]]
+			local Wanted = IsWanted(Data)
+			if Data.Attached ~= Wanted then
+				Data.Attached = Wanted
+				Data.Bone.Parent = if Wanted then Data.Tile.Part else nil
+			end
 		end
-		debug.profileend()
+
+		QueueIndex = Last + 1
+		if QueueIndex > #BoneQueue then
+			table.clear(BoneQueue)
+			QueueIndex = 1
+		end
+	end
+
+	-- The particles pause while no tile is in sight
+	local function UpdateEmitters()
+		local AnySeen = false
+		for _, Tile in Tiles do
+			if not Tile.Hidden then
+				AnySeen = true
+				break
+			end
+		end
+
+		if AnySeen == EmittersOn then
+			return
+		end
+
+		EmittersOn = AnySeen
+		for Emitter, WasEnabled in Emitters do
+			Emitter.Enabled = WasEnabled and AnySeen
+		end
 	end
 
 	local function StartVisibilityScan()
-		table.clear(PendingNear)
-		table.clear(PendingFar)
+		for Index = 1, #Pool do
+			PendingNear[Index] = {}
+			PendingFar[Index] = {}
+		end
 		local Camera = workspace.CurrentCamera
 		LastView = if Camera then Camera.CFrame else nil
 		ScanIndex = 1
 	end
 
+	local function FinishVisibilityScan()
+		ScanIndex = 0
+
+		local Now = os.clock()
+		local Changed: { Tile } = {}
+		for _, Tile in Tiles do
+			local Hidden = Enabled and Now - Tile.LastSeen >= HIDE_DELAY
+			if Hidden ~= Tile.Hidden then
+				Tile.Hidden = Hidden
+				table.insert(Changed, Tile)
+			end
+		end
+
+		QueueTiles(Changed)
+		UpdateEmitters()
+
+		if Enabled then
+			local Level = QUALITY_LEVELS[Quality]
+			local Intervals = { Level.NearInterval, Level.FarInterval }
+			for Index, Actor in Pool do
+				Actor:SendMessage("Select", MySession, PendingNear[Index], PendingFar[Index], Intervals)
+			end
+		end
+	end
+
 	local function StepVisibility()
 		debug.profilebegin("OceanWaves.Visibility")
 		local Camera = workspace.CurrentCamera
-		if Enabled and Camera and Surface.Transparency < 1 and Surface:IsDescendantOf(workspace) then
-			local LastIndex = math.min(ScanIndex + CHUNKS_PER_STEP - 1, #ChunkList)
-			for ChunkIndex = ScanIndex, LastIndex do
-				local Chunk = ChunkList[ChunkIndex]
-				if IsChunkVisible(Chunk, Surface, Camera, Params, Excluded) then
-					for _, Index in Chunk.Indices do
-						local Position = Surface.CFrame:PointToWorldSpace(Bones[Index].RestPosition)
-						local Target = if (Position - Camera.CFrame.Position).Magnitude <= FULL_RATE_DISTANCE then PendingNear else PendingFar
-						table.insert(Target, Index)
+		if Enabled and Camera then
+			local FullRateDistance = QUALITY_LEVELS[Quality].FullRateDistance
+			local Eye = Camera.CFrame.Position
+			local LastIndex = math.min(ScanIndex + TILES_PER_STEP - 1, #Tiles)
+			for TileIndex = ScanIndex, LastIndex do
+				local Tile = Tiles[TileIndex]
+				if IsTileVisible(Tile, Camera, Params, Excluded) then
+					Tile.LastSeen = os.clock()
+					for _, Index in Tile.Indices do
+						local Data = Bones[Index]
+						local Near = (GetBonePosition(Data) - Eye).Magnitude <= FullRateDistance
+						table.insert(if Near then PendingNear[Data.Worker] else PendingFar[Data.Worker], Data.WorkerIndex)
 					end
 				end
 			end
 			ScanIndex = LastIndex + 1
 		else
-			table.clear(PendingNear)
-			table.clear(PendingFar)
-			ScanIndex = #ChunkList + 1
+			ScanIndex = #Tiles + 1
 		end
 
-		if ScanIndex <= #ChunkList then
-			debug.profileend()
-			return
-		end
-
-		Near, PendingNear = PendingNear, Near
-		Far, PendingFar = PendingFar, Far
-		ScanIndex = 0
-		FarElapsed = DISTANT_INTERVAL
-		if #Near + #Far > 0 then
-			if not RenderConnection then
-				RenderConnection = RunService.RenderStepped:Connect(Render)
-			end
-		else
-			StopRendering()
+		if ScanIndex > #Tiles then
+			FinishVisibilityScan()
 		end
 		debug.profileend()
 	end
 
 	local function UpdateSetting()
-		Enabled = Player:GetAttribute("Waves") ~= false
+		Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
+		Enabled = QUALITY_LEVELS[Quality] ~= nil
+
 		if not Enabled then
-			StopRendering()
-			ScanIndex = 0
-			table.clear(Near)
-			table.clear(Far)
-			for Index in Applied do
-				Bones[Index].Bone.Transform = CFrame.identity
-			end
-			table.clear(Applied)
+			ClearWorkers()
 		end
+
+		-- Every tile counts as seen now: the next scans hide again the ones out of sight
+		local Now = os.clock()
+		for _, Tile in Tiles do
+			Tile.LastSeen = Now
+			Tile.Hidden = false
+		end
+
+		QueueTiles(Tiles)
+		UpdateEmitters()
+
+		-- Scan again at once, so the new quality shows without waiting
 		Elapsed = VISIBILITY_INTERVAL
+		ScanIndex = 0
 	end
 
 	local function Cleanup()
@@ -260,7 +394,7 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		end
 
 		CleanedUp = true
-		StopRendering()
+		ClearWorkers()
 		if HeartbeatConnection then
 			HeartbeatConnection:Disconnect()
 		end
@@ -300,8 +434,11 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		if ScanIndex > 0 then
 			StepVisibility()
 		end
+		if #BoneQueue > 0 then
+			StepBones()
+		end
 	end)
-	SettingConnection = Player:GetAttributeChangedSignal("Waves"):Connect(UpdateSetting)
+	SettingConnection = Player:GetAttributeChangedSignal(SETTING_KEY):Connect(UpdateSetting)
 	RemovingConnection = Player.CharacterRemoving:Connect(function(Removing: Model)
 		if Removing == Character then
 			Cleanup()

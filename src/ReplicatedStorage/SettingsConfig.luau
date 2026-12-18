@@ -162,8 +162,15 @@ SettingsConfig.Tabs = {
 			{
 				Key = "Waves",
 				Label = "Ocean Waves",
-				Kind = "Toggle",
-				Default = true,
+				Description = "The sea rolls with waves. Low updates them less often far away. Off keeps the sea flat for the best performance.",
+				Kind = "Carousel",
+				Default = "High",
+				Options = {
+					{ Value = "Off", Label = "Off" },
+					{ Value = "Low", Label = "Low" },
+					{ Value = "High", Label = "High" },
+				},
+				FromToggle = { On = "High", Off = "Off" },
 			},
 			{
 				Key = "Birds",
@@ -187,7 +194,7 @@ SettingsConfig.Tabs = {
 			{
 				Key = "SmartBone",
 				Label = "Cloth & Hair Physics",
-				Description = "Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close.",
+				Description = "Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close. Off keeps them still for the best performance.",
 				Kind = "Carousel",
 				Default = "High",
 				Options = {
