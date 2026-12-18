@@ -35,12 +35,15 @@ local QUALITY_LEVELS: { [string]: { FullRateDistance: number, NearInterval: numb
 	Low = { FullRateDistance = 128, NearInterval = 1 / 30, FarInterval = 1 / 8 },
 }
 -- Spread occlusion raycasts over frames instead of producing a periodic spike.
-local TILES_PER_STEP = 8
--- Occlusion rays also aim this far past a tile's corners, so a tile peeking out from behind cover is caught
-local VISIBILITY_MARGIN = 64
-local WAVE_HEIGHT_MARGIN = 16
+local TILES_PER_STEP = 4
+-- A tile counts as seen only when at least MIN_SEEN_SAMPLES of its SAMPLES_PER_SIDE x SAMPLES_PER_SIDE sample points
+-- are on screen with nothing in front of them: a sliver peeking past the scenery does not count
+local SAMPLES_PER_SIDE = 3
+local MIN_SEEN_SAMPLES = 2
+-- The sample points sit this far above the water at rest, so the waves do not hide them from the rays
+local SAMPLE_HEIGHT = 2
 -- How far the waves can move a tile's surface from rest, added to its bounds for the view test
-local WAVE_BOUNDS = Vector3.new(8, WAVE_HEIGHT_MARGIN, 8)
+local WAVE_BOUNDS = Vector3.new(8, 16, 8)
 
 type BoneData = { Bone: Bone, Tile: Tile, Worker: number, WorkerIndex: number, Attached: boolean }
 type Tile = { Part: BasePart, Min: Vector3, Max: Vector3, Indices: { number }, LastSeen: number, Hidden: boolean }
@@ -134,24 +137,46 @@ local function IsUnobstructed(Origin: Vector3, Target: Vector3, Params: RaycastP
 	return true
 end
 
+local function IsPointInView(Camera: Camera, Point: Vector3): boolean
+	local Local = Camera.CFrame:PointToObjectSpace(Point)
+	local Depth = -Local.Z
+	local Vertical = math.tan(math.rad(Camera.FieldOfView) / 2)
+	local Horizontal = Vertical * Camera.ViewportSize.X / math.max(Camera.ViewportSize.Y, 1)
+
+	return Depth > 0 and math.abs(Local.X) <= Depth * Horizontal and math.abs(Local.Y) <= Depth * Vertical
+end
+
+-- Seen when enough of the tile's sample points are on screen and not behind terrain or buildings
 local function IsTileVisible(Tile: Tile, Camera: Camera, Params: RaycastParams, Excluded: { Instance }): boolean
 	local Frame = Tile.Part.CFrame
-	local Center = (Tile.Min + Tile.Max) * 0.5
 	if not IsBoxInView(Camera, Frame, Tile.Min - WAVE_BOUNDS, Tile.Max + WAVE_BOUNDS) then
 		return false
 	end
 
 	local Origin = Camera.CFrame.Position
-	local RaisedCenter = Center + Vector3.yAxis * WAVE_HEIGHT_MARGIN
-	if IsUnobstructed(Origin, Frame:PointToWorldSpace(RaisedCenter), Params, Excluded) then
-		return true
-	end
+	local Size = Tile.Max - Tile.Min
+	local Remaining = SAMPLES_PER_SIDE * SAMPLES_PER_SIDE
+	local Seen = 0
 
-	for _, X in { Tile.Min.X - VISIBILITY_MARGIN, Tile.Max.X + VISIBILITY_MARGIN } do
-		for _, Z in { Tile.Min.Z - VISIBILITY_MARGIN, Tile.Max.Z + VISIBILITY_MARGIN } do
-			local Target = Frame:PointToWorldSpace(Vector3.new(X, RaisedCenter.Y, Z))
-			if IsUnobstructed(Origin, Target, Params, Excluded) then
-				return true
+	for Row = 1, SAMPLES_PER_SIDE do
+		for Column = 1, SAMPLES_PER_SIDE do
+			local Point = Frame:PointToWorldSpace(Vector3.new(
+				Tile.Min.X + Size.X * (Column - 0.5) / SAMPLES_PER_SIDE,
+				Tile.Min.Y + SAMPLE_HEIGHT,
+				Tile.Min.Z + Size.Z * (Row - 0.5) / SAMPLES_PER_SIDE
+			))
+
+			if IsPointInView(Camera, Point) and IsUnobstructed(Origin, Point, Params, Excluded) then
+				Seen += 1
+				if Seen >= MIN_SEEN_SAMPLES then
+					return true
+				end
+			end
+
+			-- Not enough points left to reach the minimum
+			Remaining -= 1
+			if Seen + Remaining < MIN_SEEN_SAMPLES then
+				return false
 			end
 		end
 	end
