@@ -8,7 +8,9 @@ local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
 -- Moves the ocean around the character at the quality of the player's "Waves" setting: Off, Low or High.
 -- The wave offsets are worked out in parallel by a pool of actors (OceanWaveWorker). Off also takes the bones out
--- of the ocean mesh, since a skinned mesh costs frames even when its bones stand still.
+-- of the ocean mesh, since a skinned mesh costs frames even when its bones stand still, and so does an ocean out
+-- of sight: a mesh without bones is drawn by the engine like any other part, so it is also skipped when off screen
+-- or hidden behind the scenery, which skinned meshes are not.
 local OceanWaveController = {}
 local SETTING_KEY = "Waves"
 local OFF = "Off"
@@ -17,6 +19,10 @@ local CHUNK_SIZE = 128
 local VISIBILITY_INTERVAL = 0.25
 local WORKER_COUNT = 4
 local READY_ATTRIBUTE = "Ready"
+-- Seconds the ocean must stay out of sight before its bones are taken out
+local HIDE_DELAY = 1
+-- Bones taken out or put back per frame, so a large ocean does not hitch
+local BONES_PER_FRAME = 256
 
 -- Bones closer to the camera than FullRateDistance update every NearInterval seconds (0 is every frame),
 -- the others every FarInterval
@@ -30,7 +36,7 @@ local CHUNKS_PER_STEP = 16
 local VISIBILITY_MARGIN = 64
 local WAVE_HEIGHT_MARGIN = 16
 
-type BoneData = { Bone: Bone, RestPosition: Vector3, Worker: number, WorkerIndex: number }
+type BoneData = { Bone: Bone, RestPosition: Vector3, Worker: number, WorkerIndex: number, Attached: boolean }
 type Chunk = { Min: Vector3, Max: Vector3, Indices: { number } }
 
 local Workers: { Actor }? = nil
@@ -168,7 +174,13 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		table.insert(WorkerBones[Worker], Bone)
 		table.insert(WorkerPositions[Worker], Bone.WorldPosition)
 
-		table.insert(Bones, { Bone = Bone, RestPosition = Position, Worker = Worker, WorkerIndex = #WorkerBones[Worker] })
+		table.insert(Bones, {
+			Bone = Bone,
+			RestPosition = Position,
+			Worker = Worker,
+			WorkerIndex = #WorkerBones[Worker],
+			Attached = true,
+		})
 		local Key = Vector3.new(math.floor(Position.X / CHUNK_SIZE), 0, math.floor(Position.Z / CHUNK_SIZE))
 		local Chunk = Chunks[Key]
 		if not Chunk then
@@ -202,9 +214,20 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		table.insert(Excluded, VFX)
 	end
 
+	local Emitters: { [ParticleEmitter]: boolean } = {}
+	for _, Emitter in Ocean:QueryDescendants("ParticleEmitter") :: { ParticleEmitter } do
+		Emitters[Emitter] = Emitter.Enabled
+	end
+
 	local Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
 	local Enabled = QUALITY_LEVELS[Quality] ~= nil
-	local BonesRemoved = false
+	-- Out of sight for HIDE_DELAY: no bones, no wave updates and no particles until a scan sees it again
+	local Hidden = false
+	local LastSeen = os.clock()
+	-- Bones still to be moved to match the wanted state, in order
+	local BonesWanted = true
+	local BoneQueue: { BoneData } = {}
+	local QueueIndex = 1
 	local Elapsed = VISIBILITY_INTERVAL
 	local LastView: CFrame?
 	local HeartbeatConnection: RBXScriptConnection?
@@ -216,6 +239,60 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		for _, Actor in Pool do
 			Actor:SendMessage("Clear", MySession)
 		end
+	end
+
+	-- Puts the bones back nearest to the camera first, so the waves come back where the player looks
+	local function UpdateBones()
+		local Wanted = Enabled and not Hidden
+		if Wanted == BonesWanted then
+			return
+		end
+
+		BonesWanted = Wanted
+		BoneQueue = table.clone(Bones)
+		QueueIndex = 1
+
+		local Camera = workspace.CurrentCamera
+		if Wanted and Camera then
+			local Eye = Surface.CFrame:PointToObjectSpace(Camera.CFrame.Position)
+			table.sort(BoneQueue, function(A: BoneData, B: BoneData): boolean
+				return (A.RestPosition - Eye).Magnitude < (B.RestPosition - Eye).Magnitude
+			end)
+		end
+	end
+
+	local function StepBones()
+		local Last = math.min(QueueIndex + BONES_PER_FRAME - 1, #BoneQueue)
+		for Index = QueueIndex, Last do
+			local Data = BoneQueue[Index]
+			if Data.Attached ~= BonesWanted then
+				Data.Attached = BonesWanted
+				Data.Bone.Parent = if BonesWanted then Surface else nil
+			end
+		end
+
+		QueueIndex = Last + 1
+		if QueueIndex > #BoneQueue then
+			table.clear(BoneQueue)
+			QueueIndex = 1
+		end
+	end
+
+	local function SetHidden(NewHidden: boolean)
+		if NewHidden == Hidden then
+			return
+		end
+
+		Hidden = NewHidden
+		if Hidden then
+			ClearWorkers()
+		end
+
+		for Emitter, WasEnabled in Emitters do
+			Emitter.Enabled = WasEnabled and not Hidden
+		end
+
+		UpdateBones()
 	end
 
 	local function StartVisibilityScan()
@@ -257,6 +334,24 @@ function OceanWaveController.Start(Character: Model): () -> ()
 
 		ScanIndex = 0
 		if Enabled then
+			local Seen = false
+			for Index = 1, #Pool do
+				if #PendingNear[Index] + #PendingFar[Index] > 0 then
+					Seen = true
+					break
+				end
+			end
+
+			local Now = os.clock()
+			if Seen then
+				LastSeen = Now
+				SetHidden(false)
+			elseif Now - LastSeen >= HIDE_DELAY then
+				SetHidden(true)
+			end
+		end
+
+		if Enabled and not Hidden then
 			local Level = QUALITY_LEVELS[Quality]
 			local Intervals = { Level.NearInterval, Level.FarInterval }
 			for Index, Actor in Pool do
@@ -266,28 +361,18 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		debug.profileend()
 	end
 
-	local function SetBonesRemoved(Removed: boolean)
-		if Removed == BonesRemoved then
-			return
-		end
-
-		BonesRemoved = Removed
-		for _, Data in Bones do
-			Data.Bone.Parent = if Removed then nil else Surface
-		end
-	end
-
 	local function UpdateSetting()
 		Quality = SettingsConfig.Read(Player, SETTING_KEY) :: string
 		Enabled = QUALITY_LEVELS[Quality] ~= nil
 
 		if Quality == OFF then
-			ScanIndex = 0
 			ClearWorkers()
-			SetBonesRemoved(true)
-		else
-			SetBonesRemoved(false)
 		end
+
+		-- Counts as seen now: the next scans hide it again if it is out of sight
+		LastSeen = os.clock()
+		SetHidden(false)
+		UpdateBones()
 
 		-- Scan again at once, so the new quality shows without waiting
 		Elapsed = VISIBILITY_INTERVAL
@@ -339,6 +424,9 @@ function OceanWaveController.Start(Character: Model): () -> ()
 		end
 		if ScanIndex > 0 then
 			StepVisibility()
+		end
+		if #BoneQueue > 0 then
+			StepBones()
 		end
 	end)
 	SettingConnection = Player:GetAttributeChangedSignal(SETTING_KEY):Connect(UpdateSetting)
