@@ -927,7 +927,9 @@ function Class.RemoveBones(): { Restore: () -> () }
 	local Removed: { [BasePart]: { Culling.Chain } } = {}
 
 	local function RemoveFrom(Object: BasePart)
-		Removed[Object] = Culling.DetachBones(Object)
+		if Culling.CanDetach(Object) then
+			Removed[Object] = Culling.DetachBones(Object)
+		end
 	end
 
 	local function RestoreTo(Object: BasePart)
