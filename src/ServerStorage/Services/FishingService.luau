@@ -3,15 +3,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
+local FishingMinigame = require(ReplicatedStorage.Shared.FishingMinigame)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 -- Owns each player's fishing session: where the bobber landed, when a fish bites, which fish it
--- is and whether a reported catch is believable. The client only runs the minigame and visuals.
+-- is and whether the submitted inputs caught it.
 -- Characters carry the replicated state so every client can draw bobbers and lines:
 --   Fishing (boolean) locks movement, FishingPhase is the current Phase, FishingBobber is a Vector3.
 local FishingService = Knit.CreateService({
 	Name = "FishingService",
-	Client = {},
+	Client = {
+		SubmitReel = Knit.CreateSignal(),
+		CatchResult = Knit.CreateSignal(),
+	},
 })
 
 type Session = {
@@ -19,11 +23,13 @@ type Session = {
 	Token: number,
 	Phase: FishingConfig.Phase,
 	Fish: FishingConfig.Fish?,
+	Seed: number?,
 	ReelStartedAt: number,
 	Connections: { RBXScriptConnection },
 }
 
 export type ReelResult = "Hooked" | "ReeledIn" | "None"
+type Hook = { Name: string, Token: number, Seed: number }
 
 local BLOCKING_ATTRIBUTES = { "Died", "Downed", "Ragdoll", "Mounted", "Carried", "PostureBreak", "InCell", "InLabor" }
 local STOP_ATTRIBUTES = { "Died", "Downed", "Ragdoll", "Mounted", "Carried", "InWater" }
@@ -33,6 +39,8 @@ local ANIMATED_ROD_GRIP = CFrame.new(-0.160919189, -0.971358061, -2.32939148) * 
 local Sessions: { [Player]: Session } = {}
 local NextToken = 0
 local Rng = Random.new()
+local InventoryService
+local ItemService
 
 local WaterParams = RaycastParams.new()
 WaterParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -206,7 +214,7 @@ function FishingService:Cast(Player: Player, Power: number): (boolean, string?)
 end
 
 -- The use button while the bobber is out: hooks a biting fish, otherwise reels the line back in.
-function FishingService:Reel(Player: Player): (ReelResult, string?)
+function FishingService:Reel(Player: Player): (ReelResult, Hook?)
 	local Session = Sessions[Player]
 	if not Session then
 		return "None", nil
@@ -214,7 +222,9 @@ function FishingService:Reel(Player: Player): (ReelResult, string?)
 
 	if Session.Phase == "Bite" then
 		local Fish = PickFish()
+		local Seed = Rng:NextInteger(1, 2 ^ 31 - 1)
 		Session.Fish = Fish
+		Session.Seed = Seed
 		Session.ReelStartedAt = os.clock()
 		SetPhase(Session, "Reeling")
 
@@ -225,7 +235,7 @@ function FishingService:Reel(Player: Player): (ReelResult, string?)
 			end
 		end)
 
-		return "Hooked", Fish.Name
+		return "Hooked", { Name = Fish.Name, Seed = Seed, Token = Token }
 	elseif Session.Phase == "Waiting" then
 		self:Stop(Player)
 		return "ReeledIn", nil
@@ -234,31 +244,50 @@ function FishingService:Reel(Player: Player): (ReelResult, string?)
 	return "None", nil
 end
 
--- Ends the minigame. A catch is refused when it came faster than a perfect run allows.
--- Catches give no item yet.
-function FishingService:Finish(Player: Player, Caught: boolean): boolean
+function FishingService:Finish(
+	Player: Player,
+	Token: number,
+	FirstHolding: unknown,
+	Runs: unknown
+): (FishingMinigame.CatchOutcome, string?)
 	local Session = Sessions[Player]
-	if not Session or Session.Phase ~= "Reeling" then
-		return false
+	if not Session or Session.Phase ~= "Reeling" or Session.Token ~= Token then
+		return "Escaped", nil
 	end
 
 	local Elapsed = os.clock() - Session.ReelStartedAt
-	local Believable = Elapsed >= FishingConfig.GetMinimumCatchTime() - FishingConfig.CatchTimeMargin
 	self:Stop(Player)
 
-	return Caught == true and Believable
+	local Fish, Seed = Session.Fish, Session.Seed
+	if
+		not Fish
+		or not Seed
+		or Elapsed > FishingConfig.MinigameTimeout
+		or Player.Character ~= Session.Character
+		or not CanFish(Session.Character)
+	then
+		return "Escaped", nil
+	end
+	if FishingMinigame.Replay(Fish, Seed, FirstHolding, Runs, Elapsed) ~= "Caught" then
+		return "Escaped", nil
+	end
+
+	local Item = ItemService:CreateItem(Fish.Name, 1)
+	if not Item then
+		return "Escaped", nil
+	end
+
+	local DisplayName = ItemService:GetItemData(Fish.Name).DisplayName
+	local AmountAdded = InventoryService:GiveItemToPlayer(Player, Item)
+	return if AmountAdded == 1 then "Caught" else "InventoryFull", DisplayName
 end
 
 function FishingService.Client:Cast(Player: Player, Power: number): (boolean, string?)
 	return self.Server:Cast(Player, Power)
 end
 
-function FishingService.Client:Reel(Player: Player): (ReelResult, string?)
+function FishingService.Client:Reel(Player: Player): (ReelResult, Hook?)
 	return self.Server:Reel(Player)
-end
-
-function FishingService.Client:Finish(Player: Player, Caught: boolean): boolean
-	return self.Server:Finish(Player, Caught)
 end
 
 function FishingService.Client:Stop(Player: Player)
@@ -344,7 +373,19 @@ local function WatchPlayer(Player: Player)
 	end
 end
 
+function FishingService.KnitInit()
+	InventoryService = Knit.GetService("InventoryService")
+	ItemService = Knit.GetService("ItemService")
+end
+
 function FishingService.KnitStart()
+	FishingService.Client.SubmitReel:Connect(function(Player: Player, Token: unknown, FirstHolding: unknown, Runs: unknown)
+		if typeof(Token) == "number" then
+			local Outcome, Name = FishingService:Finish(Player, Token, FirstHolding, Runs)
+			FishingService.Client.CatchResult:Fire(Player, Token, Outcome, Name)
+		end
+	end)
+
 	Players.PlayerAdded:Connect(WatchPlayer)
 	for _, Player in Players:GetPlayers() do
 		WatchPlayer(Player)

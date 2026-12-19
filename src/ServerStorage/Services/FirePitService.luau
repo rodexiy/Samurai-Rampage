@@ -29,9 +29,16 @@ type FirePitState = {
 	ExpiresAt: number,
 	RainSince: number?,
 	CookingItems: Folder,
+	PendingCooks: number,
 	Prompt: ProximityPrompt,
 }
-type CookingRecipe = { Name: string, CookingTime: number?, UsesCookingPot: boolean? }
+type CookingRecipe = {
+	Name: string,
+	OutputName: string?,
+	AmountPerCraft: number?,
+	CookingTime: number?,
+	UsesCookingPot: boolean?,
+}
 
 local FirePits: { [Model]: FirePitState } = {}
 local FirePitsByOwner: { [number]: Model } = {}
@@ -192,19 +199,25 @@ function FirePitService:StartCooking(
 		AlertService:AlertPlayer(Player, "Relight the fire pit to cook.", "Warn")
 		return false
 	end
-	if #State.CookingItems:GetChildren() >= MAX_COOKING_ITEMS then
+	if #State.CookingItems:GetChildren() + State.PendingCooks >= MAX_COOKING_ITEMS then
 		AlertService:AlertPlayer(Player, "The fire pit is full. Pick up an item to make room.", "Warn")
 		return false
 	end
 
+	State.PendingCooks += 1
+	local Removed = InventoryService:RemoveItemFromPlayer(Player, RawItemName, 1)
+	State.PendingCooks -= 1
+	if Removed ~= 1 then
+		return false
+	end
+
 	local Item = Instance.new("Folder")
-	Item.Name = Recipe.Name
+	Item.Name = Recipe.OutputName or Recipe.Name
 	Item:SetAttribute("RawItemName", RawItemName)
+	Item:SetAttribute("Amount", Recipe.AmountPerCraft or 1)
 	Item:SetAttribute("Duration", Duration)
 	Item:SetAttribute("ReadyAt", workspace:GetServerTimeNow() + Duration)
 	Item.Parent = State.CookingItems
-
-	InventoryService:RemoveItemFromPlayer(Player, RawItemName, 1)
 
 	State.ExpiresAt = os.clock() + BURN_TIME
 	if Recipe.UsesCookingPot then
@@ -230,16 +243,25 @@ function FirePitService:Collect(Player: Player, FirePit: Model, Item: Folder)
 	local ReadyAt = Item:GetAttribute("ReadyAt") :: number?
 	local IsCooked = ReadyAt ~= nil and ReadyAt <= workspace:GetServerTimeNow()
 	local ItemName = if IsCooked then Item.Name else Item:GetAttribute("RawItemName") :: string
-	Collecting[Item] = true
-	local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(ItemName, 1))
-	Collecting[Item] = nil
-	if Added == 0 then
-		AlertService:AlertPlayer(Player, "Not enough backpack space to collect this item.", "Warn")
+	local Amount = if IsCooked then (Item:GetAttribute("Amount") :: number? or 1) else 1
+	local Reward = ItemService:CreateItem(ItemName, Amount)
+	if not Reward then
 		return
 	end
 
-	Item:Destroy()
-	if IsCooked then
+	Collecting[Item] = true
+	local Added = InventoryService:GiveItemToPlayer(Player, Reward)
+	if Added >= Amount then
+		Item:Destroy()
+	elseif Added > 0 then
+		Item:SetAttribute("Amount", Amount - Added)
+	end
+	Collecting[Item] = nil
+
+	if Added < Amount then
+		AlertService:AlertPlayer(Player, "Not enough backpack space to collect this item.", "Warn")
+	end
+	if IsCooked and Added > 0 then
 		QuestService:CallQuestFunction(Player, "CraftItem", ItemName, Added, FirePitPlacement.RecipeType)
 	end
 end
@@ -306,7 +328,13 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): (Model, FirePi
 		end
 	end)
 	CollectionService:AddTag(FirePit, FirePitPlacement.Tag)
-	return FirePit, { Lit = true, ExpiresAt = os.clock() + BURN_TIME, CookingItems = CookingItems, Prompt = Prompt }
+	return FirePit, {
+		Lit = true,
+		ExpiresAt = os.clock() + BURN_TIME,
+		CookingItems = CookingItems,
+		PendingCooks = 0,
+		Prompt = Prompt,
+	}
 end
 
 function FirePitService:Place(Player: Player)

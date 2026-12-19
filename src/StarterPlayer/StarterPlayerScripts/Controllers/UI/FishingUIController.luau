@@ -131,11 +131,13 @@ function FishingUIController:CloseMinigame()
 	FishFacingDown = false
 end
 
-function FishingUIController:ShowResult(Caught: boolean, FishName: string?)
+function FishingUIController:ShowResult(Outcome: FishingMinigame.CatchOutcome, FishName: string?)
 	ResultToken += 1
 	local Token = ResultToken
-	View.Result.Text = if Caught then `You caught a {FishName or "fish"}!` else "The fish got away..."
-	View.Result.TextColor3 = if Caught then CAUGHT_COLOR else ESCAPED_COLOR
+	View.Result.Text = if Outcome == "Caught" then `You caught {FishName or "a fish"}!`
+		elseif Outcome == "InventoryFull" then "Inventory full. Couldn't keep the fish."
+		else "The fish got away..."
+	View.Result.TextColor3 = if Outcome == "Caught" then CAUGHT_COLOR else ESCAPED_COLOR
 	View.Result.Visible = true
 	Pop(View.Result, 0.5)
 

@@ -24,7 +24,7 @@ local Sounds: { read [SoundName]: string } = {
 	Cast = "rbxassetid://87102506273005",
 	Splash = "rbxassetid://9125702803",
 	Reel = "rbxassetid://95763461069627",
-	Bad = "rbxasetid://89595839127625",
+	Bad = "rbxassetid://89595839127625",
 	ShakePop = "rbxassetid://125284540530211",
 	Catch = "rbxassetid://124279162156159",
 }
@@ -69,27 +69,25 @@ FishingConfig.Minigame = {
 	LossPerSecond = 0.18,
 }
 
--- The server refuses a catch reported faster than a perfect run allows, minus this margin.
-FishingConfig.CatchTimeMargin = 0.75
--- The server drops a minigame the client never reports back on.
+-- A reel ends if the client doesn't submit its inputs within this time.
 FishingConfig.MinigameTimeout = 90
 
 FishingConfig.Fish = {
-	{ Name = "Carp", Difficulty = 15, Motion = "Mixed", Weight = 30 },
-	{ Name = "Sunfish", Difficulty = 30, Motion = "Mixed", Weight = 25 },
-	{ Name = "Bream", Difficulty = 35, Motion = "Smooth", Weight = 20 },
-	{ Name = "Catfish", Difficulty = 75, Motion = "Mixed", Weight = 10 },
-	{ Name = "Eel", Difficulty = 70, Motion = "Smooth", Weight = 8 },
-	{ Name = "Pufferfish", Difficulty = 80, Motion = "Floater", Weight = 4 },
-	{ Name = "Octopus", Difficulty = 95, Motion = "Sinker", Weight = 3 },
+	{ Name = "CommonCarp", Difficulty = 15, Motion = "Mixed", Weight = 18 },
+	{ Name = "BloodfinTetra", Difficulty = 25, Motion = "Dart", Weight = 13 },
+	{ Name = "RedSnapper", Difficulty = 38, Motion = "Smooth", Weight = 12 },
+	{ Name = "GoldSeverum", Difficulty = 35, Motion = "Smooth", Weight = 10 },
+	{ Name = "Knifejaw", Difficulty = 70, Motion = "Mixed", Weight = 10 },
+	{ Name = "Salmon", Difficulty = 40, Motion = "Mixed", Weight = 8 },
+	{ Name = "SailfinTang", Difficulty = 45, Motion = "Floater", Weight = 6 },
+	{ Name = "RedParrotfish", Difficulty = 55, Motion = "Mixed", Weight = 5 },
+	{ Name = "OrangeAndWhiteKoi", Difficulty = 70, Motion = "Smooth", Weight = 5 },
+	{ Name = "Damselfish", Difficulty = 30, Motion = "Mixed", Weight = 4 },
+	{ Name = "Barramundi", Difficulty = 65, Motion = "Dart", Weight = 3 },
+	{ Name = "Sheephead", Difficulty = 60, Motion = "Sinker", Weight = 3 },
+	{ Name = "RedAndWhiteKoi", Difficulty = 60, Motion = "Smooth", Weight = 2 },
+	{ Name = "Swordfish", Difficulty = 95, Motion = "Dart", Weight = 1 },
 } :: { Fish }
-
--- The fastest a fish can be caught: progress only fills while it stays inside the bar.
-function FishingConfig.GetMinimumCatchTime(): number
-	local Settings = FishingConfig.Minigame
-
-	return (1 - Settings.StartProgress) / Settings.GainPerSecond
-end
 
 function FishingConfig.GetFish(Name: string): Fish?
 	for _, Fish in FishingConfig.Fish do

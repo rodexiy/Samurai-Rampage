@@ -10,6 +10,7 @@ local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local FishingMinigame = {}
 
 export type Result = "Caught" | "Escaped"
+export type CatchOutcome = Result | "InventoryFull"
 
 export type State = {
 	Fish: FishingConfig.Fish,
@@ -23,6 +24,7 @@ export type State = {
 	FishDrift: number,
 	Progress: number,
 	InBar: boolean,
+	Frames: number,
 	Elapsed: number,
 	Accumulator: number,
 	Result: Result?,
@@ -56,6 +58,7 @@ function FishingMinigame.new(Fish: FishingConfig.Fish, Seed: number?): State
 		FishDrift = 0,
 		Progress = FishingConfig.Minigame.StartProgress,
 		InBar = false,
+		Frames = 0,
 		Elapsed = 0,
 		Accumulator = 0,
 		Result = nil,
@@ -151,6 +154,14 @@ local function StepProgress(State: State)
 	end
 end
 
+local function StepFrame(State: State, Holding: boolean)
+	State.Frames += 1
+	State.Elapsed = State.Frames * FRAME
+	StepFish(State)
+	StepBar(State, Holding)
+	StepProgress(State)
+end
+
 -- Advances the minigame by DeltaTime seconds in fixed frames. Does nothing once it has a result.
 function FishingMinigame.Step(State: State, DeltaTime: number, Holding: boolean)
 	if State.Result then
@@ -160,11 +171,42 @@ function FishingMinigame.Step(State: State, DeltaTime: number, Holding: boolean)
 	State.Accumulator = math.min(State.Accumulator + DeltaTime, FRAME * MAX_FRAMES_PER_STEP)
 	while State.Accumulator >= FRAME and not State.Result do
 		State.Accumulator -= FRAME
-		State.Elapsed += FRAME
-		StepFish(State)
-		StepBar(State, Holding)
-		StepProgress(State)
+		StepFrame(State, Holding)
 	end
+end
+
+-- The server replays consecutive runs of held and released frames using its original seed.
+function FishingMinigame.Replay(
+	Fish: FishingConfig.Fish,
+	Seed: number,
+	FirstHolding: unknown,
+	Runs: unknown,
+	Elapsed: number
+): Result?
+	local Budget = math.floor(math.min(Elapsed, FishingConfig.MinigameTimeout) / FRAME) + 1
+	if typeof(FirstHolding) ~= "boolean" or typeof(Runs) ~= "table" or #Runs > Budget then
+		return nil
+	end
+
+	local State = FishingMinigame.new(Fish, Seed)
+	local Holding = FirstHolding
+	local Count = #Runs
+	for Index = 1, Count do
+		local Frames = Runs[Index]
+		if typeof(Frames) ~= "number" or Frames % 1 ~= 0 or Frames < 1 or State.Frames + Frames > Budget then
+			return nil
+		end
+
+		for Frame = 1, Frames do
+			StepFrame(State, Holding)
+			if State.Result then
+				return if Index == Count and Frame == Frames then State.Result else nil
+			end
+		end
+		Holding = not Holding
+	end
+
+	return nil
 end
 
 return FishingMinigame

@@ -394,12 +394,16 @@ function InventoryService:RemoveItemFromPlayer(
 	_Amount: (number | string)?,
 	dontRemoveFromHotbar: boolean?,
 	StackId: string?
-)
+): number
 	local Data = InventoryStackService:GetData(Player)
+	if not Data then
+		return 0
+	end
 	local Remaining = if _Amount == "all" then InventoryStacks.Count(Data.Inventory, ItemName) else (_Amount or 1)
 	if typeof(Remaining) ~= "number" or Remaining < 1 or Remaining >= math.huge or Remaining % 1 ~= 0 then
-		return
+		return 0
 	end
+	local Requested = Remaining
 
 	for Index = #Data.Inventory, 1, -1 do
 		local Item = Data.Inventory[Index]
@@ -439,6 +443,7 @@ function InventoryService:RemoveItemFromPlayer(
 
 	StanceService:ValidateSelectedStance(Player)
 	self:UpdateUI(Player, true)
+	return Requested - Remaining
 end
 
 function InventoryService:MergeStacks(

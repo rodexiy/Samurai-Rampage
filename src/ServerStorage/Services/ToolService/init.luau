@@ -75,13 +75,17 @@ function ToolService:GiveToolToPlayer(
 	StackId: string?
 )
 	local Data = DataService:GetData(Player)
+	local FullItemData = ItemService:GetItemData(ToolName)
+	if not FullItemData then
+		return
+	end
 	StackId = StackId or (Data.HotbarStackIds or {})[tostring(index)] or ToolName
 	local ItemData = InventoryService:GetPlayerStack(Player, StackId)
 	if not ItemData then
 		if not ignoreCheck then
 			return
 		end
-		ItemData = ItemService:GetItemData(ToolName)
+		ItemData = FullItemData
 	end
 
 	local Tool
@@ -89,18 +93,21 @@ function ToolService:GiveToolToPlayer(
 		Tool = Instance.new("Tool")
 		Tool.Name = ToolName
 	else
-		local _Tool = ItemTools:FindFirstChild(ToolName)
-		if not _Tool then
+		local Source = ItemTools:FindFirstChild(ToolName)
+		if not Source and FullItemData.ToolAssetName then
+			Source = ItemTools:FindFirstChild(FullItemData.ToolAssetName)
+		end
+		if not Source then
 			return
 		end
 
-		Tool = _Tool:Clone()
+		Tool = Source:Clone()
+		Tool.Name = ToolName
 	end
 
 	Tool.RequiresHandle = false
 	Tool.CanBeDropped = false
 
-	local FullItemData = ItemService:GetItemData(ToolName)
 	self:CopyAttributesToTool(Tool, FullItemData)
 	self:CopyAttributesToTool(Tool, ItemData)
 	Tool:SetAttribute("HotbarIndex", tonumber(index))

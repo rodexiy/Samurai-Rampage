@@ -48,6 +48,8 @@ InventoryConfig.TypeSizes = {
 	},
 }
 
+local RawFishSize: GridSize = { Width = 2, Height = 1 }
+
 InventoryConfig.ItemSizes = {
 	OniMask = { Width = 2, Height = 1 },
 	HannyaMask = { Width = 2, Height = 2 },
@@ -62,6 +64,20 @@ InventoryConfig.ItemSizes = {
 	Handcuffs = { Width = 2, Height = 1 },
 	TradingSign = { Width = 2, Height = 3 },
 	PortableRug = { Width = 2, Height = 2 },
+	Barramundi = RawFishSize,
+	BloodfinTetra = RawFishSize,
+	CommonCarp = RawFishSize,
+	Damselfish = RawFishSize,
+	GoldSeverum = RawFishSize,
+	Knifejaw = RawFishSize,
+	OrangeAndWhiteKoi = RawFishSize,
+	RedAndWhiteKoi = RawFishSize,
+	RedParrotfish = RawFishSize,
+	RedSnapper = RawFishSize,
+	SailfinTang = RawFishSize,
+	Salmon = RawFishSize,
+	Sheephead = RawFishSize,
+	Swordfish = RawFishSize,
 }
 
 function InventoryConfig.GetSize(Item: ItemData): GridSize

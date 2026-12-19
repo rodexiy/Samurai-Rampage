@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 
 local CraftingService = Knit.CreateService({
@@ -16,6 +17,35 @@ local QuestService
 local FirePitService
 
 local DEFAULT_RECIPE_TYPE = "Crafting"
+local COOKED_FISH = "Fish Coocked Meat"
+local FISH_COOKING_TIME = 10
+local FISH_YIELD = { Common = 1, Uncommon = 2, Rare = 3, Epic = 5 }
+
+local function GetRecipe(ItemData: { [string]: any }?, RecipeType: string?): { [string]: any }?
+	if
+		not ItemData
+		or (RecipeType and RecipeType ~= FirePitPlacement.RecipeType)
+		or not FishingConfig.GetFish(ItemData.Name)
+	then
+		return ItemData
+	end
+
+	local Amount = FISH_YIELD[ItemData.Rarity]
+	if not Amount then
+		return nil
+	end
+
+	return {
+		Name = ItemData.Name,
+		DisplayName = ItemData.DisplayName,
+		RecipeType = FirePitPlacement.RecipeType,
+		CookingTime = FISH_COOKING_TIME,
+		CraftingRequirements = { [ItemData.Name] = 1 },
+		OutputName = COOKED_FISH,
+		AmountPerCraft = Amount,
+		UsesCookingPot = true,
+	}
+end
 
 local function IsRecipeUnlocked(PlayerData, ItemData)
 	if not PlayerData then
@@ -119,7 +149,7 @@ function CraftingService:GetMaxCraftable(
 	RecipeType: string?,
 	SelectedOptions: { [number]: number }?
 ): number
-	local ItemData = ItemService:GetItemData(ItemToCraft)
+	local ItemData = GetRecipe(ItemService:GetItemData(ItemToCraft), RecipeType)
 	local PlayerData = DataService:GetData(Player)
 	if
 		not ItemData
@@ -143,7 +173,7 @@ function CraftingService:Craft(
 	SelectedOptions: { [number]: number }?,
 	Target: Model?
 ): number
-	local ItemData = ItemService:GetItemData(ItemToCraft)
+	local ItemData = GetRecipe(ItemService:GetItemData(ItemToCraft), RecipeType)
 	local PlayerData = DataService:GetData(Player)
 	if
 		not ItemData
@@ -209,9 +239,11 @@ function CraftingService:GetAvailableRecipes(Player: Player, RecipeType: string?
 	local PlayerData = DataService:GetData(Player)
 	local Recipes = {}
 
-	for _, ItemData in ItemService:GetAllItems() do
+	for _, Definition in ItemService:GetAllItems() do
+		local ItemData = GetRecipe(Definition, RecipeType)
 		if
-			#GetRequirementGroups(ItemData) == 0
+			not ItemData
+			or #GetRequirementGroups(ItemData) == 0
 			or not MatchesRecipeType(ItemData, RecipeType)
 			or not IsRecipeUnlocked(PlayerData, ItemData)
 		then

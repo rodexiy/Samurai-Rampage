@@ -63,7 +63,10 @@ local Rod: Tool? = nil
 local Tracks: Tracks? = nil
 local ChargeStartedAt = 0
 local Minigame: FishingMinigame.State? = nil
-local FishName: string? = nil
+local ReelToken: number? = nil
+local ReelInputs: { number } = {}
+local FirstHolding: boolean? = nil
+local LastHolding: boolean? = nil
 local ReelSound: AudioPlayer? = nil
 local Busy = false
 -- Bumped whenever fishing resets, so late replies from the server are ignored.
@@ -158,7 +161,10 @@ local function StopMinigame()
 	RunService:UnbindFromRenderStep(RENDER_STEP)
 	StopReelSound()
 	Minigame = nil
-	FishName = nil
+	ReelToken = nil
+	ReelInputs = {}
+	FirstHolding = nil
+	LastHolding = nil
 	FishingUIController:CloseMinigame()
 end
 
@@ -208,13 +214,10 @@ local function ShowBite()
 	end
 end
 
-local function FinishMinigame(Result: FishingMinigame.Result)
+local function SubmitReel()
 	RunService:UnbindFromRenderStep(RENDER_STEP)
 	StopReelSound()
 	Phase = "Result"
-	local Caught = Result == "Caught"
-	local Name = FishName
-	local Current = Generation
 
 	SetControls({})
 	FishingUIController:SetHint(nil)
@@ -224,19 +227,39 @@ local function FinishMinigame(Result: FishingMinigame.Result)
 		StopTrack(Tracks.Struggle)
 	end
 
-	local Accepted = FishingService:Finish(Caught)
-	if Current ~= Generation then
+	FishingService.SubmitReel:Fire(ReelToken, FirstHolding, ReelInputs)
+end
+
+local function ShowCatchResult(Token: number, Outcome: FishingMinigame.CatchOutcome, Name: string?)
+	if Phase ~= "Result" or Token ~= ReelToken then
 		return
 	end
+	local Current = Generation
 	FishingUIController:CloseMinigame()
-	FishingUIController:ShowResult(Accepted, Name)
-	PlaySound(if Accepted then "Catch" else "Bad")
+	FishingUIController:ShowResult(Outcome, Name)
+	PlaySound(if Outcome == "Caught" then "Catch" else "Bad")
 
 	task.delay(RESULT_HOLD, function()
 		if Current == Generation then
 			ResetToReady()
 		end
 	end)
+end
+
+local function RecordReelInput(Frames: number, Holding: boolean)
+	if Frames == 0 then
+		return
+	end
+
+	if LastHolding == Holding then
+		ReelInputs[#ReelInputs] += Frames
+	else
+		if LastHolding == nil then
+			FirstHolding = Holding
+		end
+		table.insert(ReelInputs, Frames)
+		LastHolding = Holding
+	end
 end
 
 local function StepMinigame(DeltaTime: number)
@@ -246,7 +269,9 @@ local function StepMinigame(DeltaTime: number)
 	end
 
 	local Holding = MobileHolding or UseAction:GetState() == true
+	local PreviousFrames = State.Frames
 	FishingMinigame.Step(State, DeltaTime, Holding)
+	RecordReelInput(State.Frames - PreviousFrames, Holding)
 	FishingUIController:UpdateMinigame(State)
 	if ReelSound then
 		ReelSound.Volume = if Holding then 1 else 0
@@ -258,11 +283,11 @@ local function StepMinigame(DeltaTime: number)
 	end
 
 	if State.Result then
-		task.spawn(FinishMinigame, State.Result)
+		SubmitReel()
 	end
 end
 
-local function StartMinigame(Name: string)
+local function StartMinigame(Name: string, Token: number, Seed: number)
 	local Fish = FishingConfig.GetFish(Name)
 	if not Fish then
 		ResetToReady()
@@ -270,8 +295,8 @@ local function StartMinigame(Name: string)
 	end
 
 	Phase = "Reeling"
-	FishName = Name
-	local State = FishingMinigame.new(Fish)
+	ReelToken = Token
+	local State = FishingMinigame.new(Fish, Seed)
 	Minigame = State
 	ReelSound = PlaySound("Reel", true)
 	ReelSound.Volume = 0
@@ -383,7 +408,7 @@ local function Reel()
 	Busy = true
 	local Current = Generation
 
-	local Result, Name = FishingService:Reel()
+	local Result, Hook = FishingService:Reel()
 	if Current ~= Generation then
 		return
 	end
@@ -398,8 +423,8 @@ local function Reel()
 	end
 
 	Busy = false
-	if Result == "Hooked" and Name and Character and Character:GetAttribute("FishingPhase") then
-		StartMinigame(Name)
+	if Result == "Hooked" and Hook and Character and Character:GetAttribute("FishingPhase") then
+		StartMinigame(Hook.Name, Hook.Token, Hook.Seed)
 	else
 		ResetToReady()
 	end
@@ -551,6 +576,7 @@ function FishingController.KnitStart()
 	FishingUIController:BindUI()
 	CreateInput()
 	DeviceController:RegisterAction(MOBILE_ACTION, "Cast", MOBILE_POSITION)
+	FishingService.CatchResult:Connect(ShowCatchResult)
 
 	Player.CharacterAdded:Connect(BindCharacter)
 	Player.CharacterRemoving:Connect(function(OldCharacter: Model)

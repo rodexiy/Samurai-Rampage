@@ -15,9 +15,14 @@ local MENU_NAME = "FirePit"
 local RAW_COLOR = Color3.fromRGB(255, 0, 0)
 local READY_COLOR = Color3.fromRGB(60, 220, 70)
 
-type CookingRecipe = { Name: string, CookingTime: number?, CraftingRequirements: { [string]: number } }
+type CookingRecipe = {
+	Name: string,
+	CookingTime: number?,
+	AmountPerCraft: number?,
+	CraftingRequirements: { [string]: number },
+}
 type InventoryEntry = { Name: string, Stack: number }
-type CookRow = { Frame: Frame, Info: TextLabel, Duration: number, Amount: number }
+type CookRow = { Frame: Frame, Info: TextLabel, Duration: number, Amount: number, Yield: number }
 type BillboardBinding = { Gui: BillboardGui, Added: RBXScriptConnection, Removed: RBXScriptConnection }
 
 local FirePitService
@@ -45,7 +50,8 @@ local function RefreshCookRows()
 	for Ingredient, Row in CookRows do
 		local Count = InventoryAmounts[Ingredient] or 0
 		Row.Frame.Visible = Count >= Row.Amount
-		Row.Info.Text = string.format("%ds to cook  ·  x%d", Row.Duration, Count)
+		local Info = string.format("%ds to cook  ·  x%d", Row.Duration, Count)
+		Row.Info.Text = if Row.Yield > 1 then Info .. string.format("  ·  yields x%d", Row.Yield) else Info
 	end
 end
 
@@ -97,6 +103,7 @@ local function AddCookRow(FirePit: Model, Recipe: CookingRecipe, LayoutOrder: nu
 		Info = Info,
 		Duration = Duration,
 		Amount = Recipe.CraftingRequirements[Ingredient],
+		Yield = Recipe.AmountPerCraft or 1,
 	}
 end
 
@@ -174,13 +181,15 @@ local function BindProgress(Row: Frame, Item: Folder)
 
 	local function ShowMeat(IsCooked: boolean)
 		local Name = if IsCooked then Item.Name else RawItemName
-		if DisplayedName == Name then
+		local ItemData = Items[Name]
+		local DisplayName = ItemData and ItemData.DisplayName or Name
+		local Amount = if IsCooked then (Item:GetAttribute("Amount") :: number? or 1) else 1
+		ItemName.Text = if Amount > 1 then `{DisplayName} x{Amount}` else DisplayName
+		if not ItemData or DisplayedName == Name then
 			return
 		end
 
 		DisplayedName = Name
-		local ItemData = Items[Name]
-		ItemName.Text = ItemData.DisplayName or Name
 		InventoryController:RenderItemVisual(Row, ItemData)
 	end
 
@@ -229,9 +238,11 @@ local function BindProgress(Row: Frame, Item: Folder)
 
 	local TimingChanged = Item:GetAttributeChangedSignal("ReadyAt"):Connect(UpdateProgress)
 	local PauseChanged = Item:GetAttributeChangedSignal("Remaining"):Connect(UpdateProgress)
+	local AmountChanged = Item:GetAttributeChangedSignal("Amount"):Connect(UpdateProgress)
 	Row.Destroying:Once(function()
 		TimingChanged:Disconnect()
 		PauseChanged:Disconnect()
+		AmountChanged:Disconnect()
 		if ActiveTween then
 			ActiveTween:Cancel()
 		end
