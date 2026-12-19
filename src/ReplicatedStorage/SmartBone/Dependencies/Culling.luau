@@ -28,6 +28,28 @@ export type Culler = {
 	Destroy: () -> (),
 }
 
+-- True when every top bone of the object is one SmartBone simulates, as with loose cloth and hair. A rig whose
+-- skeleton is also animated by other code, like a horse whose mane is a SmartBone chain under its spine, keeps its
+-- bones: taking them out would take the whole skeleton with them.
+function Culling.CanDetach(Object: BasePart): boolean
+	local Roots: { [string]: true } = {}
+	for Name in string.gmatch(tostring(Object:GetAttribute("Roots") or ""), "[^,%s]+") do
+		Roots[Name] = true
+	end
+
+	local Found = false
+	for _, Bone in Object:QueryDescendants("Bone") do
+		if not (Bone.Parent :: Instance):IsA("Bone") then
+			if not Roots[Bone.Name] then
+				return false
+			end
+			Found = true
+		end
+	end
+
+	return Found
+end
+
 -- Takes out the top bone of every chain of the object; the rest of each chain goes with it
 function Culling.DetachBones(Object: BasePart): { Chain }
 	local Chains: { Chain } = {}
@@ -106,7 +128,7 @@ local function IsObjectVisible(Object: BasePart, Camera: Camera, MaxDistance: nu
 end
 
 --- Takes the bones out of the objects given to Add while the camera cannot see them, and puts them back when it
---- can. Meshes count as seen when added. MaxDistance is how far from the camera a mesh is still simulated.
+--- can. Objects whose bones cannot come out (see CanDetach) are left alone. Meshes count as seen when added. MaxDistance is how far from the camera a mesh is still simulated.
 function Culling.new(MaxDistance: number): Culler
 	local Chains: { [BasePart]: { Chain } } = {}
 
@@ -135,7 +157,13 @@ function Culling.new(MaxDistance: number): Culler
 		ChangesPerStep = CHANGES_PER_STEP,
 	})
 
-	return { Add = Scanner.Add, Remove = Scanner.Remove, Destroy = Scanner.Destroy }
+	local function Add(Object: BasePart)
+		if Culling.CanDetach(Object) then
+			Scanner.Add(Object)
+		end
+	end
+
+	return { Add = Add, Remove = Scanner.Remove, Destroy = Scanner.Destroy }
 end
 
 return Culling
