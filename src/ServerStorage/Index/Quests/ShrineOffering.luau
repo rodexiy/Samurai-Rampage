@@ -11,6 +11,7 @@ local ShrineOffering = {
 		return Data.FirstMission.Stage == "Complete" and Data.SecondMission.Stage == "Talk"
 	end,
 	CanAbandon = false,
+	Options = { PrivateLayer = true, DisableCombat = true, BlockPlayerDamage = true },
 	OnStart = function(_Player: Player): boolean
 		return true
 	end,

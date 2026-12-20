@@ -18,6 +18,12 @@ local AlertService
 local ObjectiveService
 
 local DataService
+local LayerService
+local InCombatService
+
+type QuestOptions = { PrivateLayer: boolean?, DisableCombat: boolean?, BlockPlayerDamage: boolean? }
+type ActiveQuest = { Name: string, Options: QuestOptions, Layer: number?, PreviousLayer: number? }
+local ActiveQuests: { [Player]: ActiveQuest } = {}
 
 local QuestsData: { [string]: any }?
 local StoryStates: { [Player]: { [string]: any } } = {}
@@ -110,16 +116,97 @@ function QuestService:ResetQuest(Player: Player, QuestName: string): (boolean, s
 	return false, "Resettable quests: " .. table.concat(Names, ", ") .. "."
 end
 
+local function ClearOptions(Player: Player)
+	local Active = ActiveQuests[Player]
+	if not Active then
+		return
+	end
+
+	ActiveQuests[Player] = nil
+	local Layer = Active.Layer
+	if Layer then
+		local Previous = Active.PreviousLayer
+		if Previous and LayerService:GetLayer(Player) == Layer and LayerService:LayerExists(Previous) then
+			LayerService:SetLayer(Player, Previous, true)
+		end
+		LayerService:DestroyLayer(Layer)
+	end
+end
+
+local function GetCombatBlock(Player: Player, Options: QuestOptions?): string?
+	if Options and (Options.DisableCombat or Options.PrivateLayer) and Player:GetAttribute("InCombat") then
+		return "Leave combat before starting this quest."
+	end
+	return nil
+end
+
+local function ApplyOptions(Player: Player, QuestName: string, Options: QuestOptions?): (boolean, string?)
+	if not Options then
+		return true
+	end
+
+	local Active = ActiveQuests[Player]
+	if Active and Active.Name == QuestName and (not Active.Layer or Active.Layer == LayerService:GetLayer(Player)) then
+		return true
+	end
+
+	local CombatBlock = GetCombatBlock(Player, Options)
+	if CombatBlock then
+		return false, CombatBlock
+	end
+
+	ClearOptions(Player)
+	local PreviousLayer = LayerService:GetLayer(Player)
+	local Layer: number?
+	if Options.PrivateLayer then
+		Layer = LayerService:CreateLayer(QuestName)
+		local Success, Reason = LayerService:SetLayer(Player, Layer)
+		if not Success then
+			LayerService:DestroyLayer(Layer)
+			return false, Reason
+		end
+	end
+
+	ActiveQuests[Player] = { Name = QuestName, Options = Options, Layer = Layer, PreviousLayer = PreviousLayer }
+	if Options.DisableCombat and Player.Character then
+		InCombatService:SetInCombat(Player.Character, false)
+	end
+	return true
+end
+
+function QuestService:IsCombatDisabled(Player: Player): boolean
+	local Active = ActiveQuests[Player]
+	return Active ~= nil and Active.Options.DisableCombat == true
+end
+
+function QuestService:BlocksPlayerDamage(Character: Model, Attacker: Model): boolean
+	if Character == Attacker then
+		return false
+	end
+
+	local Player = Players:GetPlayerFromCharacter(Character)
+	local Active = Player and ActiveQuests[Player]
+	return Active ~= nil and Active.Options.BlockPlayerDamage == true
+		and Players:GetPlayerFromCharacter(Attacker) ~= nil
+end
+
 function QuestService:CharacterReady(Player: Player)
 	for _, Quest in GetQuests() do
 		if Quest.CharacterReady then
 			Quest:CharacterReady(Player)
 		end
 	end
+	local Data = DataService:GetData(Player)
+	local QuestName = Data and Data.Quest.Name
+	local Quest = QuestName and self:GetQuestData(QuestName)
+	if Quest then
+		ApplyOptions(Player, QuestName, Quest.Options)
+	end
 	self:RefreshOffers(Player)
 end
 
 function QuestService:Cleanup(Player: Player)
+	ClearOptions(Player)
 	for _, Quest in GetQuests() do
 		if Quest.Cleanup then
 			Quest:Cleanup(Player)
@@ -152,22 +239,30 @@ function QuestService:CanAbandonQuest(Player: Player)
 	return not QuestData or QuestData.CanAbandon ~= false
 end
 
-function QuestService:GiveQuest(Player: Player, QuestName: string, ...)
-	if not QuestService:MeetRequirements(Player, QuestName) then
+function QuestService:GiveQuest(Player: Player, QuestName: string, ...: any): boolean
+	local Quest = self:GetQuestData(QuestName)
+	if not Quest or not self:CanAbandonQuest(Player) then
 		return false
 	end
-	if not self:CanAbandonQuest(Player) then
-		return false
-	end
-
-	QuestService:RemoveQuest(Player)
 
 	local PlayerData = DataService:GetData(Player)
-
-	if PlayerData.Quest.Name ~= nil then
-		AlertService:AlertPlayer(Player, "You already have an objective.", "Error")
+	if not PlayerData then
 		return false
 	end
+
+	local CombatBlock = GetCombatBlock(Player, Quest.Options)
+	if CombatBlock then
+		AlertService:AlertPlayer(Player, CombatBlock, "Warn")
+		return false
+	end
+
+	self:RemoveQuest(Player)
+	local Applied, Reason = ApplyOptions(Player, QuestName, Quest.Options)
+	if not Applied then
+		AlertService:AlertPlayer(Player, Reason or "Could not prepare the quest.", "Warn")
+		return false
+	end
+
 	PlayerData.Quest = {
 		Name = QuestName,
 	}
@@ -185,6 +280,8 @@ function QuestService:GiveQuest(Player: Player, QuestName: string, ...)
 end
 
 function QuestService:RemoveQuest(Player: Player)
+	ClearOptions(Player)
+
 	local PlayerData = DataService:GetData(Player)
 	if not PlayerData then
 		return
@@ -244,6 +341,8 @@ function QuestService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	DataService = Knit.GetService("DataService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
+	LayerService = Knit.GetService("LayerService")
+	InCombatService = Knit.GetService("InCombatService")
 
 	for _, Quest in GetQuests() do
 		if Quest.Init then
@@ -260,6 +359,7 @@ function QuestService.KnitStart()
 	end
 
 	Players.PlayerRemoving:Connect(function(Player: Player)
+		ClearOptions(Player)
 		StoryStates[Player] = nil
 	end)
 end

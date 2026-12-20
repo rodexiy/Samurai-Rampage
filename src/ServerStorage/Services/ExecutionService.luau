@@ -24,7 +24,7 @@ function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boo
 		or Attacker:GetAttribute("RoninDueling") or Attacker:GetAttribute("RoninDuelFinished")
 		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninDuelFinished")
 		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed")
-		or not LayerService:CanInteract(Attacker, Character) then
+		or not LayerService:CanInteract(Attacker, Character) or QuestService:BlocksPlayerDamage(Character, Attacker) then
 		return false
 	end
 

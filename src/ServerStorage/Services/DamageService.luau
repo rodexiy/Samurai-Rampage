@@ -21,6 +21,7 @@ local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local SkillTreeService
 local TalentService
 local LayerService
+local QuestService
 local FirstMission
 
 function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
@@ -30,7 +31,7 @@ function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScript
 end
 
 function DamageService:CanDamage(Character: Model, Attacker: Model?): boolean
-	if Attacker and not LayerService:CanInteract(Attacker, Character) then
+	if Attacker and (not LayerService:CanInteract(Attacker, Character) or QuestService:BlocksPlayerDamage(Character, Attacker)) then
 		return false
 	end
 
@@ -255,7 +256,8 @@ function DamageService.KnitInit()
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	TalentService = Knit.GetService("TalentService")
 	LayerService = Knit.GetService("LayerService")
-	FirstMission = Knit.GetService("QuestService"):GetQuestData("FirstMission")
+	QuestService = Knit.GetService("QuestService")
+	FirstMission = QuestService:GetQuestData("FirstMission")
 end
 
 function DamageService.KnitStart() end
