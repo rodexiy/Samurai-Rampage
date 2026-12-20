@@ -31,6 +31,8 @@ local Combat: { [string]: Binding } = {
 	LockOn = { Label = "Lock on", Keyboard = { Enum.KeyCode.T }, Gamepad = { Enum.KeyCode.DPadDown } },
 	Ranged = { Label = "Ranged weapon", Keyboard = { Enum.KeyCode.B }, Gamepad = { Enum.KeyCode.DPadLeft } },
 	Run = { Label = "Run", Keyboard = { Enum.KeyCode.LeftShift }, Gamepad = { Enum.KeyCode.ButtonL3 } },
+	-- Unarmed, the block input focuses on the villager in front to talk to it.
+	Talk = { Label = "Talk", Keyboard = { Enum.KeyCode.F }, Gamepad = { Enum.KeyCode.ButtonL2 }, Hold = true },
 }
 
 local Realm: { [string]: Binding } = {

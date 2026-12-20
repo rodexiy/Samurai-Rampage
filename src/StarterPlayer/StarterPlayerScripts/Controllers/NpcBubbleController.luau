@@ -48,21 +48,10 @@ function NpcBubbleController:Show(Character: Model, Message: string): boolean
 end
 
 function NpcBubbleController.KnitStart()
-	local BubbleEvent = ReplicatedStorage.Assets.Public.BubbleEvent :: RemoteEvent
-	BubbleEvent.OnClientEvent:Connect(function(Message: string, Position: Vector3)
-		for _, Part in workspace:GetPartBoundsInRadius(Position, 2) do
-			local Character = Part.Parent
-			if not Character or not Character:IsA("Model") or not Character:GetAttribute("IsAI")
-				or Character:GetAttribute("WorkBubble") then
-				continue
-			end
-
-			if NpcBubbleController:Show(Character, Message) then
-				Character:SetAttribute("WorkBubble", true)
-				task.delay(1, function()
-					Character:SetAttribute("WorkBubble", nil)
-				end)
-			end
+	-- The server already paces what each NPC says; an NPC streamed out arrives as nil.
+	Knit.GetService("NpcSpeechService").Speak:Connect(function(Character: Model?, Message: string)
+		if Character then
+			NpcBubbleController:Show(Character, Message)
 		end
 	end)
 end

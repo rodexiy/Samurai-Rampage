@@ -14,7 +14,6 @@ return {
 			DeflectChance = 70,
 			RollChance = 30,
 
-			RunSpeed = 15,
 			CanRun = true,
 		},
 	},
@@ -23,6 +22,8 @@ return {
 		MinTripDistance = 180,
 		RestSeconds = NumberRange.new(6, 18),
 		WalkSpeed = NumberRange.new(7, 10),
+		-- Used when fleeing; always ends up faster than the walking speed.
+		RunSpeed = NumberRange.new(16, 19),
 		ActiveDistance = 450,
 		RetrySeconds = 3,
 		LaneSpread = NumberRange.new(-0.2, 0.85),

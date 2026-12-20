@@ -11,6 +11,8 @@ export type VillageGuards = {
 }
 
 export type Village = {
+	-- How the villagers call their village when they talk.
+	DisplayName: string,
 	MaxNpcs: number,
 	Mobs: { string },
 	Config: string,
@@ -21,6 +23,7 @@ export type Village = {
 -- Each key is the name of a folder inside NPCPaths holding the areas the villagers walk on.
 local Villages: { [string]: Village } = {
 	MibuVillage = {
+		DisplayName = "Mibu",
 		MaxNpcs = 30,
 		Mobs = { "KaisoraVillager" },
 		Config = "KaisoraVillager",

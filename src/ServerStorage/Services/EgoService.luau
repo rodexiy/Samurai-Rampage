@@ -19,6 +19,7 @@ local ActionConnections: { [Player]: RBXScriptConnection } = {}
 local Available: { string } = {}
 local RandomGenerator = Random.new()
 local LastToggle: { [Player]: number } = {}
+local ActivatedCallbacks: { (Player, Model) -> () } = {}
 local Scenes: { [Player]: Scene } = {}
 local LastScene: { [Player]: number } = {}
 local Pulse: RBXScriptConnection?
@@ -105,6 +106,11 @@ function EgoService:GetLevel(Character: Model): number
 	end
 
 	return Level
+end
+
+-- Callback(Player, Character) runs each time a player's ego flares up (NpcIntimidationService).
+function EgoService:OnActivated(Callback: (Player, Model) -> ())
+	table.insert(ActivatedCallbacks, Callback)
 end
 
 function EgoService:CanUse(Player: Player): boolean
@@ -194,6 +200,9 @@ function EgoService:SetActive(Player: Player, Enabled: boolean): boolean
 	BowService:CancelDraw(Player)
 	Character:SetAttribute("EgoActive", true)
 	CharacterShared:UpdateBoth(Character)
+	for _, Callback in ActivatedCallbacks do
+		task.spawn(Callback, Player, Character)
+	end
 
 	if not Pulse then
 		Pulse = RunService.Heartbeat:Connect(function(DeltaTime: number)

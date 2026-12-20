@@ -3,7 +3,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 -- Village guard. Post guards hold a post for a while and then move to the post that has been empty
 -- the longest; patrollers walk the streets. Either one drops its duty to hunt an attacker it has
@@ -13,6 +12,7 @@ local Guard = {}
 type Duty = {
 	PostSeconds: NumberRange,
 	WalkSpeed: NumberRange,
+	RunSpeed: NumberRange,
 	MinTripDistance: number,
 	RestSeconds: NumberRange,
 	ActiveDistance: number,
@@ -25,6 +25,7 @@ type Duty = {
 local DefaultDuty: Duty = {
 	PostSeconds = NumberRange.new(60, 120),
 	WalkSpeed = NumberRange.new(8, 10),
+	RunSpeed = NumberRange.new(18, 21),
 	MinTripDistance = 180,
 	RestSeconds = NumberRange.new(4, 10),
 	ActiveDistance = 450,
@@ -62,7 +63,10 @@ local GuardPostService
 local HitboxService
 local MovementService
 local NpcCrowdService
+local NpcChatterService
 local NpcPathService
+local NpcSpeechService
+local NpcTemperService
 local PostureService
 local RenderService
 local SkillService
@@ -192,6 +196,14 @@ end
 
 function DoDuty(Expected: number)
 	if not IsCurrent(Expected) or Target then
+		return
+	end
+
+	-- Talking to a player or dealing with one: duty waits until that is over.
+	if Character:GetAttribute("Chatting") then
+		Character:GetAttributeChangedSignal("Chatting"):Once(function()
+			task.delay(1, DoDuty, Expected)
+		end)
 		return
 	end
 
@@ -467,6 +479,7 @@ local function Hunt(Expected: number)
 			else
 				LostSince = LostSince or os.clock()
 				if os.clock() - LostSince > Duty.SearchSeconds then
+					NpcSpeechService:SayLine(Character, "GuardGiveUp")
 					break
 				end
 				task.wait(LostCheckSeconds)
@@ -491,6 +504,7 @@ function Respond(Attacker: Model)
 	end
 
 	Revision += 1
+	NpcChatterService:Leave(Character)
 	StopWalking()
 	GuardPostService:Release(Character)
 	OnWatch = nil
@@ -514,7 +528,10 @@ local function OnAttacked(Attacker: Model, Data: { Action: string?, TimeUntilHit
 		return
 	end
 
-	CrimeService:Report(Character, Attacker)
+	-- A player's kick is a scuffle, not a crime: NpcTemperService handles it once it lands.
+	if not (Data.Action == "Kick" and NpcTemperService:IsScuffle(Character, Attacker)) then
+		CrimeService:Report(Character, Attacker)
+	end
 
 	if Data.Action == "Kick" then
 		EnemyReactionService:ReactToKick(Character, Attacker, Config, Data.TimeUntilHit or 0)
@@ -557,6 +574,9 @@ local function GetServices()
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
 	FinderService = Knit.GetService("FinderService")
 	GuardPostService = Knit.GetService("GuardPostService")
+	NpcSpeechService = Knit.GetService("NpcSpeechService")
+	NpcTemperService = Knit.GetService("NpcTemperService")
+	NpcChatterService = Knit.GetService("NpcChatterService")
 	HitboxService = Knit.GetService("HitboxService")
 	MovementService = Knit.GetService("MovementService")
 	NpcCrowdService = Knit.GetService("NpcCrowdService")
@@ -598,9 +618,12 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
 	end)
 	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
 
-	Character:SetAttribute("DefaultWalkSpeed", Rolls:NextNumber(Duty.WalkSpeed.Min, Duty.WalkSpeed.Max))
+	MovementService:SetNpcSpeeds(
+		Character,
+		Rolls:NextNumber(Duty.WalkSpeed.Min, Duty.WalkSpeed.Max),
+		Rolls:NextNumber(Duty.RunSpeed.Min, Duty.RunSpeed.Max)
+	)
 	Character:SetAttribute("SpawnCFrame", Character:GetPivot())
-	CharacterShared:UpdateWalkspeed(Character)
 
 	-- Back on its feet it faces the target or the post again, never a stale direction.
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
@@ -608,6 +631,14 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
 	end)
 
 	CrimeService:Register(Character, "Guard", OnAlarm)
+	NpcChatterService:Register(Character, VillageName, "Guard")
+
+	-- Done talking, a post guard looks out from its post again.
+	Character:GetAttributeChangedSignal("Chatting"):Connect(function()
+		if not Character:GetAttribute("Chatting") and OnWatch and not Target then
+			FacePost(OnWatch)
+		end
+	end)
 
 	local HitboxDetected = Character:FindFirstChild("HitboxDetected")
 	if HitboxDetected and HitboxDetected:IsA("BindableEvent") then

@@ -1,0 +1,57 @@
+-- Who the villagers are: the trades they live from and the names of the people everybody in a
+-- village knows. NpcChatterService rolls a trade and a family for each villager, and one set of
+-- village figures per village, so the same names come back in every conversation.
+export type Job = {
+	-- "a carpenter": the trade itself.
+	Title: string,
+	-- "the temple roof": where the work is, as in "how is it at the temple roof?".
+	Workplace: string,
+}
+
+export type Folk = {
+	Jobs: { Job },
+	GuardJob: Job,
+	Headmen: { string },
+	Priests: { string },
+	Doctors: { string },
+	Magistrates: { string },
+	Lenders: { string },
+}
+
+local Folk: Folk = {
+	Jobs = {
+		{ Title = "rice farmer", Workplace = "the paddies" },
+		{ Title = "carpenter", Workplace = "the temple roof" },
+		{ Title = "fisherman", Workplace = "the river" },
+		{ Title = "blacksmith", Workplace = "the forge" },
+		{ Title = "tofu maker", Workplace = "the tofu shop" },
+		{ Title = "silk farmer", Workplace = "the silkworm sheds" },
+		{ Title = "sake brewer", Workplace = "the brewery" },
+		{ Title = "charcoal burner", Workplace = "the kilns up the hill" },
+		{ Title = "peddler", Workplace = "the market road" },
+		{ Title = "cooper", Workplace = "the barrel shop" },
+		{ Title = "sandal maker", Workplace = "the straw workshop" },
+		{ Title = "ferryman", Workplace = "the crossing" },
+		{ Title = "porter", Workplace = "the highway" },
+		{ Title = "woodcutter", Workplace = "the cedar grove" },
+		{ Title = "potter", Workplace = "the kiln" },
+		{ Title = "umbrella maker", Workplace = "the paper shop" },
+		{ Title = "lantern maker", Workplace = "the paper shop" },
+		{ Title = "cook", Workplace = "the teahouse kitchen" },
+	},
+
+	GuardJob = { Title = "guard", Workplace = "the guard post" },
+
+	-- The village headman (nanushi), always from the richest family.
+	Headmen = { "Gonzaemon", "Tokuemon", "Jinbei", "Kyūbei", "Sōbei", "Rokuemon" },
+	-- The priest of the village temple.
+	Priests = { "Eishō", "Jōkei", "Kaiun", "Sōtetsu", "Ryōnen" },
+	-- The village doctor, who brews herbal medicine and burns moxa.
+	Doctors = { "Ryōan", "Sōhaku", "Junsai", "Gensai" },
+	-- The magistrate (daikan) who collects the rice tax for the lord.
+	Magistrates = { "Arimori", "Kageyama", "Shinonome", "Hosokura" },
+	-- The moneylender and pawnbroker half the village owes money to.
+	Lenders = { "Ebisuya", "Kanaya", "Daikokuya", "Masuya" },
+}
+
+return Folk

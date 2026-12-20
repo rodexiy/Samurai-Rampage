@@ -32,6 +32,9 @@ local SHOULDER_RESPONSE = 10
 local DIALOG_CAMERA_OFFSET = Vector3.new(3.35, 1.9, 3.2)
 local DIALOG_CAMERA_RESPONSE = 6
 local DIALOG_FIELD_OF_VIEW = 50
+-- How fast the camera turns toward a look target (SetLookTarget), and how far down it then looks.
+local LOOK_TARGET_RESPONSE = 2.2
+local LOOK_TARGET_PITCH = math.rad(-12)
 local VERTICAL_ANIMATION_INFLUENCE = 0.18
 local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
@@ -107,6 +110,7 @@ local HorseFovCamera: Camera?
 local HorseFovBase: number?
 local HorseFovPresented: number?
 local DialogTarget: PVInstance?
+local LookTarget: PVInstance?
 local DialogPose: CFrame?
 local DialogFocus: Vector3?
 local DialogBlend = 0
@@ -478,6 +482,42 @@ end
 
 function CameraController:SetDialogTarget(Target: PVInstance?)
 	DialogTarget = Target
+end
+
+-- Eases the regular camera around until it looks at Target, keeping its distance and the player's
+-- framing; the player can still look around, it just drifts back. nil stops it.
+function CameraController:SetLookTarget(Target: PVInstance?)
+	LookTarget = Target
+end
+
+local function WrapAngle(Angle: number): number
+	return (Angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- Runs on the native camera result, like FollowMountedCamera, so the turn carries into the next frame.
+local function FollowLookTarget(DeltaTime: number)
+	local Target = LookTarget
+	if not Target or not Target.Parent or not Camera or not IsGameplayCamera()
+		or Camera.CameraType ~= Enum.CameraType.Custom then
+		return
+	end
+
+	local Focus = Camera.Focus.Position
+	local Distance = (Camera.CFrame.Position - Focus).Magnitude
+	local Toward = (Target:GetPivot().Position - Focus) * Vector3.new(1, 0, 1)
+	if Toward.Magnitude < 0.5 then
+		return
+	end
+
+	local Look = Camera.CFrame.LookVector
+	local Yaw = math.atan2(-Look.X, -Look.Z)
+	local Pitch = math.asin(math.clamp(Look.Y, -1, 1))
+	local Alpha = SmoothingAlpha(LOOK_TARGET_RESPONSE, DeltaTime)
+	Yaw += WrapAngle(math.atan2(-Toward.X, -Toward.Z) - Yaw) * Alpha
+	Pitch += (LOOK_TARGET_PITCH - Pitch) * Alpha
+
+	local Rotation = CFrame.fromEulerAnglesYXZ(Pitch, Yaw, 0)
+	Camera.CFrame = CFrame.new(Focus - Rotation.LookVector * Distance) * Rotation
 end
 
 local function GetDialogDirection(Root: BasePart): Vector3?
@@ -1011,6 +1051,7 @@ function CameraController:BindShiftLock()
 	RunService:BindToRenderStep("CameraUpdateFirst", Enum.RenderPriority.Camera.Value - 2, PrepareNativeCamera)
 	RunService:BindToRenderStep("MountedAimCamera", Enum.RenderPriority.Camera.Value + 1, ConstrainMountedCamera)
 	RunService:BindToRenderStep("MountedFollowCamera", Enum.RenderPriority.Camera.Value + 1, FollowMountedCamera)
+	RunService:BindToRenderStep("LookTargetCamera", Enum.RenderPriority.Camera.Value + 1, FollowLookTarget)
 	RunService:BindToRenderStep("CameraLockUpdate", Enum.RenderPriority.Camera.Value + 2, UpdateCharacterRotation)
 	RunService:BindToRenderStep("CinematicShoulderCamera", Enum.RenderPriority.Camera.Value + 3, UpdateShoulderCamera)
 end
@@ -1018,6 +1059,7 @@ end
 function CameraController:UnbindShiftLock()
 	RunService:UnbindFromRenderStep("MountedAimCamera")
 	RunService:UnbindFromRenderStep("MountedFollowCamera")
+	RunService:UnbindFromRenderStep("LookTargetCamera")
 	RunService:UnbindFromRenderStep("CameraLockUpdate")
 	RunService:UnbindFromRenderStep("CameraUpdateFirst")
 	RunService:UnbindFromRenderStep("CinematicShoulderCamera")
@@ -1053,6 +1095,7 @@ end
 local function ResetCharacter()
 	CameraController:UnbindShiftLock()
 	DialogTarget = nil
+	LookTarget = nil
 	ResetDialogView()
 	ResetHorseCamera()
 	ReleaseFirstPersonRotation()

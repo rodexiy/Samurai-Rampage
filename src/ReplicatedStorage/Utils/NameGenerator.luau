@@ -19,6 +19,21 @@ local MaleNames = {
 	"Rokurō",
 	"Shinji",
 	"Kenzō",
+	"Kichibei",
+	"Sakichi",
+	"Yohei",
+	"Hachibei",
+	"Chōkichi",
+	"Kyūzō",
+	"Matsugorō",
+	"Tomekichi",
+	"Genta",
+	"Mosuke",
+	"Tasuke",
+	"Denbei",
+	"Uhei",
+	"Kumakichi",
+	"Sennosuke",
 }
 
 local FemaleNames = {
@@ -42,6 +57,16 @@ local FemaleNames = {
 	"Okane",
 	"Osono",
 	"Oyuki",
+	"Otsuru",
+	"Osen",
+	"Ofuku",
+	"Otoku",
+	"Okinu",
+	"Otami",
+	"Oyone",
+	"Omatsu",
+	"Ochiyo",
+	"Osayo",
 }
 
 local LastNames = {
