@@ -18,6 +18,7 @@ local BODY_GROUP = "FirstMissionEntity"
 local WALL_GROUP = "FirstMissionWall"
 local RUMMAGE_ANIMATION = "rbxassetid://131262648684073"
 local BANDIT_LIFE = BanditConfig.Lifes["1"]
+local KIHEI_NAME = "Kihei"
 local FIGHT_DELAY = 1
 local RUN_SPEED_GAP = 6
 local LOOT = { Bandage = 5, ["Medium Cooked Meat"] = 4, Tetsu = 85 }
@@ -27,7 +28,7 @@ local ESCAPE_DISTANCE = 100
 local WAYPOINT_SPACING = 100
 local WALK_WAYPOINT_SPACING = 60
 local FLAT = Vector3.new(1, 0, 1)
-local PROMPT_OBJECTS = { Fisherman = "Kawashiri", Bandit = "Bandit", Katana = "Basic Katana", Crate = "Supplies" }
+local PROMPT_OBJECTS = { Fisherman = "Kawashiri", Bandit = KIHEI_NAME, Katana = "Basic Katana", Crate = "Supplies" }
 
 type RewardAmounts = { [string]: number }
 
@@ -276,11 +277,11 @@ local function Publish(Scene: Scene)
 			Add("Bandit", "Investigate the shipwreck", Scene.Bandit)
 		end
 	elseif Stage == "Threat" then
-		Add("Bandit", "Talk to the bandit", Scene.Bandit)
+		Add("Bandit", "Talk to Kihei", Scene.Bandit)
 	elseif Stage == "Fight" then
-		Add("Bandit", "Fight the bandit", Scene.Bandit)
+		Add("Bandit", "Fight Kihei", Scene.Bandit)
 	elseif Stage == "Flee" then
-		Add("Bandit", "Let the bandit escape", Scene.Bandit)
+		Add("Bandit", "Let Kihei escape", Scene.Bandit)
 	elseif Stage == "Loot" then
 		local Collected = 0
 		for _, Supply in Scene.Supplies do
@@ -603,8 +604,8 @@ local function TalkToBandit(Scene: Scene)
 
 	Bandit:SetAttribute("RoutineAnimation", nil)
 	local Threat = {
-		npcName = "Bandit",
-		npcText = "You want your things back? Then come and take them.",
+		npcName = KIHEI_NAME,
+		npcText = "Go on, draw it. If you want those crates back, you'll have to take them from me.",
 		answers = { {
 			actionType = "exit",
 			callback = function()
@@ -626,13 +627,13 @@ local function TalkToBandit(Scene: Scene)
 		end,
 	}
 	local Refusal = {
-		npcName = "Bandit",
-		npcText = "If they were yours, you should've kept a better eye on them. Now get lost.",
+		npcName = KIHEI_NAME,
+		npcText = "Yours? I pulled them out of the surf myself. I'm keeping what I found.",
 		answers = { Intimidate },
 	}
 	local Opening = {
-		npcName = "Bandit",
-		npcText = "I got here first. These crates are mine. Get lost.",
+		npcName = KIHEI_NAME,
+		npcText = "I thought the tide had taken you. Walk away while you still can. These crates are mine.",
 		answers = {
 			{ text = "Those things are mine.", nextDialog = 2, callback = function()
 				Progress.Persuaded = true
@@ -794,12 +795,13 @@ local function CreateScene(Scene: Scene, Assets: Folder)
 		return
 	end
 
-	local Bandit = assert(MobService:CreateMob("Bandit", "FirstMissionBandit", Scene.Layer), "First mission bandit is missing")
+	local Bandit = assert(MobService:CreateMob("Default", "FirstMissionBandit", Scene.Layer), "First mission Kihei is missing")
 	if not IsActive(Scene) then
 		Bandit:Destroy()
 		return
 	end
 
+	Bandit.Name = KIHEI_NAME
 	Bandit:SetAttribute("AssignedTargetAI", true)
 	Bandit:SetAttribute("NoRewards", true)
 	Bandit:SetAttribute("OutgoingDamageMultiplier", BanditConfig.DamageMultiplier)

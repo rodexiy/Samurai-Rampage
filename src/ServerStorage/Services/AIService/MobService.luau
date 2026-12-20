@@ -106,25 +106,27 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 		return nil
 	end
 
-	local MobClone: Model = Mob:Clone()
-	MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	if MobName == "Ronin" then
-		MobClone.Name = "Ronin"
-		MobClone:SetAttribute("HideName", false)
-	end
-	MobClone:PivotTo(CFrame.new(0, 0, 0))
-
 	local Config
 	if Equipment then
 		local ConfigModule = ServerStorage.Services.Services.AIService.Configs:FindFirstChild(Equipment)
 
 		if not ConfigModule or not ConfigModule:IsA("ModuleScript") then
-			MobClone:Destroy()
 			return nil
 		end
 
 		Config = require(ServerStorage.Services.Services.AIService.Configs[Equipment])
 	end
+
+	local Skins = Config and Config.Skin and Mobs:FindFirstChild("CustomSkins")
+	local Skin = Skins and Skins:FindFirstChild(Config.Skin)
+	local UseSkin = Skin and Skin:IsA("Model") and Skin.PrimaryPart ~= nil
+	local MobClone = if UseSkin then Skin:Clone() else Mob:Clone()
+	MobClone.Name = MobName
+	MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	if MobName == "Ronin" then
+		MobClone:SetAttribute("HideName", false)
+	end
+	MobClone:PivotTo(CFrame.new(0, 0, 0))
 
 	local RootPart = MobClone.PrimaryPart
 	if not RootPart then
@@ -140,6 +142,10 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 
 	MobClone.Parent = workspace
 	MobClone:SetAttribute("IsAI", true)
+	if MobName == "Default" or UseSkin then
+		MobClone:AddTag("Entity")
+	end
+
 	MobClone:SetAttribute("MobId", MobName .. "_" .. HttpService:GenerateGUID(false))
 
 	MobService:CreateAssetsFolder(MobClone)
@@ -201,7 +207,7 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 	Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	Humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 
-	if MobName == "Bandit" or MobName == "Ronin" then
+	if not UseSkin and (MobName == "Bandit" or MobName == "Ronin" or MobName == "Default") then
 		MobService:LoadRandomHair(MobClone, "Male")
 		MobService:LoadRandomFace(MobClone, "Male")
 	end

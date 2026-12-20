@@ -14,12 +14,12 @@ return function(Inventory: any, GridService: any, Horses: any, Commands: any, Co
 
 	Context.Data = {Inventory = {}, Equipped = {}, Hotbar = {}}
 	local Layout = GridService:GetLayout(Player)
-	Check(Layout.Tier == 1 and Layout.Columns == 6 and Layout.Rows == 8, "New backpacks must start at 6x8")
+	Check(Layout.Tier == 1 and Layout.Columns == 6 and Layout.Rows == 2, "New backpacks must start at 6x2")
 
 	for Index = 1, 96 do
 		table.insert(Context.Data.Inventory, {Name = "TierResource" .. tostring(Index), Class = "Resource", Stack = 1})
 	end
-	local ExpectedRows = {8, 12, 16, 100}
+	local ExpectedRows = {2, 4, 6, 100}
 	for Tier, Rows in ExpectedRows do
 		Check(Inventory:SetBackpackTier(Player, Tier), "Every configured backpack must be selectable")
 		Layout = GridService:GetLayout(Player)
@@ -35,7 +35,7 @@ return function(Inventory: any, GridService: any, Horses: any, Commands: any, Co
 
 	Check(Inventory:SetBackpackTier(Player, 1), "Admin backpacks must be reducible to starter backpacks")
 	Layout = GridService:GetLayout(Player)
-	Check(#Layout.Overflow == 48 and #Context.Data.Inventory == 96, "Downgrading must retain excess items")
+	Check(#Layout.Overflow == 84 and #Context.Data.Inventory == 96, "Downgrading must retain excess items")
 	local Revision = Layout.Revision
 	Check(Inventory:SetBackpackTier(Player, 1) and GridService:GetLayout(Player).Revision == Revision, "Setting the current tier must be idempotent")
 	Check(not GridService:Move(Player, "TierResource1", 1, 1, false, Revision - 1), "Old layout revisions must be rejected")
@@ -45,13 +45,22 @@ return function(Inventory: any, GridService: any, Horses: any, Commands: any, Co
 	end
 	Check(not Inventory:SetBackpackTier(Player, nil), "Missing backpack tiers must fail")
 
+	for _, Legacy in {{Tier = 1, Rows = 8}, {Tier = 2, Rows = 12}, {Tier = 3, Rows = 16}, {Tier = 3, Rows = 8}} do
+		local Tier = Legacy.Tier
+		Context.Data.Backpack = {Version = 1, Tier = Tier, Columns = 6, Rows = Legacy.Rows, Revision = 0, Positions = {}}
+		Layout = GridService:GetLayout(Player)
+		Check(Layout.Tier == Tier and Layout.Rows == ExpectedRows[Tier], "Saved backpacks must use the new tier size")
+		Check(#Layout.Overflow == 96 - 6 * ExpectedRows[Tier] and #Context.Data.Inventory == 96, "Migration must retain excess items")
+		Check(GridService:GetLayout(Player).Revision == Layout.Revision, "Tier migration must run only once")
+	end
+
 	Context.Data = {Inventory = {}, Equipped = {}, Hotbar = {}, Backpack = {Version = 1, Tier = 1, Columns = 6, Rows = 6, Revision = 0, Positions = {}}}
 	Layout = GridService:GetLayout(Player)
-	Check(Layout.Rows == 8 and Layout.Revision == 1, "Reconciled old starter backpacks must migrate from six to eight rows")
+	Check(Layout.Rows == 2 and Layout.Revision == 1, "Reconciled old starter backpacks must migrate to two rows")
 	Check(GridService:GetLayout(Player).Revision == 1, "Starter migration must run only once")
 	Context.Data = {Inventory = {}, Equipped = {}, Hotbar = {}, Backpack = {Version = 1, Columns = 8, Rows = 6, Revision = 0, Positions = {}}}
 	Layout = GridService:GetLayout(Player)
-	Check(Layout.Columns == 6 and Layout.Rows == 8, "Old eight-column backpacks must migrate to 6x8")
+	Check(Layout.Columns == 6 and Layout.Rows == 2, "Old eight-column backpacks must migrate to 6x2")
 
 	Check(Horses:GetTier(Player) == 1, "Missing horse levels must default to level one")
 	for Level = 1, 5 do
@@ -88,7 +97,7 @@ return function(Inventory: any, GridService: any, Horses: any, Commands: any, Co
 	Check(OtherData.Backpack.Tier == 1 and Result:find(Missing.Name, 1, true) ~= nil, "Commands must report missing profiles while updating valid targets")
 	Check(not Horses:SetTier(Missing, 1), "Horse changes must reject unloaded player data")
 	Context.DataByPlayer = nil
-	Check(Config.Rows == 8 and #Config.Backpacks == 4, "Configuration must expose the four backpack tiers")
+	Check(Config.Rows == 2 and #Config.Backpacks == 4, "Configuration must expose the four backpack tiers")
 
 	return tostring(Checks) .. " progression admin checks passed"
 end

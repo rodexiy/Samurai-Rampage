@@ -13,9 +13,9 @@ return function(Inventory: any, Grid: any, Context: any, Player: any): string
 	local function Reset(Free: { [string]: boolean })
 		Context.Data = {
 			Inventory = {}, Equipped = {}, Hotbar = {}, Stances = {},
-			Backpack = { Version = 1, Columns = 6, Rows = 8, Revision = 0, Positions = {} },
+			Backpack = { Version = 1, Tier = 3, Columns = 6, Rows = 6, Revision = 0, Positions = {} },
 		}
-		for Row = 1, 8 do
+		for Row = 1, 6 do
 			for Column = 1, 6 do
 				if Free[Key(Column, Row)] then
 					continue

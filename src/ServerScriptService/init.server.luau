@@ -14,16 +14,12 @@ PhysicsService:CollisionGroupSetCollidable("Debris", "Debris", false)
 local MobsFolder = game.ServerStorage.ServerAssets:FindFirstChild("Mobs")
 
 if MobsFolder then
-	for _, Entity in MobsFolder:GetChildren() do
-		local Humanoid: Humanoid = Entity.Humanoid
-		if Humanoid then
-			print(Entity)
-			Humanoid.NameOcclusion = Enum.NameOcclusion.OccludeAll
-			Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-			Humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-			Humanoid.HealthDisplayDistance = 0
-			Humanoid.NameDisplayDistance = 0
-		end
+	for _, Humanoid: Humanoid in MobsFolder:QueryDescendants("Humanoid") do
+		Humanoid.NameOcclusion = Enum.NameOcclusion.OccludeAll
+		Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		Humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		Humanoid.HealthDisplayDistance = 0
+		Humanoid.NameDisplayDistance = 0
 	end
 end
 

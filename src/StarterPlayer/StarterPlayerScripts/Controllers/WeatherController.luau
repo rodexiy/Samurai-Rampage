@@ -247,7 +247,7 @@ local function updatePrecipitation()
 		if Camera then
 			ActiveEffect:PivotTo(CFrame.new(Camera.CFrame.Position))
 		end
-	end)
+	end)	
 end
 
 function WeatherController:SetPrecipitationHidden(Hidden: boolean)

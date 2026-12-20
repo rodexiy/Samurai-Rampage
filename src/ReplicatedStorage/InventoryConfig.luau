@@ -11,9 +11,9 @@ InventoryConfig.Columns = 6
 InventoryConfig.DefaultBackpackTier = 1
 
 InventoryConfig.Backpacks = {
-	{ Name = "Starter", Rows = 8 },
-	{ Name = "Medium", Rows = 12 },
-	{ Name = "Large", Rows = 16 },
+	{ Name = "Starter", Rows = 2 },
+	{ Name = "Medium", Rows = 4 },
+	{ Name = "Large", Rows = 6 },
 	{ Name = "Admin", Rows = 100 },
 }
 

@@ -14,6 +14,11 @@ local InventoryGridService = Knit.CreateService({ Name = "InventoryGridService",
 local DataService
 local ItemService
 local InventoryStackService
+local LegacyRowsByTier = {
+	[1] = { [6] = true, [8] = true },
+	[2] = { [12] = true },
+	[3] = { [8] = true, [16] = true },
+}
 
 local function GetItems(Data: ItemData): ({ ItemData }, { [string]: ItemData })
 	InventoryStackService:Normalize(Data)
@@ -64,8 +69,9 @@ function InventoryGridService:GetLayout(Player: Player): ItemData
 	end
 
 	Backpack.Tier = Backpack.Tier or InventoryConfig.DefaultBackpackTier
-	if Backpack.Tier == InventoryConfig.DefaultBackpackTier and Backpack.Rows == 6 then
-		Backpack.Rows = InventoryConfig.Rows
+	local LegacyRows = LegacyRowsByTier[Backpack.Tier]
+	if LegacyRows and LegacyRows[Backpack.Rows] then
+		Backpack.Rows = InventoryConfig.Backpacks[Backpack.Tier].Rows
 		Changed = true
 	end
 

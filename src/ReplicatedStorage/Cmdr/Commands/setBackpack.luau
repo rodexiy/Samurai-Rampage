@@ -1,7 +1,7 @@
 return {
 	Name = "set-backpack",
 	Aliases = { "setbackpack" },
-	Description = "Sets the saved backpack: 1 (6x8), 2 (6x12), 3 (6x16), or 4 (admin, 6x100).",
+	Description = "Sets the saved backpack: 1 (6x2), 2 (6x4), 3 (6x6), or 4 (admin, 6x100).",
 	Group = "Admin",
 
 	Args = {

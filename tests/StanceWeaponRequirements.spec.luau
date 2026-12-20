@@ -13,7 +13,7 @@ return function(Stance: any, Inventory: any, Context: any, Player: any): string
 			SelectedStance = Selected or "Beginner",
 			Equipped = {},
 			Hotbar = {},
-			Backpack = { Version = 1, Columns = 6, Rows = 8, Revision = 0, Positions = {} },
+			Backpack = { Version = 1, Tier = 3, Columns = 6, Rows = 6, Revision = 0, Positions = {} },
 		}
 		Player.Character:SetAttribute("Stance", Selected or "Beginner")
 		Player.Character:SetAttribute("WeaponEquipped", false)
@@ -118,7 +118,7 @@ return function(Stance: any, Inventory: any, Context: any, Player: any): string
 	Check(#Inventory:GetInventoryLayout(Player).Overflow == 0, "Direct swaps must preserve inventory capacity")
 	Check(not Inventory:UnequipEquipmentSlot(Player, "SecondKatana", "Origin"), "A full backpack must reject a removal that cannot store the sword")
 	Check(Context.Data.SelectedStance == "TwoHeavens" and Context.Data.Equipped.LeftWeapon == "Origin", "Failed removals must preserve both equipment and stance atomically")
-	Context.Data.Backpack.Rows = 8
+	Context.Data.Backpack.Rows = 6
 	Check(Inventory:UnequipEquipmentSlot(Player, "SecondKatana", "Origin"), "Prepare removing one sword while still owning three")
 	Check(Context.Data.SelectedStance == "Beginner", "Owning spare swords must not preserve dual wield after unequipping a hand")
 
