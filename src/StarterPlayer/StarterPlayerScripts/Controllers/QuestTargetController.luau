@@ -1,12 +1,17 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local RealmBuilding = require(ReplicatedStorage.Shared.RealmBuilding)
 
 local QuestTargetController = Knit.CreateController({
 	Name = "QuestTargetController",
 })
 
-local TargetTemplate = game.ReplicatedStorage.Assets.Billboards.QuestTarget
+local TargetTemplate = ReplicatedStorage.Assets.Billboards.QuestTarget :: BillboardGui
 
-local Targets = {}
+local Targets: { BillboardGui } = {}
 local TargetAdded = Instance.new("BindableEvent")
 local TargetRemoved = Instance.new("BindableEvent")
 
@@ -15,16 +20,40 @@ QuestTargetController.TargetRemoved = TargetRemoved.Event
 
 local QuestService
 
-local Player = game.Players.LocalPlayer
+local Player = Players.LocalPlayer
 local ClientTargetsFolder = workspace:FindFirstChild("ClientQuestTargets") or Instance.new("Folder")
 ClientTargetsFolder.Name = "ClientQuestTargets"
 ClientTargetsFolder.Parent = workspace
 
 function QuestTargetController:IsVisible(Target: BillboardGui): boolean
-	return not Player:GetAttribute("FirstMissionActive") or Target:GetAttribute("QuestTargetGroup") == "FirstMission"
+	if Player:GetAttribute("FirstMissionActive") and Target:GetAttribute("QuestTargetGroup") ~= "FirstMission" then
+		return false
+	end
+
+	local Character = Player.Character
+	if not Character or not Character:GetAttribute("InRealm") then
+		return true
+	end
+
+	-- RealmService parents the character under the active realm's Players folder.
+	local CharacterFolder = Character.Parent
+	local Realm = CharacterFolder and CharacterFolder.Parent
+	local Realms = workspace:FindFirstChild("Realms")
+	local Adornee = Target.Adornee or Target.Parent
+	if not Realm or not Realm:IsA("Model") or not Realms or Realm.Parent ~= Realms or not Adornee then
+		return false
+	end
+
+	if Adornee:IsDescendantOf(Realm) then
+		return true
+	end
+
+	-- Position targets use a local part outside the realm hierarchy.
+	return Adornee:IsA("BasePart") and Adornee.Parent == ClientTargetsFolder
+		and RealmBuilding.IsInside(Realm, Adornee.CFrame, Vector3.zero)
 end
 
-function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Options)
+function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Options: any): BillboardGui?
 	if not Parent then
 		return
 	end
@@ -94,7 +123,7 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 	return Target
 end
 
-function QuestTargetController:CreateTargetAtPosition(Title: string, Position: Vector3, Options)
+function QuestTargetController:CreateTargetAtPosition(Title: string, Position: Vector3, Options: any)
 	local TargetPart = Instance.new("Part")
 	TargetPart.Name = Title .. "Target"
 	TargetPart.Anchored = true
@@ -130,7 +159,7 @@ function QuestTargetController:RemoveTarget(Title: string)
 	end
 end
 
-function QuestTargetController:GetTargets()
+function QuestTargetController:GetTargets(): { BillboardGui }
 	return table.clone(Targets)
 end
 
@@ -150,8 +179,19 @@ function QuestTargetController:Update()
 			continue
 		end
 
-		local Distance = (Parent:GetPivot().Position - Character:GetPivot().Position).Magnitude
-		Target.Distance.Text = math.floor(Distance * 0.28) .. "M"
+		local Visible = not Target:GetAttribute("CompassOnly") and self:IsVisible(Target)
+		Target.Enabled = Visible
+		if not Visible or not Target.Distance.Visible then
+			continue
+		end
+
+		local Adornee = Target.Adornee or Parent
+		local Position = if Adornee:IsA("Attachment") then Adornee.WorldPosition
+			elseif Adornee:IsA("PVInstance") then Adornee:GetPivot().Position else nil
+		if Position then
+			local Distance = (Position - Character:GetPivot().Position).Magnitude
+			Target.Distance.Text = math.floor(Distance * 0.28) .. "M"
+		end
 	end
 end
 
@@ -163,20 +203,24 @@ function QuestTargetController.KnitStart()
 		end
 	end)
 
-	QuestService.CreateTargetBillboard:Connect(function(Title: string, Parent: Instance, Options)
+	QuestService.CreateTargetBillboard:Connect(function(Title: string, Parent: Instance, Options: any)
 		QuestTargetController:CreateTarget(Title, Parent, Options)
 	end)
-	QuestService.CreateTargetBillboardAtPosition:Connect(function(Title: string, Position: Vector3, Options)
+	QuestService.CreateTargetBillboardAtPosition:Connect(function(Title: string, Position: Vector3, Options: any)
 		QuestTargetController:CreateTargetAtPosition(Title, Position, Options)
 	end)
 	QuestService.RemoveTargetBillboard:Connect(function(Title: string)
 		QuestTargetController:RemoveTarget(Title)
 	end)
 
-	while true do
-		QuestTargetController:Update()
-		task.wait(0.1)
-	end
+	local Elapsed = 0
+	RunService.Heartbeat:Connect(function(Delta: number)
+		Elapsed += Delta
+		if Elapsed >= 0.1 then
+			Elapsed %= 0.1
+			QuestTargetController:Update()
+		end
+	end)
 end
 
 return QuestTargetController

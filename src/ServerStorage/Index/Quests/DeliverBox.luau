@@ -8,9 +8,13 @@ local AlertService = Knit.GetService("AlertService")
 local DebounceService = Knit.GetService("DebounceService")
 local ObjectiveService = Knit.GetService("ObjectiveService")
 
-return {
+local DeliverBox = {
 	Name = "DeliverBox",
 	QuestType = "Deliver",
+	QuestGiver = "Jimbe",
+	CanOffer = function(Player: Player, Data: any): boolean
+		return not Data.NPCs.DeliveredBoxToSakamoto and not Player:GetAttribute("DeliverBoxCooldown")
+	end,
 
 	OnStart = function(Player: Player)
 		local Character = Player.Character
@@ -93,7 +97,7 @@ return {
 			Character.SAKAMOTO_BOX:Destroy()
 		end
 
-		ObjectiveService:ClearObjectives(Player)
+		ObjectiveService:ClearObjective(Player, "QuestDeliverBox", false)
 	end,
 
 	Died = function(Player: Player)
@@ -105,3 +109,16 @@ return {
 		end
 	end,
 }
+
+function DeliverBox.Reset(Player: Player, Data: any): (boolean, string?)
+	if Data.Quest.Name == DeliverBox.Name then
+		DeliverBox.Cancel(Player)
+		QuestService:RemoveQuest(Player)
+	end
+
+	Data.NPCs.DeliveredBoxToSakamoto = false
+	DebounceService:RemoveDebounce(Player, "DeliverBoxCooldown")
+	return true
+end
+
+return DeliverBox

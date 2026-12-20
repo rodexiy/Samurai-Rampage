@@ -32,7 +32,7 @@ local InventoryGridService
 local FloorDropService
 local LayerService
 local InventoryStackService
-local FirstMissionService
+local FirstMission
 
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
@@ -488,7 +488,7 @@ function InventoryService:DeleteItem(Player: Player, ItemName: string, ExpectedS
 	local Raw = Data and self:GetRawPlayerStack(Player, ItemName)
 	local Item = Raw and ItemService:ImplementData(Raw)
 	if not InventoryDeletion.CanDelete(Item) or self:IsEquipped(Player, ItemName)
-		or FirstMissionService:IsRequiredItem(Player, ItemName) then
+		or FirstMission:IsRequiredItem(Player, ItemName) then
 		return false, "This item cannot be deleted."
 	end
 	if Raw.Stack ~= ExpectedStack then
@@ -512,7 +512,7 @@ function InventoryService:DropItem(
 	local Raw = Data and self:GetRawPlayerStack(Player, ItemName)
 	local Item = Raw and ItemService:ImplementData(Raw)
 	if not InventoryDropping.CanDrop(Item) or self:IsEquipped(Player, ItemName)
-		or FirstMissionService:IsRequiredItem(Player, ItemName) then
+		or FirstMission:IsRequiredItem(Player, ItemName) then
 		return false, "This item cannot be dropped."
 	end
 	if Raw.Stack ~= ExpectedStack or not InventoryDropping.IsValidAmount(Amount, Raw.Stack) then
@@ -555,7 +555,7 @@ function InventoryService:CommitEquipment(
 	if not Success then
 		AlertService:AlertPlayer(Player, Reason, "Warn")
 	else
-		FirstMissionService:CheckEquipment(Player)
+		FirstMission:CheckEquipment(Player)
 	end
 
 	return Success, Reason
@@ -963,7 +963,7 @@ function InventoryService.KnitInit()
 	FloorDropService = Knit.GetService("FloorDropService")
 	LayerService = Knit.GetService("LayerService")
 	InventoryStackService = Knit.GetService("InventoryStackService")
-	FirstMissionService = Knit.GetService("FirstMissionService")
+	FirstMission = Knit.GetService("QuestService"):GetQuestData("FirstMission")
 end
 
 function InventoryService:HandleInventoryAction(Player: Player, Request: any)

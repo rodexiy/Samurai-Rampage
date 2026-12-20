@@ -1,23 +1,26 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local CharacterAppearanceController = Knit.CreateController({ Name = "CharacterAppearanceController" })
 
 local Player = Players.LocalPlayer
-local LoadDistanceSquared = 160 ^ 2
-local UnloadDistanceSquared = 185 ^ 2
-local ViewGracePeriod = 1.25
+local LoadDistanceSquared = 640 ^ 2
+local UnloadDistanceSquared = 720 ^ 2
+local PreloadDistanceSquared = 320 ^ 2
+local ViewGracePeriod = 2
 local UpdateInterval = 0.1
-local ChangesPerUpdate = 3
+local ChangesPerUpdate = 6
 
-type CharacterState = { Loaded: boolean, LastSeen: number }
+type CharacterState = { Loaded: boolean, LastSeen: number, AncestryConnection: RBXScriptConnection }
 type Candidate = { Character: Model, State: CharacterState, DistanceSquared: number }
 
 local Characters: { [Model]: CharacterState } = {}
-local Folders: { [Instance]: { RBXScriptConnection } } = {}
+local Folders: { [Instance]: RBXScriptConnection } = {}
 local EquipmentController
 local WeaponVisualController
 
@@ -62,7 +65,8 @@ local function UpdateVisibility(Camera: Camera, Now: number)
 		local Offset = Root and (Root.Position - Origin)
 		local DistanceSquared = if Offset then Offset:Dot(Offset) else math.huge
 		local Limit = if State.Loaded then UnloadDistanceSquared else LoadDistanceSquared
-		if Root and DistanceSquared <= Limit and IsInView(Camera, Root) then
+		if Root and DistanceSquared <= Limit and LayerUtil.CanLocalPlayerSee(Character)
+			and (DistanceSquared <= PreloadDistanceSquared or IsInView(Camera, Root)) then
 			State.LastSeen = Now
 			if not State.Loaded then
 				table.insert(Candidates, { Character = Character, State = State, DistanceSquared = DistanceSquared })
@@ -83,22 +87,35 @@ local function UpdateVisibility(Camera: Camera, Now: number)
 	end
 end
 
-local function Track(Child: Instance)
-	if not Child:IsA("Model") or Characters[Child] then
+local function Untrack(Character: Model)
+	local State = Characters[Character]
+	if not State then
 		return
 	end
 
-	local State: CharacterState = { Loaded = false, LastSeen = 0 }
+	Characters[Character] = nil
+	State.AncestryConnection:Disconnect()
+	SetLoaded(Character, State, false)
+end
+
+local function Track(Child: Instance)
+	if not Child:IsA("Model") or Characters[Child]
+		or (Child ~= Player.Character and not Child:IsDescendantOf(workspace)) then
+		return
+	end
+
+	local State: CharacterState = {
+		Loaded = false,
+		LastSeen = 0,
+		AncestryConnection = Child.AncestryChanged:Connect(function()
+			if Child ~= Player.Character and not Child:IsDescendantOf(workspace) then
+				Untrack(Child)
+			end
+		end),
+	}
 	Characters[Child] = State
 	if Child == Player.Character then
 		SetLoaded(Child, State, true)
-	end
-end
-
-local function Untrack(Child: Instance)
-	if Child:IsA("Model") and Characters[Child] then
-		SetLoaded(Child, Characters[Child], false)
-		Characters[Child] = nil
 	end
 end
 
@@ -107,27 +124,17 @@ local function TrackFolder(Folder: Instance)
 		return
 	end
 
-	Folders[Folder] = {
-		Folder.ChildAdded:Connect(Track),
-		Folder.ChildRemoved:Connect(Untrack),
-	}
+	Folders[Folder] = Folder.ChildAdded:Connect(Track)
 	for _, Child in Folder:GetChildren() do
 		Track(Child)
 	end
 end
 
 local function UntrackFolder(Folder: Instance)
-	local Connections = Folders[Folder]
-	if not Connections then
-		return
-	end
-
-	Folders[Folder] = nil
-	for _, Connection in Connections do
+	local Connection = Folders[Folder]
+	if Connection then
+		Folders[Folder] = nil
 		Connection:Disconnect()
-	end
-	for _, Child in Folder:GetChildren() do
-		Untrack(Child)
 	end
 end
 
@@ -137,6 +144,17 @@ function CharacterAppearanceController.KnitInit()
 end
 
 function CharacterAppearanceController.KnitStart()
+	Player.CharacterAdded:Connect(Track)
+	Player.CharacterRemoving:Connect(Untrack)
+	if Player.Character then
+		Track(Player.Character)
+	end
+
+	CollectionService:GetInstanceAddedSignal(LayerUtil.EntityTag):Connect(Track)
+	for _, Entity in CollectionService:GetTagged(LayerUtil.EntityTag) do
+		Track(Entity)
+	end
+
 	workspace.ChildAdded:Connect(TrackFolder)
 	workspace.ChildRemoved:Connect(UntrackFolder)
 	for _, Child in workspace:GetChildren() do

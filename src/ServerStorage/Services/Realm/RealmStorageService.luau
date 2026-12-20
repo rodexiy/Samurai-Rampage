@@ -27,6 +27,7 @@ local RealmStorageService = Knit.CreateService({
 })
 
 local DataService, RealmService, ItemService, InventoryService, InventoryGridService, InventoryStackService
+local QuestService
 local Sessions: { [Player]: Session } = {}
 
 local function CanAccess(Player: Player, Object: Model): boolean
@@ -211,6 +212,7 @@ function RealmStorageService:Register(Owner: Player, Object: PVInstance, Id: str
 		local Token = HttpService:GenerateGUID(false)
 		Sessions[Player] = { Object = Object, Id = Id, Token = Token, Dimensions = Size, LastRequestId = 0 }
 		self.Client.Opened:Fire(Player, Token, Object, Prompt.ObjectText, Size, GetSnapshot(GetChest(Data, Id)))
+		QuestService:CallQuestFunction(Player, "ChestOpened", Id)
 	end)
 	Prompt.Parent = Object
 	Object.Destroying:Once(function()
@@ -222,6 +224,7 @@ function RealmStorageService:Register(Owner: Player, Object: PVInstance, Id: str
 end
 
 function RealmStorageService.KnitInit()
+	QuestService = Knit.GetService("QuestService")
 	DataService = Knit.GetService("DataService")
 	RealmService = Knit.GetService("RealmService")
 	ItemService = Knit.GetService("ItemService")

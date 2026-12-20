@@ -2,7 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 
 local StoryCompassController = Knit.CreateController({
@@ -12,9 +12,16 @@ local StoryCompassController = Knit.CreateController({
 local Player = Players.LocalPlayer
 
 local COMPASS_SPAN = 120
+local COMPASS_HEIGHT = 60
 local TICK_STEP = 15
 local METERS_PER_STUD = 0.28
+-- Keep whole-meter labels and the visibility cutoff consistent after Vector3 rounding.
+local DISTANCE_EPSILON = 0.001
+local QUEST_OFFER_RANGE = 120 / METERS_PER_STUD + DISTANCE_EPSILON
+local QUEST_OFFER_WIDTH = 120
 local TARGET_ICON = "rbxassetid://96120410967337"
+local LORA_BOLD = Font.fromId(12187366657, Enum.FontWeight.Bold)
+local LORA_SEMIBOLD = Font.fromId(12187366657, Enum.FontWeight.SemiBold)
 
 local GOLD = Color3.fromRGB(218, 173, 86)
 local WHITE = Color3.fromRGB(255, 255, 255)
@@ -60,14 +67,14 @@ local function BuildInterface()
 		Name = "Container",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 6),
-		Size = UDim2.new(0.52, 0, 0, 48),
+		Size = UDim2.new(0.52, 0, 0, COMPASS_HEIGHT),
 		BackgroundTransparency = 1,
 		Visible = true,
 	}, CompassGui)
 
 	Create("UISizeConstraint", {
-		MinSize = Vector2.new(320, 48),
-		MaxSize = Vector2.new(680, 48),
+		MinSize = Vector2.new(320, COMPASS_HEIGHT),
+		MaxSize = Vector2.new(680, COMPASS_HEIGHT),
 	}, Container)
 
 	CompassBar = Create("Frame", {
@@ -109,7 +116,7 @@ local function BuildInterface()
 			Position = UDim2.fromOffset(0, 7),
 			Size = UDim2.new(1, 0, 0, 16),
 			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamMedium,
+			FontFace = LORA_SEMIBOLD,
 			Text = "N",
 			TextColor3 = WHITE,
 			TextSize = 15,
@@ -140,7 +147,7 @@ local function BearingFromVector(Direction: Vector3): number
 end
 
 local function FormatDistance(Distance: number): string
-	return string.format("%d M", math.floor(Distance * METERS_PER_STUD))
+	return string.format("%d M", math.floor((Distance + DISTANCE_EPSILON) * METERS_PER_STUD))
 end
 
 local Directions = {
@@ -167,7 +174,7 @@ local function RenderTicks(CameraBearing: number)
 			local Normalized = math.round(NormalizeAngle(Angle))
 			local Direction = Directions[Normalized]
 			local Label = Tick.Direction
-			Tick.Position = UDim2.new(0.5 + Delta / COMPASS_SPAN, 0, 0, 0)
+			Tick.Position = UDim2.fromScale(0.5 + Delta / COMPASS_SPAN, 0)
 			Label.Text = Direction or ""
 			Label.TextColor3 = WHITE
 			Label.TextSize = 15
@@ -194,7 +201,25 @@ local function GetWorldPosition(Target: BillboardGui): Vector3?
 	return nil
 end
 
-local function CreateTargetMarker(Title: string): Frame
+local function StyleOfferLine(Label: TextLabel, Face: Font, Size: number, Top: number)
+	Label.FontFace = Face
+	Label.TextColor3 = WHITE
+	Label.TextSize = Size
+	Label.TextStrokeTransparency = 1
+	Label.Position = UDim2.new(0.5, 0, 0, Top)
+	Label.Size = UDim2.new(1, 0, 0, Size)
+	Label.Visible = true
+
+	Create("UIStroke", {
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize,
+		Color = Color3.new(0, 0, 0),
+		Transparency = 0,
+		Thickness = if Size > 20 then 0.08 else 0.1,
+	}, Label)
+end
+
+local function CreateTargetMarker(Title: string, IsOffer: boolean): Frame
 	local Marker = Create("Frame", {
 		Name = Title,
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -206,7 +231,7 @@ local function CreateTargetMarker(Title: string): Frame
 	Create("ImageLabel", {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 0),
+		Position = UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(28, 28),
 		BackgroundTransparency = 1,
 		Image = TARGET_ICON,
@@ -220,7 +245,7 @@ local function CreateTargetMarker(Title: string): Frame
 		Position = UDim2.new(0.5, 0, 0, -2),
 		Size = UDim2.fromOffset(32, 32),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
+		FontFace = LORA_BOLD,
 		Text = "?",
 		TextColor3 = GOLD,
 		TextSize = 28,
@@ -236,7 +261,7 @@ local function CreateTargetMarker(Title: string): Frame
 		Position = UDim2.new(0.5, 0, 0, 28),
 		Size = UDim2.new(1, 0, 0, 18),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
+		FontFace = LORA_SEMIBOLD,
 		Text = "0 M",
 		TextColor3 = GOLD,
 		TextSize = 12,
@@ -252,7 +277,7 @@ local function CreateTargetMarker(Title: string): Frame
 		Position = UDim2.new(0.5, 0, 0, 35),
 		Size = UDim2.new(1, 0, 0, 13),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
+		FontFace = LORA_SEMIBOLD,
 		Text = "0 M",
 		TextColor3 = GOLD,
 		TextSize = 12,
@@ -261,6 +286,14 @@ local function CreateTargetMarker(Title: string): Frame
 		Visible = false,
 		ZIndex = 5,
 	}, Marker)
+
+	if IsOffer then
+		Marker.Size = UDim2.fromOffset(QUEST_OFFER_WIDTH, COMPASS_HEIGHT)
+		Marker.Icon.Visible = false
+		StyleOfferLine(Marker.TextIcon, LORA_BOLD, 25, 1)
+		StyleOfferLine(Marker.Label, LORA_BOLD, 15, 28)
+		StyleOfferLine(Marker.Distance, LORA_SEMIBOLD, 12, 46)
+	end
 
 	TargetMarkers[Title] = Marker
 	return Marker
@@ -283,7 +316,8 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 
 		local FlatOffset = Vector3.new(Position.X - Origin.X, 0, Position.Z - Origin.Z)
 		local Distance = FlatOffset.Magnitude
-		local MaxDistance = Target:GetAttribute("CompassMaxDistance")
+		local Mode = Target:GetAttribute("CompassMode")
+		local MaxDistance = if Mode == "QuestOffer" then QUEST_OFFER_RANGE else Target:GetAttribute("CompassMaxDistance")
 		if typeof(MaxDistance) == "number" and Distance > MaxDistance then
 			continue
 		end
@@ -292,7 +326,7 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 			NearestByTitle[Target.Name] = {
 				Distance = Distance,
 				Bearing = BearingFromVector(FlatOffset),
-				Mode = Target:GetAttribute("CompassMode"),
+				Mode = Mode,
 				Label = Target:GetAttribute("CompassLabel"),
 				IconText = Target:GetAttribute("CompassIconText"),
 				IconImage = Target:GetAttribute("CompassIconImage"),
@@ -305,22 +339,26 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 	end
 
 	for Title, TargetData in NearestByTitle do
-		local Marker = TargetMarkers[Title] or CreateTargetMarker(Title)
+		local IsOffer = TargetData.Mode == "QuestOffer"
+		local Marker = TargetMarkers[Title] or CreateTargetMarker(Title, IsOffer)
 		local Delta = NormalizeDelta(TargetData.Bearing - CameraBearing)
-		local MarkerWidth = if TargetData.Mode == "MissionName" then 180 else 90
+		local MarkerWidth = if TargetData.Mode == "MissionName" then 180 elseif IsOffer then QUEST_OFFER_WIDTH else 90
 		local CompassWidth = math.max(CompassBar.AbsoluteSize.X, MarkerWidth)
 		local EdgeMargin = MarkerWidth / 2 / CompassWidth
 		local PositionScale = math.clamp(0.5 + Delta / COMPASS_SPAN, EdgeMargin, 1 - EdgeMargin)
 
 		Marker.Visible = true
-		Marker.Position = UDim2.new(PositionScale, 0, 0, 0)
+		Marker.Position = UDim2.fromScale(PositionScale, 0)
 
-		if TargetData.Mode == "MissionName" then
+		if IsOffer then
+			Marker.Label.Text = TargetData.Label or Title
+			Marker.Distance.Text = FormatDistance(TargetData.Distance)
+		elseif TargetData.Mode == "MissionName" then
 			Marker.Size = UDim2.fromOffset(180, 48)
 			Marker.Icon.Visible = true
 			Marker.Icon.Image = TargetData.IconImage or TARGET_ICON
 			Marker.TextIcon.Visible = false
-			Marker.Icon.Position = UDim2.new(0.5, 0, 0, 0)
+			Marker.Icon.Position = UDim2.fromScale(0.5, 0)
 			Marker.Icon.Size = UDim2.fromOffset(20, 20)
 			Marker.Label.Position = UDim2.new(0.5, 0, 0, 21)
 			Marker.Label.Size = UDim2.new(1, 0, 0, 14)
@@ -330,16 +368,17 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 			Marker.Distance.Visible = true
 			Marker.Distance.Text = FormatDistance(TargetData.Distance)
 		else
-			Marker.Size = UDim2.fromOffset(90, 47)
-			Marker.Icon.Visible = TargetData.IconText == nil
+			local IconText = TargetData.IconText
+			Marker.Size = UDim2.fromOffset(MarkerWidth, 47)
+			Marker.Icon.Visible = IconText == nil
 			Marker.Icon.Image = TargetData.IconImage or TARGET_ICON
-			Marker.TextIcon.Visible = TargetData.IconText ~= nil
-			Marker.TextIcon.Text = TargetData.IconText or ""
-			Marker.Icon.Position = UDim2.new(0.5, 0, 0, 0)
+			Marker.TextIcon.Visible = IconText ~= nil
+			Marker.TextIcon.Text = IconText or ""
+			Marker.Icon.Position = UDim2.fromScale(0.5, 0)
 			Marker.Icon.Size = UDim2.fromOffset(28, 28)
 			Marker.Label.Position = UDim2.new(0.5, 0, 0, 28)
 			Marker.Label.Size = UDim2.new(1, 0, 0, 18)
-			Marker.Label.Text = string.format("%d M", math.floor(TargetData.Distance * METERS_PER_STUD))
+			Marker.Label.Text = FormatDistance(TargetData.Distance)
 			Marker.Label.TextColor3 = GOLD
 			Marker.Label.TextSize = 12
 			Marker.Distance.Visible = false
@@ -358,7 +397,7 @@ end
 function StoryCompassController.KnitStart()
 	BuildInterface()
 
-	QuestTargetController = require(script.Parent.Parent:WaitForChild("QuestTargetController"))
+	QuestTargetController = Knit.GetController("QuestTargetController")
 
 	QuestTargetController.TargetAdded:Connect(AddTarget)
 	QuestTargetController.TargetRemoved:Connect(RemoveTarget)

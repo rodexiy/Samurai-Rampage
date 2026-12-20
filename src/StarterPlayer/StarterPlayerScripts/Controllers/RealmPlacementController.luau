@@ -54,6 +54,11 @@ function RealmPlacementController:IsActive(): boolean
 	return Preview ~= nil
 end
 
+function RealmPlacementController:IsPlacing(Key: Building.AssetKey): boolean
+	return Moving == nil and Selected ~= nil and Selected.Tab == Key.Tab
+		and Selected.Category == Key.Category and Selected.Name == Key.Name
+end
+
 function RealmPlacementController:IsTouchPlacement(): boolean
 	return Preview ~= nil and TouchPlacement
 end
@@ -232,7 +237,7 @@ local function StartPreview(Asset: PVInstance, Key: Building.AssetKey?, Object: 
 	Selected = Key
 	Moving = Object
 	MoveOrientation = if Object and typeof(Object:GetAttribute("PlacementAngle")) ~= "number" then Object:GetPivot().Rotation else nil
-	PreviewCost = if Object then {} else Resources.GetCost(Asset)
+	PreviewCost = if Object then {} else Resources.GetCost(Asset, Player)
 	TouchPlacement = Pointer:UsesReticle()
 	Preview = RealmPlacementController:CreatePreview(Asset)
 	Bounds = Building.GetBounds(Asset)

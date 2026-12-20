@@ -19,7 +19,7 @@ local ObjectiveService
 
 local DataService
 
-local QuestsData = {}
+local QuestsData: { [string]: any }?
 local StoryStates: { [Player]: { [string]: any } } = {}
 
 function QuestService:PublishStory(Player: Player, State: { [string]: any }?)
@@ -31,8 +31,100 @@ function QuestService.Client:GetStory(Player: Player): { [string]: any }?
 	return StoryStates[Player]
 end
 
-function QuestService:GetQuestData(QuestName: string)
-	return QuestsData[QuestName]
+local function GetQuests(): { [string]: any }
+	if not QuestsData then
+		QuestsData = require(ServerStorage.Services.Index.Quests)
+	end
+	return QuestsData
+end
+
+function QuestService:RefreshOffers(Player: Player)
+	local State = StoryStates[Player]
+	local Data = DataService:GetData(Player)
+	local Npcs = workspace:FindFirstChild("NPCs")
+	if not Data or not Npcs or not Player.Character or not Player.Character:GetAttribute("Loaded")
+		or (State and State.Name ~= "QuestOffers") then
+		return
+	end
+
+	if Data.Quest.Name then
+		if State then
+			self:PublishStory(Player, nil)
+		end
+		return
+	end
+
+	local Targets = {}
+	for _, Quest in GetQuests() do
+		local Name = Quest.QuestGiver
+		local Npc = Name and Npcs:FindFirstChild(Name) :: Model?
+		if Npc and Quest.CanOffer(Player, Data) then
+			table.insert(Targets, { Role = Name, Label = Name, Npc = true, Position = Npc:GetPivot().Position })
+		end
+	end
+
+	self:PublishStory(Player, if #Targets > 0 then { Name = "QuestOffers", Targets = Targets } else nil)
+end
+
+function QuestService:GetQuestData(QuestName: string): any
+	return GetQuests()[QuestName]
+end
+
+local function NormalizeQuestName(Name: string): string
+	return (Name:lower():gsub("%W", ""))
+end
+
+function QuestService:GetResettableQuestNames(): { string }
+	local Names = {}
+	for Name, Quest in GetQuests() do
+		if Quest.Reset then
+			table.insert(Names, Name)
+		end
+	end
+
+	table.sort(Names)
+	return Names
+end
+
+function QuestService:ResetQuest(Player: Player, QuestName: string): (boolean, string?)
+	local Requested = NormalizeQuestName(QuestName)
+	local Names = self:GetResettableQuestNames()
+	for _, Name in Names do
+		if NormalizeQuestName(Name) == Requested then
+			local Quest = self:GetQuestData(Name)
+			local Data = DataService:GetData(Player)
+			if not Data then
+				return false, "Player data is not loaded."
+			end
+
+			local Success, Reason = Quest.Reset(Player, Data)
+			if Success then
+				self:RefreshOffers(Player)
+				DataService:Checkpoint(Player)
+				return true, Name
+			end
+			return false, Reason
+		end
+	end
+
+	return false, "Resettable quests: " .. table.concat(Names, ", ") .. "."
+end
+
+function QuestService:CharacterReady(Player: Player)
+	for _, Quest in GetQuests() do
+		if Quest.CharacterReady then
+			Quest:CharacterReady(Player)
+		end
+	end
+	self:RefreshOffers(Player)
+end
+
+function QuestService:Cleanup(Player: Player)
+	for _, Quest in GetQuests() do
+		if Quest.Cleanup then
+			Quest:Cleanup(Player)
+		end
+	end
 end
 
 function QuestService:CreateTarget(Player: Player, Title: string, Parent: Instance, Options)
@@ -86,6 +178,7 @@ function QuestService:GiveQuest(Player: Player, QuestName: string, ...)
 		return false
 	else
 		Player:SetAttribute("HasQuest", true)
+		self:RefreshOffers(Player)
 	end
 
 	return true
@@ -108,6 +201,8 @@ function QuestService:RemoveQuest(Player: Player)
 
 	PlayerData.Quest = {}
 	Player:SetAttribute("HasQuest", false)
+	-- Completion callbacks finish updating the NPC's state after removing the quest.
+	task.defer(QuestService.RefreshOffers, QuestService, Player)
 end
 
 function QuestService:AbandonQuest(Player: Player)
@@ -131,8 +226,8 @@ function QuestService:CallQuestFunction(Player: Player, FunctionName: string, ..
 	end
 
 	local PlayerData = DataService:GetData(Player)
-	local Quest = PlayerData.Quest
-	if not Quest then
+	local Quest = PlayerData and PlayerData.Quest
+	if not Quest or not Quest.Name then
 		return
 	end
 	local QuestName = Quest.Name
@@ -149,10 +244,21 @@ function QuestService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	DataService = Knit.GetService("DataService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
+
+	for _, Quest in GetQuests() do
+		if Quest.Init then
+			Quest.Init()
+		end
+	end
 end
 
 function QuestService.KnitStart()
-	QuestsData = require(ServerStorage.Services.Index.Quests)
+	for _, Quest in GetQuests() do
+		if Quest.Start then
+			Quest.Start()
+		end
+	end
+
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		StoryStates[Player] = nil
 	end)

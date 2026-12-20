@@ -344,10 +344,20 @@ function EquipmentController:BindCharacter(Character: Model)
 		self:ApplyFlag(Character)
 	end))
 
+	local ReloadQueued = false
 	local function UpdateAppearance(Child: Instance)
-		if Child.Name == Appearance.Name or Child.Name == "Assets" then
-			self:LoadEquipments(Character)
+		if ReloadQueued or not (Child:IsA("BasePart") or Child.Name == "Assets"
+			or Child.Name == Appearance.Name or Child.Name == "Hair") then
+			return
 		end
+
+		ReloadQueued = true
+		task.defer(function()
+			ReloadQueued = false
+			if CharacterConnections[Character] == Connections then
+				self:LoadEquipments(Character)
+			end
+		end)
 	end
 	table.insert(Connections, Character.ChildAdded:Connect(UpdateAppearance))
 	table.insert(Connections, Character.ChildRemoved:Connect(UpdateAppearance))

@@ -9,50 +9,93 @@ export type Step = {
 	Text: string | (() -> string),
 	When: () -> boolean,
 	Target: (() -> GuiObject?)?,
+	VerticalInset: number?,
+	Advance: (() -> ())?,
 }
 
 local Gui: ScreenGui?
+local Card: Frame
 local Hint: TextLabel
+local HintSize: UDim2
+local NextButton: TextButton
+local Shade: Frame
 local Outline: Frame
+local Stroke: UIStroke?
 local ActiveId: string?
+local Current: Step?
 local Connection: RBXScriptConnection?
 
-local function CreateGui()
-	local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
-	local Screen = Instance.new("ScreenGui")
-	Screen.Name = "MenuTutorial"
-	Screen.DisplayOrder = 100
-	Screen.ResetOnSpawn = false
-	Screen.Enabled = false
+local function SetRect(Frame: Frame, X: number, Y: number, Width: number, Height: number)
+	Frame.Position = UDim2.fromOffset(X, Y)
+	Frame.Size = UDim2.fromOffset(Width, Height)
+end
 
-	Hint = Instance.new("TextLabel")
-	Hint.AnchorPoint = Vector2.new(0.5, 0)
-	Hint.Position = UDim2.fromScale(0.5, 0.12)
-	Hint.Size = UDim2.new(0.86, 0, 0, 52)
-	Hint.BackgroundColor3 = Color3.fromRGB(24, 21, 18)
-	Hint.BackgroundTransparency = 0.1
-	Hint.Font = Enum.Font.GothamMedium
-	Hint.TextColor3 = Color3.fromRGB(255, 238, 198)
-	Hint.TextSize = 16
-	Hint.TextWrapped = true
-	Hint.Parent = Screen
+local function Focus(Target: GuiObject?, Step: Step)
+	local Screen = Gui :: ScreenGui
+	local View = Screen.AbsoluteSize
+	local Width, Height = Card.AbsoluteSize.X, Card.AbsoluteSize.Y
+	local X, Y = View.X / 2, math.max(48, View.Y * 0.12)
+	if not Target or not Target.Visible or Target.AbsoluteSize.X <= 0 or Target.AbsoluteSize.Y <= 0 then
+		Shade.Visible = false
+		Card.Position = UDim2.fromOffset(X, Y)
+		return
+	end
 
-	local Limit = Instance.new("UISizeConstraint")
-	Limit.MaxSize = Vector2.new(450, 65)
-	Limit.Parent = Hint
+	-- Menu, editor and topbar use different screen insets.
+	local Position = Target.AbsolutePosition - Screen.AbsolutePosition
+	local Size = Target.AbsoluteSize
+	local PaddingY = if Step.VerticalInset then -Size.Y * Step.VerticalInset else 4
+	local Left = math.clamp(math.floor(Position.X) - 4, 0, View.X)
+	local Top = math.clamp(math.floor(Position.Y - PaddingY), 0, View.Y)
+	local Right = math.clamp(math.ceil(Position.X + Size.X) + 4, 0, View.X)
+	local Bottom = math.clamp(math.ceil(Position.Y + Size.Y + PaddingY), 0, View.Y)
+	if Left >= Right or Top >= Bottom then
+		Shade.Visible = false
+		Card.Position = UDim2.fromOffset(X, Y)
+		return
+	end
 
-	Outline = Instance.new("Frame")
-	Outline.BackgroundTransparency = 1
-	Outline.Visible = false
-	Outline.Parent = Screen
+	SetRect(Shade.Top, 0, 0, View.X, Top)
+	SetRect(Shade.Bottom, 0, Bottom, View.X, View.Y - Bottom)
+	SetRect(Shade.Left, 0, Top, Left, Bottom - Top)
+	SetRect(Shade.Right, Right, Top, View.X - Right, Bottom - Top)
+	SetRect(Outline, Left, Top, Right - Left, Bottom - Top)
+	if Stroke then
+		Stroke.Thickness = 2 / math.min(Right - Left, Bottom - Top)
+	end
+	Shade.Active = Step.Advance ~= nil
+	Shade.Visible = true
 
-	local Stroke = Instance.new("UIStroke")
-	Stroke.Color = Color3.fromRGB(245, 197, 98)
-	Stroke.Thickness = 3
-	Stroke.Parent = Outline
+	if Y + Height + 10 > Top and Y < Bottom + 10 and X + Width / 2 > Left and X - Width / 2 < Right then
+		if Left >= Width + 20 then
+			X = Left / 2
+		elseif View.X - Right >= Width + 20 then
+			X = (Right + View.X) / 2
+		elseif Top >= Height + 16 then
+			Y = Top - Height - 10
+		else
+			Y = math.min(Bottom + 10, View.Y - Height - 6)
+		end
+	end
+	Card.Position = UDim2.fromOffset(X, Y)
+end
 
-	Screen.Parent = PlayerGui
-	Gui = Screen
+local function Show(Step: Step?)
+	if not Gui then
+		return
+	end
+
+	Current = Step
+	Gui.Enabled = Step ~= nil
+	if not Step then
+		return
+	end
+
+	local Manual = Step.Advance ~= nil
+	NextButton.Visible = Manual
+	Hint.Size = HintSize - UDim2.fromOffset(if Manual then NextButton.Size.X.Offset + 14 else 0, 0)
+	Hint.Text = if typeof(Step.Text) == "function" then Step.Text() else Step.Text
+	Focus(if Step.Target then Step.Target() else nil, Step)
 end
 
 function MenuTutorialController:Stop(Id: string)
@@ -65,43 +108,52 @@ function MenuTutorialController:Stop(Id: string)
 		Connection:Disconnect()
 		Connection = nil
 	end
-	if Gui then
-		Gui.Enabled = false
-	end
+	Show(nil)
 end
 
 function MenuTutorialController:Start(Id: string, Steps: { Step })
 	if ActiveId then
 		self:Stop(ActiveId)
 	end
-	if not Gui then
-		CreateGui()
-	end
 
-	local Screen = assert(Gui, "Menu tutorial GUI was not created")
 	ActiveId = Id
 	Connection = RunService.PreRender:Connect(function()
-		local Step: Step? = nil
-		for _, Candidate in Steps do
-			if Candidate.When() then
-				Step = Candidate
-				break
+		for _, Step in Steps do
+			if Step.When() then
+				Show(Step)
+				return
 			end
 		end
-		Screen.Enabled = Step ~= nil
-		if not Step then
-			return
-		end
+		Show(nil)
+	end)
+end
 
-		Hint.Text = if typeof(Step.Text) == "function" then Step.Text() else Step.Text
-		local Target = Step.Target and Step.Target()
-		Outline.Visible = Target ~= nil and Target.Visible and Target.AbsoluteSize.Magnitude > 0
-		if Target and Outline.Visible then
-			local Position, Size = Target.AbsolutePosition, Target.AbsoluteSize
-			Outline.Position = UDim2.fromOffset(Position.X - 2, Position.Y - 2)
-			Outline.Size = UDim2.fromOffset(Size.X + 4, Size.Y + 4)
+local function BindGui()
+	local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	local Screen = PlayerGui:WaitForChild("MenuTutorial") :: ScreenGui
+	Card = Screen:WaitForChild("Card") :: Frame
+	Hint = Card:WaitForChild("Hint") :: TextLabel
+	HintSize = Hint.Size
+	NextButton = Card:WaitForChild("Next") :: TextButton
+	Shade = Screen:WaitForChild("Shade") :: Frame
+	Outline = Shade:WaitForChild("Outline") :: Frame
+	Stroke = Outline:FindFirstChildWhichIsA("UIStroke")
+
+	NextButton.Activated:Connect(function()
+		local Step = Current
+		if Step and Step.Advance and Step.When() then
+			Current = nil
+			Step.Advance()
 		end
 	end)
+
+	Screen.Enabled = false
+	Gui = Screen
+end
+
+function MenuTutorialController.KnitStart()
+	-- StarterGui copies the tutorial after the first character spawns.
+	task.defer(BindGui)
 end
 
 return MenuTutorialController

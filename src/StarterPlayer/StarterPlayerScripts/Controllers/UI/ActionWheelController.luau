@@ -128,6 +128,17 @@ function ActionWheelController:IsOpen(): boolean
 	return Opened
 end
 
+function ActionWheelController:GetTutorialTarget(Name: string): GuiObject?
+	if Opened then
+		for _, Action in Actions do
+			if Action.Name == Name then
+				return Action.Icon
+			end
+		end
+	end
+	return nil
+end
+
 local function CanOpen(): boolean
 	local Character = Player.Character
 	if not Ready or not Wheel.Enabled or not Character or workspace:GetAttribute("InMainMenu")

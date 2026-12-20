@@ -45,6 +45,10 @@ local function SetRealmEditorFocus(Active: boolean)
 	end
 end
 
+function TopBarController:GetRealmEditorButton(): GuiObject?
+	return if RealmEditorIcon and RealmEditorIcon.isEnabled then RealmEditorIcon.widget else nil
+end
+
 function TopBarController:GetRealmEditorGui(): ScreenGui?
 	if not RealmEditorIcon then
 		return nil

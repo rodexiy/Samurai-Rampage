@@ -35,7 +35,7 @@ function RealmResourceService:SetResourcesRequired(Player: Player, Required: any
 end
 
 function RealmResourceService:GetPlacementCost(Player: Player, Asset: PVInstance): Resources.Cost?
-	local Cost = Resources.GetCost(Asset)
+	local Cost = Resources.GetCost(Asset, Player)
 	if not Cost then
 		return nil
 	end

@@ -26,6 +26,7 @@ local RealmBuildingService = Knit.CreateService({
 	},
 })
 
+local QuestService
 local RealmService, DataService, HistoryService, ResourceService, StorageService
 local MAX_PLACEMENT_ID_LENGTH = 256
 local Sessions: { [Player]: Model } = {}
@@ -406,6 +407,10 @@ function RealmBuildingService:Place(Player: Player, Request: any): (boolean, str
 	}
 	table.insert(Data.Realm.PlacedObjects, Record)
 	StorageService:Register(Player, Object, Id, Record.Asset)
+	if Resources.IsTutorialChest(Asset, Player) then
+		QuestService:CallQuestFunction(Player, "ChestPlaced", Id)
+	end
+
 	HistoryService:Record(Player, Realm, { Kind = "Place", Record = Record, Index = #Data.Realm.PlacedObjects, Refund = {} })
 	self:PublishHistory(Player)
 
@@ -561,6 +566,7 @@ function RealmBuildingService:Delete(Player: Player, PlacementId: any): (boolean
 	RemoveRecord(Data, PlacementId, Index)
 	Object:Destroy()
 	ResourceService:Credit(Player, Refund)
+	QuestService:CallQuestFunction(Player, "RealmObjectRemoved", PlacementId)
 	self:PublishHistory(Player)
 
 	return true, nil, Refund
@@ -664,6 +670,7 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 			return false, Reason
 		end
 		ResourceService:Spend(Player, Cost, true)
+		QuestService:CallQuestFunction(Player, "RealmObjectRestored", Action.Record.Id)
 	else
 		local Object = GetOwnedObject(Realm, Player, Action.Record.Id)
 		if not Object then
@@ -679,6 +686,7 @@ function RealmBuildingService:Replay(Player: Player, Realm: Model, Action: any, 
 		RemoveRecord(Data, Action.Record.Id, Index)
 		Object:Destroy()
 		ResourceService:Credit(Player, Cost)
+		QuestService:CallQuestFunction(Player, "RealmObjectRemoved", Action.Record.Id)
 	end
 
 	return true
@@ -699,6 +707,7 @@ function RealmBuildingService:ChangeHistory(Player: Player, Direction: string): 
 end
 
 function RealmBuildingService.KnitInit()
+	QuestService = Knit.GetService("QuestService")
 	RealmService = Knit.GetService("RealmService")
 	DataService = Knit.GetService("DataService")
 	HistoryService = Knit.GetService("RealmHistoryService")

@@ -30,7 +30,7 @@ local TriggerService
 local StatService
 local IntroCutsceneService
 local StanceService
-local FirstMissionService
+local FirstMission
 
 local function EquipStarterKatana(Player: Player, PlayerData: { [string]: any }): boolean
 	if PlayerData.Equipped.Weapon then
@@ -134,7 +134,7 @@ function PlayerService:CheckFirstJoin(Player: Player)
 	local PlayerData = DataService:GetData(Player)
 	InventoryService:RemoveUnavailableItems(Player)
 
-	if not FirstMissionService:IsInProgress(Player) then
+	if not FirstMission:IsInProgress(Player) then
 		local Success, Error = pcall(function()
 			QuestService:CallQuestFunction(Player, "Cancel")
 			QuestService:RemoveQuest(Player)
@@ -162,7 +162,7 @@ function PlayerService:CheckFirstJoin(Player: Player)
 	end
 
 	if not PlayerData.LoadedFirstTime then
-		PlayerData.LoadedFirstTime = FirstMissionService:UsesIntroWeapon(Player) or FirstMissionService:IsInProgress(Player)
+		PlayerData.LoadedFirstTime = FirstMission:UsesIntroWeapon(Player) or FirstMission:IsInProgress(Player)
 			or EquipStarterKatana(Player, PlayerData)
 	end
 end
@@ -186,7 +186,7 @@ function PlayerService:ResetDataAndRestartTutorial(Player: Player)
 	end)
 
 	IntroCutsceneService:Cleanup(Player)
-	FirstMissionService:Cleanup(Player)
+	QuestService:Cleanup(Player)
 
 	local PlayerData = DataService:ResetData(Player)
 	if not PlayerData then
@@ -265,7 +265,7 @@ function PlayerService.KnitInit()
 	StatService = Knit.GetService("StatService")
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
 	StanceService = Knit.GetService("StanceService")
-	FirstMissionService = Knit.GetService("FirstMissionService")
+	FirstMission = QuestService:GetQuestData("FirstMission")
 end
 
 function PlayerService.KnitStart()

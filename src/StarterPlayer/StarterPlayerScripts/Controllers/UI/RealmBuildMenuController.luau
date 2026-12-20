@@ -179,7 +179,7 @@ local function RenderCosts(Asset: PVInstance)
 		end
 	end
 	table.clear(ResourceLabels)
-	DetailsCost = Resources.GetCost(Asset) or {}
+	DetailsCost = Resources.GetCost(Asset, Player) or {}
 	local Names = Resources.GetNames(DetailsCost)
 	Container.Visible = #Names > 0
 	for Index, Name in Names do
@@ -280,7 +280,7 @@ local function Render()
 			local Child = Entry.Asset
 			local Button = Templates:WaitForChild("ObjectTemplate"):Clone() :: ImageButton
 			RegisterListButton(Button)
-			ObjectButtons[Button] = { Cost = Resources.GetCost(Child), Background = Button.BackgroundColor3 }
+			ObjectButtons[Button] = { Cost = Resources.GetCost(Child, Player), Background = Button.BackgroundColor3 }
 			Button.Name = Child.Name
 			Button.LayoutOrder = Index
 			SetText(Button, "ItemName", Child:GetAttribute("DisplayName") or Child.Name)
@@ -443,6 +443,21 @@ local function BindGui(Screen: ScreenGui)
 	Render()
 end
 
+function RealmBuildMenuController:GetTutorialTarget(Key: Building.AssetKey): GuiButton?
+	if not Gui or not Gui.Enabled or Placing then
+		return nil
+	end
+
+	if SelectedTab == Key.Tab and List.Visible then
+		local Target = Scroll:FindFirstChild(Key.Name) or Scroll:FindFirstChild(Key.Category)
+		if Target and Target:IsA("GuiButton") then
+			return Target
+		end
+	end
+
+	return Gui.BuildOptions.Buttons:FindFirstChild(Key.Tab) :: GuiButton?
+end
+
 function RealmBuildMenuController.KnitInit()
 	MenuController = Knit.GetController("MenuController")
 	Editor = Knit.GetController("RealmEditorController")
@@ -458,6 +473,7 @@ function RealmBuildMenuController.KnitInit()
 end
 
 function RealmBuildMenuController.KnitStart()
+	Player:GetAttributeChangedSignal("ShrineOfferingStage"):Connect(Render)
 	ResourceController.Changed:Connect(RefreshResourceAmounts)
 	local function UpdateInventory(Entries: { any })
 		InventoryVersion += 1

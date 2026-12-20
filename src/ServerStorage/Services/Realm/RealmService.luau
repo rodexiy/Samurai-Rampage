@@ -366,6 +366,11 @@ function RealmService:TeleportPlayer(Player: Player)
 end
 
 function RealmService.Client:Teleport(Player: Player)
+	local Character = Player.Character
+	if Player:GetAttribute("ShrineOfferingStage") and (not Character or not Character:GetAttribute("Meditating")) then
+		return
+	end
+
 	self.Server:TeleportPlayer(Player)
 end
 

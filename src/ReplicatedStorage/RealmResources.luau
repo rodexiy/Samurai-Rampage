@@ -4,7 +4,13 @@ local Items = require(ReplicatedStorage.Shared.Index.Items)
 local RealmResources = {}
 
 export type Cost = { [string]: number }
-function RealmResources.GetCost(Asset: PVInstance): Cost?
+
+function RealmResources.IsTutorialChest(Asset: PVInstance, Player: Player): boolean
+	return Asset.Name == "SimpleChest" and Player:GetAttribute("ShrineOfferingStage") == "Build"
+		and Asset == ReplicatedStorage.Assets.RealmAssets.Utility.Storage.SimpleChest
+end
+
+function RealmResources.GetCost(Asset: PVInstance, Player: Player?): Cost?
 	local Cost = {}
 	for Attribute, Amount in Asset:GetAttributes() do
 		local Name = string.match(Attribute, "^Cost_(.+)$")
@@ -13,7 +19,11 @@ function RealmResources.GetCost(Asset: PVInstance): Cost?
 		end
 	end
 
-	return if RealmResources.IsValid(Cost) then Cost else nil
+	if not RealmResources.IsValid(Cost) then
+		return nil
+	end
+
+	return if Player and RealmResources.IsTutorialChest(Asset, Player) then {} else Cost
 end
 
 function RealmResources.IsValid(Cost: any): boolean

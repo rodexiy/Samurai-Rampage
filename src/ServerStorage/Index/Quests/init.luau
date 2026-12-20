@@ -1,10 +1,10 @@
-local Quests = {}
+local ServerStorage = game:GetService("ServerStorage")
 
-for index, module in pairs(script:GetDescendants()) do
-	if module:IsA("ModuleScript") then
-		local required = require(module)
+local Quests: { [string]: any } = {}
 
-		Quests[module.Name] = required
+for _, Module in ServerStorage.Services.Index.Quests:GetChildren() do
+	if Module:IsA("ModuleScript") then
+		Quests[Module.Name] = require(ServerStorage.Services.Index.Quests[Module.Name])
 	end
 end
 

@@ -38,7 +38,7 @@ local PrisonService
 local KillStreakService
 local RugService
 local IntroCutsceneService
-local FirstMissionService
+local FirstMission
 local CarryService
 local HorseService
 local HungerService
@@ -279,7 +279,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			end
 			if Player then
 				ScheduleRespawn(Player, Character)
-				FirstMissionService:OnPlayerDefeated(Player, Character)
+				FirstMission:OnPlayerDefeated(Player, Character)
 			end
 
 			QuestService:CallQuestFunction(Owner, "Died")
@@ -328,7 +328,7 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			--InteractionService:CreateButton(Character, Enum.KeyCode.C, "Carry", "CarryPrompt", nil, 2, "Carry")
 			RagdollService:Ragdoll(Character)
 			if Player then
-				FirstMissionService:OnPlayerDefeated(Player, Character)
+				FirstMission:OnPlayerDefeated(Player, Character)
 				CharacterService.Client.CharacterDowned:Fire(Player)
 			end
 		else
@@ -610,12 +610,12 @@ function CharacterService:LoadCharacter(Player: Player)
 	PendingRespawns[Player] = nil
 	TrackedCharacters[Player] = nil
 
-	FirstMissionService:Cleanup(Player)
+	FirstMission:Cleanup(Player)
 	local IntroSpawn = IntroCutsceneService:GetSpawnCFrame(Player)
 	local MissionSpawn: CFrame? = nil
 	local GroundMissionSpawn = false
 	if not IntroSpawn then
-		MissionSpawn, GroundMissionSpawn = FirstMissionService:GetSpawnCFrame(Player)
+		MissionSpawn, GroundMissionSpawn = FirstMission:GetSpawnCFrame(Player)
 	end
 	local SpawnCFrame = IntroSpawn or MissionSpawn or RugService:GetSpawnCFrame(Player)
 
@@ -700,8 +700,8 @@ function CharacterService:LoadCharacter(Player: Player)
 
 	if IntroSpawn then
 		IntroCutsceneService:StartOpening(Player, Character)
-	elseif MissionSpawn then
-		FirstMissionService:CharacterReady(Player)
+	else
+		QuestService:CharacterReady(Player)
 	end
 end
 
@@ -898,7 +898,7 @@ function CharacterService.KnitInit()
 	KillStreakService = Knit.GetService("KillStreakService")
 	RugService = Knit.GetService("RugService")
 	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
-	FirstMissionService = Knit.GetService("FirstMissionService")
+	FirstMission = QuestService:GetQuestData("FirstMission")
 	CarryService = Knit.GetService("CarryService")
 	HorseService = Knit.GetService("HorseService")
 	HungerService = Knit.GetService("HungerService")

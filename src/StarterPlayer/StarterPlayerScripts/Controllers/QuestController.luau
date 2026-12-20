@@ -1,23 +1,28 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local QuestController = Knit.CreateController({ Name = "QuestController" })
 
-local TAG = "FirstMissionTarget"
-type Target = { Role: string, Label: string, Position: Vector3, Highlight: boolean? }
-type State = { Name: string, Targets: { Target }, EquipItem: string? }
+type Target = {
+	Role: string, Label: string, Position: Vector3, Highlight: boolean?, Npc: boolean?,
+}
+type State = { Name: string, Targets: { Target }, [string]: any }
+type Mission = {
+	Init: ((() -> ()) -> ())?,
+	Update: ((State) -> ())?,
+	Stop: (() -> ())?,
+	FindSource: ((string) -> Instance?)?,
+}
 type Display = { Name: string, Source: Instance?, Highlight: Highlight? }
 
 local Player = Players.LocalPlayer
 local Displays: { [string]: Display } = {}
 local State: State?
 local QuestTargets
-local Inventory
-local MenuTutorial
+local Missions: { [string]: Mission } = {}
 
 local function RemoveDisplay(Role: string)
 	local Display = Displays[Role]
@@ -30,14 +35,14 @@ local function RemoveDisplay(Role: string)
 	end
 end
 
-local function FindSource(Role: string): Instance?
-	for _, Model in CollectionService:GetTagged(TAG) do
-		if Model:GetAttribute("FirstMissionRole") == Role and Model:IsDescendantOf(workspace)
-			and LayerUtil.CanLocalPlayerSee(Model) then
-			return Model
-		end
+local function FindSource(Target: Target): Instance?
+	if Target.Npc then
+		local Npcs = workspace:FindFirstChild("NPCs")
+		return Npcs and Npcs:FindFirstChild(Target.Role)
 	end
-	return nil
+
+	local Mission = State and Missions[State.Name]
+	return if Mission and Mission.FindSource then Mission.FindSource(Target.Role) else nil
 end
 
 local function RefreshTargets()
@@ -47,7 +52,7 @@ local function RefreshTargets()
 
 	for _, Target in State.Targets do
 		local Role = Target.Role
-		local Source = FindSource(Role)
+		local Source = FindSource(Target)
 		local Display = Displays[Role]
 		if Display and Display.Source == Source then
 			continue
@@ -59,6 +64,8 @@ local function RefreshTargets()
 			Group = State.Name,
 			WorldIconOnly = true,
 			CompassLabel = Target.Label,
+			CompassOnly = State.Name == "QuestOffers",
+			CompassMode = if State.Name == "QuestOffers" then "QuestOffer" else nil,
 			WorldStudsOffset = Vector3.yAxis * 3,
 		}
 		if Source then
@@ -84,80 +91,60 @@ local function RefreshTargets()
 	end
 end
 
-local function ShowInventoryLesson(ItemId: string)
-	MenuTutorial:Start("FirstMission", {
-		{
-			Text = function(): string
-				local Device = UserInputService.PreferredInput
-				if Device == Enum.PreferredInput.Touch then
-					return "Tap Actions and choose Inventory."
-				elseif Device == Enum.PreferredInput.Gamepad then
-					return "Hold L1 / LB, choose Inventory, then release the button."
-				end
-				return "Press Tab to open the action wheel, then choose Inventory."
-			end,
-			When = function(): boolean
-				return not Inventory:IsOpen()
-			end,
-		},
-		{
-			Text = "Open the Items tab.",
-			When = function(): boolean
-				return Inventory:GetCurrentTab() ~= "Items"
-			end,
-			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget("Items")
-			end,
-		},
-		{
-			Text = "Select the Basic Katana you recovered.",
-			When = function(): boolean
-				return Inventory:GetSelected() ~= Inventory:GetTutorialTarget(ItemId) or Inventory:GetSelected() == nil
-			end,
-			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget(ItemId)
-			end,
-		},
-		{
-			Text = "Select Equip to put the katana in your weapon slot.",
-			When = function(): boolean
-				return true
-			end,
-			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget("Equip")
-			end,
-		},
-	})
+local function RefreshNpc(Npc: Instance)
+	if State then
+		for _, Target in State.Targets do
+			if Target.Npc and Target.Role == Npc.Name then
+				task.defer(RefreshTargets)
+				return
+			end
+		end
+	end
 end
 
 local function Apply(StateUpdate: State?)
 	for Role in Displays do
 		RemoveDisplay(Role)
 	end
+	if State and (not StateUpdate or StateUpdate.Name ~= State.Name) then
+		local Previous = Missions[State.Name]
+		if Previous and Previous.Stop then
+			Previous.Stop()
+		end
+	end
+
 	State = StateUpdate
 	RefreshTargets()
 
-	MenuTutorial:Stop("FirstMission")
-	if State and State.EquipItem then
-		ShowInventoryLesson(State.EquipItem)
+	if StateUpdate then
+		local Mission = Missions[StateUpdate.Name]
+		if Mission and Mission.Update then
+			Mission.Update(StateUpdate)
+		end
 	end
 end
 
 function QuestController.KnitStart()
 	local Service = Knit.GetService("QuestService")
 	QuestTargets = Knit.GetController("QuestTargetController")
-	Inventory = Knit.GetController("InventoryController")
-	MenuTutorial = Knit.GetController("MenuTutorialController")
+	local Folder = Players.LocalPlayer.PlayerScripts.Client.Controllers.Quests
+	for _, Module in Folder:GetChildren() do
+		if Module:IsA("ModuleScript") then
+			local Mission: Mission = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.Quests[Module.Name])
+			Missions[Module.Name] = Mission
+			if Mission.Init then
+				Mission.Init(RefreshTargets)
+			end
+		end
+	end
 
 	local Received = false
 	Service.StoryChanged:Connect(function(Update: State?)
 		Received = true
 		Apply(Update)
 	end)
-	CollectionService:GetInstanceAddedSignal(TAG):Connect(RefreshTargets)
-	CollectionService:GetInstanceRemovedSignal(TAG):Connect(function()
-		task.defer(RefreshTargets)
-	end)
+	CollectionService:GetInstanceAddedSignal("Npc"):Connect(RefreshNpc)
+	CollectionService:GetInstanceRemovedSignal("Npc"):Connect(RefreshNpc)
 	Player:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(RefreshTargets)
 
 	local Initial = Service:GetStory()
