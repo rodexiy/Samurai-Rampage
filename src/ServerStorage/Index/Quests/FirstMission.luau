@@ -98,6 +98,7 @@ local DebounceService
 local ExecutionService
 local InCombatService
 local RagdollService
+local WaterService
 
 local function GetAssets(): Folder?
 	local Quests = ReplicatedStorage.Assets:FindFirstChild("Quests")
@@ -278,7 +279,7 @@ local function Publish(Scene: Scene)
 		Add("Katana", "Recover your katana", Scene.Pickup, true)
 	elseif Stage == "Explore" then
 		if not Progress.Equipped then
-			Add("", "Open your inventory and equip the katana", nil)
+			Add("", "Equip the Basic Katana", nil)
 		else
 			Add("Bandit", "Investigate the shipwreck", Scene.Bandit)
 		end
@@ -365,6 +366,22 @@ end
 local function CanContinueEscape(Scene: Scene): boolean
 	local Progress = Scene.Progress
 	return IsActive(Scene) and (Progress.Stage == "Flee" or Progress.Outcome == "Escaped" or Progress.Outcome == "PlayerDefeated")
+end
+
+local function OnBanditInWater(Scene: Scene, Bandit: Model): boolean
+	local Stage = Scene.Progress.Stage
+	if Scene.Bandit ~= Bandit or not IsActive(Scene) or (Stage ~= "Fight" and not CanContinueEscape(Scene)) then
+		return false
+	end
+
+	RemoveBandit(Scene)
+	if Stage == "Fight" then
+		Scene.Progress.Outcome = "Escaped"
+		ChangeStage(Scene, "Loot")
+	else
+		ResolveBandit(Scene, "Escaped")
+	end
+	return true
 end
 
 local function StartFlee(Scene: Scene)
@@ -845,6 +862,9 @@ local function CreateScene(Scene: Scene, Assets: Folder)
 	Target.Parent = Bandit
 	Scene.Target = Target
 	Bandit.Parent = workspace.Entity
+	WaterService:TrackNPC(Bandit, function(): boolean
+		return OnBanditInWater(Scene, Bandit)
+	end)
 	if Progress.Stage == "Flee" and Progress.BanditHealth == 0 then
 		Bandit:SetAttribute("Health", 0)
 		Bandit:SetAttribute("Downed", true)
@@ -1082,6 +1102,7 @@ function FirstMission.Init()
 	ExecutionService = Knit.GetService("ExecutionService")
 	InCombatService = Knit.GetService("InCombatService")
 	RagdollService = Knit.GetService("RagdollService")
+	WaterService = Knit.GetService("WaterService")
 end
 
 function FirstMission.Start()

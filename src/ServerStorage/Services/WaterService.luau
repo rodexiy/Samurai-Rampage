@@ -15,7 +15,8 @@ local MOUNTED_WATER_DEPTH = 0.25
 local MOUNTED_GROUND_DEPTH = 12
 local RAGDOLL_WATER_DRAG = 0.65
 
-type NPCState = { Spawn: CFrame, LastPosition: Vector3? }
+type WaterHandler = () -> boolean
+type NPCState = { Spawn: CFrame, LastPosition: Vector3?, OnWater: WaterHandler? }
 local NPCs: { [Model]: NPCState } = {}
 local Floats: { [Model]: AlignPosition } = setmetatable({}, { __mode = "k" })
 local Params = RaycastParams.new()
@@ -37,11 +38,19 @@ local function GetSurface(Character: Model, Part: BasePart, Depth: number, WaveD
 	return Surface, Surface ~= nil
 end
 
-function WaterService:TrackNPC(Character: Model)
-	if NPCs[Character] or not Character.PrimaryPart then
+function WaterService:TrackNPC(Character: Model, OnWater: WaterHandler?)
+	local State = NPCs[Character]
+	if State then
+		if OnWater then
+			State.OnWater = OnWater
+		end
 		return
 	end
-	NPCs[Character] = { Spawn = Character:GetPivot() }
+	if not Character.PrimaryPart then
+		return
+	end
+
+	NPCs[Character] = { Spawn = Character:GetPivot(), OnWater = OnWater }
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	if Humanoid then
 		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
@@ -59,6 +68,9 @@ local function RecoverNPC(Character: Model, State: NPCState)
 	end
 	State.LastPosition = Root.Position
 	if not GetSurface(Character, Root, 2, OCEAN_ENTRY_DEPTH, 4) then
+		return
+	end
+	if State.OnWater and State.OnWater() then
 		return
 	end
 

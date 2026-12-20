@@ -144,6 +144,14 @@ function DeviceController:RegisterAction(ActionName: string, Name: string, Posit
 	end
 end
 
+function DeviceController:GetActionButton(ActionName: string): GuiButton?
+	local Button = content:FindFirstChild(ActionName)
+	if Button and Button:IsA("GuiButton") and Button.Visible and not Button:GetAttribute("ControlPreview") then
+		return Button
+	end
+	return nil
+end
+
 function DeviceController:SetActionLabel(ActionName: string, Name: string)
 	local Binding = BoundActions[ActionName]
 	if not Binding then

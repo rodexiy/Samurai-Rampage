@@ -12,6 +12,8 @@ local QUEST = "FirstMission"
 local TAG = "FirstMissionTarget"
 local Inventory
 local MenuTutorial
+local ActionWheel
+local Device
 
 type Cloud = { Part: BasePart, Textures: { Texture }, Speed: number }
 
@@ -89,47 +91,67 @@ local function RefreshFog()
 	end)
 end
 
+local function GetInventoryStep(ItemId: string): (string?, GuiObject?)
+	local Character = Player.Character
+	if not Character or not Character:GetAttribute("Loaded") or Character:GetAttribute("Died")
+		or Character:GetAttribute("Downed") or Player:GetAttribute("InDialog")
+		or Player:GetAttribute("InIntroCutscene") or Player:GetAttribute("EditingMobileControls") then
+		return nil, nil
+	end
+
+	if not Inventory:IsOpen() then
+		local Input = UserInputService.PreferredInput
+		if ActionWheel:IsOpen() then
+			local Icon = ActionWheel:GetTutorialTarget("Inventory")
+			if Input == Enum.PreferredInput.Gamepad then
+				return "Aim the right stick at Inventory, then release L1 / LB.", Icon
+			end
+			return if Input == Enum.PreferredInput.Touch then "Tap Inventory." else "Click Inventory.", Icon
+		elseif Input == Enum.PreferredInput.Touch then
+			return "Tap Actions.", Device:GetActionButton("ActionWheel")
+		elseif Input == Enum.PreferredInput.Gamepad then
+			return "Hold L1 / LB to open the action wheel.", nil
+		end
+		return "Press Tab to open the action wheel.", nil
+	end
+
+	if Inventory:GetCurrentTab() ~= "Items" then
+		return "Open the Items tab.", Inventory:GetTutorialTarget("Items")
+	end
+
+	local Katana = Inventory:GetTutorialTarget(ItemId) :: GuiObject?
+	if not Katana then
+		return "Find the Basic Katana in Items.", nil
+	end
+	if Inventory:GetSelected() ~= Katana then
+		local Scroll = Katana:FindFirstAncestorWhichIsA("ScrollingFrame")
+		if Scroll then
+			local Top, Height = Scroll.AbsolutePosition.Y, Scroll.AbsoluteWindowSize.Y
+			local ItemTop, ItemHeight = Katana.AbsolutePosition.Y, Katana.AbsoluteSize.Y
+			if Height > 0 and (ItemTop + ItemHeight <= Top or ItemTop >= Top + Height) then
+				return "Scroll to the Basic Katana.", nil
+			end
+		end
+		return "Select the Basic Katana.", Katana
+	end
+
+	return "Choose Equip.", Inventory:GetTutorialTarget("Equip")
+end
+
 local function ShowInventoryLesson(ItemId: string)
+	local Text: string?
+	local Target: GuiObject?
 	MenuTutorial:Start(QUEST, {
 		{
+			When = function(): boolean
+				Text, Target = GetInventoryStep(ItemId)
+				return Text ~= nil
+			end,
 			Text = function(): string
-				local Device = UserInputService.PreferredInput
-				if Device == Enum.PreferredInput.Touch then
-					return "Tap Actions and choose Inventory."
-				elseif Device == Enum.PreferredInput.Gamepad then
-					return "Hold L1 / LB, choose Inventory, then release the button."
-				end
-				return "Press Tab to open the action wheel, then choose Inventory."
-			end,
-			When = function(): boolean
-				return not Inventory:IsOpen()
-			end,
-		},
-		{
-			Text = "Open the Items tab.",
-			When = function(): boolean
-				return Inventory:GetCurrentTab() ~= "Items"
+				return Text or ""
 			end,
 			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget("Items")
-			end,
-		},
-		{
-			Text = "Select the Basic Katana you recovered.",
-			When = function(): boolean
-				return Inventory:GetSelected() ~= Inventory:GetTutorialTarget(ItemId) or Inventory:GetSelected() == nil
-			end,
-			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget(ItemId)
-			end,
-		},
-		{
-			Text = "Select Equip to put the katana in your weapon slot.",
-			When = function(): boolean
-				return true
-			end,
-			Target = function(): GuiObject?
-				return Inventory:GetTutorialTarget("Equip")
+				return Target
 			end,
 		},
 	})
@@ -148,6 +170,8 @@ end
 function FirstMission.Init(RefreshTargets: () -> ())
 	Inventory = Knit.GetController("InventoryController")
 	MenuTutorial = Knit.GetController("MenuTutorialController")
+	ActionWheel = Knit.GetController("ActionWheelController")
+	Device = Knit.GetController("DeviceController")
 
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(RefreshTargets)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(function()
