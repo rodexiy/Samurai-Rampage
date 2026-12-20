@@ -63,6 +63,19 @@ function WeatherService:IsRaining(): boolean
 	return CurrentHumidity > 0.8 and workspace:GetAttribute("Season") ~= "Winter"
 end
 
+-- What falls from the sky right now: "Clear", "Rain" or "Snow", the same way the clients decide it.
+function WeatherService:GetWeather(): string
+	local Override = getWeatherOverride()
+	if Override then
+		return Override
+	end
+	if CurrentHumidity <= 0.8 then
+		return "Clear"
+	end
+
+	return if workspace:GetAttribute("Season") == "Winter" then "Snow" else "Rain"
+end
+
 local function stopWeatherTimer()
 	if WeatherTimer then
 		task.cancel(WeatherTimer)

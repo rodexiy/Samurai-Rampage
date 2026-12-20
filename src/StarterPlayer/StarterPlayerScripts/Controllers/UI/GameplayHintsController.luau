@@ -59,6 +59,8 @@ local function GetBaseHints(Holder: Instance): { Binding }
 	-- ControlHintsController hides these when there's no weapon or it can't be drawn right now.
 	table.insert(Hints, Combat.EquipWeapon)
 	table.insert(Hints, Combat.Ranged)
+	-- SocialController shows it only while unarmed and close to a villager.
+	table.insert(Hints, Combat.Talk)
 	table.insert(Hints, Combat.Roll)
 	table.insert(Hints, Menus.ActionWheel)
 	table.insert(Hints, Menus.Hotbar)

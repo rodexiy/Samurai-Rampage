@@ -50,7 +50,7 @@ KeybindConfig.Binds = {
 		Label = "Block / Parry",
 		Keyboard = Enum.KeyCode.F,
 		Gamepad = Enum.KeyCode.ButtonL2,
-		Hints = { "Block", "Parry" },
+		Hints = { "Block", "Parry", "Talk" },
 	},
 	{
 		Action = "Roll",

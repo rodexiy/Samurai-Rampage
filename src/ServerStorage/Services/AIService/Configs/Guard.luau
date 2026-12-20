@@ -14,7 +14,6 @@ return {
 			DeflectChance = 70,
 			RollChance = 30,
 
-			RunSpeed = 15,
 			CanRun = true,
 		},
 	},
@@ -24,6 +23,8 @@ return {
 		-- How long a post guard stays on a post before moving to the one empty the longest.
 		PostSeconds = NumberRange.new(60, 120),
 		WalkSpeed = NumberRange.new(8, 10),
+		-- Used when answering an alarm or chasing; always ends up faster than the walking speed.
+		RunSpeed = NumberRange.new(18, 21),
 		-- Patrollers walk at least this far each trip, then rest.
 		MinTripDistance = 180,
 		RestSeconds = NumberRange.new(4, 10),

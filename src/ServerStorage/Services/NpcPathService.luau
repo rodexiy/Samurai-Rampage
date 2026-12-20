@@ -690,13 +690,29 @@ end
 
 function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?, Run: boolean?): boolean
 	local Root = Character.PrimaryPart
-	if not Root then
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	if not Root or not Humanoid then
 		return false
+	end
+
+	-- Computing the path yields, sometimes for a good fraction of a second: the NPC heads straight
+	-- for the goal meanwhile, so it reacts at once instead of standing still first.
+	if not ActiveWalks[Character] then
+		Humanoid:MoveTo(Goal)
+		if Run then
+			MovementService:SetNpcRunning(Character, true)
+		end
 	end
 
 	local Points = self:GetDetour(Root.Position, Goal)
 	if not Points or #Points == 0 or (CanContinue and not CanContinue())
 		or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
+		if not ActiveWalks[Character] then
+			Humanoid:Move(Vector3.zero)
+			if Run then
+				MovementService:SetNpcRunning(Character, false)
+			end
+		end
 		return false
 	end
 

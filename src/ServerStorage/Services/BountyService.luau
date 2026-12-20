@@ -66,12 +66,17 @@ end
 
 function BountyService:AddBounty(Player: Player, Amount: number)
 	local PlayerData = DataService:GetData(Player)
+	if not PlayerData then
+		return
+	end
+
 	PlayerData.Bounty += Amount
 	Player:SetAttribute("Bounty", PlayerData.Bounty)
 end
 
 function BountyService.KnitInit()
 	PlaceService = Knit.GetService("PlaceService")
+	DataService = Knit.GetService("DataService")
 	if workspace:FindFirstChild("Map") then
 		if workspace.Map:FindFirstChild("Important") then
 			if workspace.Map.Important:FindFirstChild("BountyPanel") then
@@ -97,8 +102,6 @@ function BountyService.KnitStart()
 	Players.PlayerRemoving:Connect(function(player)
 		BountyService:UpdatePanel()
 	end)
-
-	DataService = Knit.GetService("DataService")
 end
 
 return BountyService

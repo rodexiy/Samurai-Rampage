@@ -103,7 +103,7 @@ return function(Iris: Types.Internal, widgets: Types.WidgetUtility)
 		end
 
 		local lowest: number = 0xFFFF
-		local lowestWidget: Types.Widget
+		local lowestWidget: Types.Widget?
 
 		for _, widget: Types.Widget in windowWidgets do
 			if widget.state.isOpened.value and not widget.arguments.NoNav then
@@ -115,6 +115,11 @@ return function(Iris: Types.Internal, widgets: Types.WidgetUtility)
 					end
 				end
 			end
+		end
+
+		-- No open window to swap to (the debug UI is closed), so there is nothing to focus.
+		if not lowestWidget then
+			return
 		end
 
 		if lowestWidget.state.isUncollapsed.value == false then

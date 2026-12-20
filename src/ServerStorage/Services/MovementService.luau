@@ -25,6 +25,7 @@ local Validate = require(ReplicatedStorage.Shared.Validate)
 local NpcRunConnections: { [Model]: { RBXScriptConnection } } = {}
 
 local NpcRunBlockers = { "Downed", "Rolling", "BeenHitted", "Attacking", "SkillLockMovement" }
+local NpcMinimumRunGap = 4
 
 local function CanNpcRun(Character: Model, Humanoid: Humanoid, Root: BasePart): boolean
 	if Character:GetAttribute("NpcCanRun") ~= true or Humanoid.Health <= 0 or Root.Anchored
@@ -98,6 +99,13 @@ function MovementService:SetNpcRunning(Character: Model, Requested: boolean)
 		end),
 	}
 	Character:SetAttribute("Running", true)
+	CharacterShared:UpdateWalkspeed(Character)
+end
+
+-- Gives an NPC its walking and running speeds; running always ends up faster than walking.
+function MovementService:SetNpcSpeeds(Character: Model, WalkSpeed: number, RunSpeed: number)
+	Character:SetAttribute("DefaultWalkSpeed", WalkSpeed)
+	Character:SetAttribute("RunningWalkSpeed", math.max(RunSpeed, WalkSpeed + NpcMinimumRunGap))
 	CharacterShared:UpdateWalkspeed(Character)
 end
 

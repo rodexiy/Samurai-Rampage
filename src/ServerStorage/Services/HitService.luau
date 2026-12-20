@@ -122,11 +122,15 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 		return "HeavyParry"
 	end
 
-	InCombatService:SetInCombat(Character, true, Attacker)
+	-- A shove that settles a quarrel (an NPC's kick) is no fight yet.
+	if not Data.NoCombat then
+		InCombatService:SetInCombat(Character, true, Attacker)
+	end
 
 	if not Data.NoStun then
 		SkillService:TryCancelSkillData(Character)
-		DebounceService:AddDebounce(Character, "BeenHitted", 1)
+		-- Villagers (HitStunSeconds) stagger briefly and run; fighters reel for a full second.
+		DebounceService:AddDebounce(Character, "BeenHitted", Character:GetAttribute("HitStunSeconds") or 1)
 		Character:SetAttribute("Blocking", false)
 		AnimationService:StopAnimationFind(Character, "Block")
 

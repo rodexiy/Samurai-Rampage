@@ -59,6 +59,10 @@ local CONDITIONS: { [Binding]: (Character: Model) -> boolean } = {
 	[ControlBindings.Tools.CoatBlade] = function(Character: Model): boolean
 		return Character:GetAttribute("WeaponEquipped") == true
 	end,
+	-- Hidden until SocialController finds someone to talk to.
+	[Combat.Talk] = function(): boolean
+		return false
+	end,
 }
 -- Character attributes the conditions read; hints refresh when they change.
 local CONDITION_ATTRIBUTES = { "Weapon", "Bow", "WeaponEquipped", table.unpack(BUSY_ATTRIBUTES) }
@@ -244,6 +248,16 @@ function ControlHintsController:Clear(Id: string)
 		Contexts[Id] = nil
 		Render()
 	end
+end
+
+-- Shows Binding only while Condition is true for the character; call Refresh when the answer changes.
+function ControlHintsController:SetCondition(Binding: Binding, Condition: (Character: Model) -> boolean)
+	CONDITIONS[Binding] = Condition
+	Render()
+end
+
+function ControlHintsController:Refresh()
+	Render()
 end
 
 -- Pulses the binding wherever it is shown; nil stops highlighting.

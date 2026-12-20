@@ -45,6 +45,19 @@ local LastSides: { [Model]: string } = setmetatable({}, { __mode = "k" })
 local CancelAttributes =
 	{ "Died", "Downed", "Ragdoll", "BeenHitted", "PostureBreak", "BeenDeflected", "RealmEditing", "Mounted", "InDialog" }
 
+local LandedCallbacks: { (Model, Model, string) -> () } = {}
+
+-- Callback(Attacker, Target, Result) runs after each kick that lands (NpcTemperService).
+function KickService:OnKickLanded(Callback: (Model, Model, string) -> ())
+	table.insert(LandedCallbacks, Callback)
+end
+
+-- A player shoving a village NPC that is not already fighting is a scuffle, not a fight.
+local function IsScuffle(Attacker: Model, Character: Model): boolean
+	return Players:GetPlayerFromCharacter(Attacker) ~= nil and Character:GetAttribute("VillageNpc") == true
+		and not Character:GetAttribute("InCombat")
+end
+
 function KickService:HitTarget(Attacker: Model, Character: Model)
 	if
 		not Character.PrimaryPart
@@ -62,9 +75,15 @@ function KickService:HitTarget(Attacker: Model, Character: Model)
 		Action = "Kick",
 		DontApplyForce = true,
 		RayCFrame = Character:GetPivot(),
+		-- NpcTemperService marks an NPC that kicks someone out of annoyance; that alone starts no fight.
+		-- A player's kick at a village NPC is a scuffle (NpcTemperService), no fight either.
+		NoCombat = Attacker:GetAttribute("WarningKick") == true or IsScuffle(Attacker, Character),
 	})
 	if Result ~= "Hit" and Result ~= "Block" and Result ~= "Deflect" and Result ~= "TutorialKick" then
 		return
+	end
+	for _, Callback in LandedCallbacks do
+		task.spawn(Callback, Attacker, Character, Result)
 	end
 
 	for Observer in RenderService:GetNearbyPlayers({ Character:GetPivot().Position }, EFFECT_RADIUS, { Character, Attacker }) do

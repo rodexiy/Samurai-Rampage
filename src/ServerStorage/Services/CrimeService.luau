@@ -30,6 +30,8 @@ type Member = {
 	OnAlarm: (Alarm) -> (),
 	Knowledge: { [Model]: Report },
 	LastShared: number,
+	-- Someone the NPC is settling a quarrel with (see Challenge): a fight between the two of them only.
+	Duel: Model?,
 }
 
 type Relay = {
@@ -37,7 +39,10 @@ type Relay = {
 	Interval: number,
 	Duration: number,
 	GuardsOnly: boolean,
-	Shout: string,
+	-- NpcSpeechService line categories, for an NPC that saw the crime and one that only heard of it.
+	WitnessLines: string,
+	RumorLines: string,
+	HurtLines: string,
 }
 
 local WitnessRadius = 70
@@ -46,23 +51,46 @@ local ScanCooldown = 1
 local MemorySeconds = 90
 local WantedCheckSeconds = 10
 local ShareInterval = 2
-local BubbleRadius = 150
 local EyeHeight = 1.5
 local ReactionSeconds = NumberRange.new(0.4, 1.2)
 
 local Relays: { [Kind]: Relay } = {
-	Villager = { Radius = 45, Interval = 1.5, Duration = 10, GuardsOnly = false, Shout = "Help! Guards!" },
-	Guard = { Radius = 110, Interval = 2, Duration = 6, GuardsOnly = true, Shout = "Over here!" },
+	Villager = {
+		Radius = 45,
+		Interval = 1.5,
+		Duration = 10,
+		GuardsOnly = false,
+		WitnessLines = "VillagerWitness",
+		RumorLines = "VillagerRumor",
+		HurtLines = "VillagerHurt",
+	},
+	Guard = {
+		Radius = 110,
+		Interval = 2,
+		Duration = 6,
+		GuardsOnly = true,
+		WitnessLines = "GuardAlarm",
+		RumorLines = "GuardAlarm",
+		HurtLines = "GuardHurt",
+	},
 }
 
 local Members: { [Model]: Member } = {}
 local LastScans: { [Model]: number } = {}
 local TrackedAttackers: { [Model]: boolean } = {}
 local WantedChecks: { [Model]: boolean } = {}
+-- The last village NPC each attacker struck, for a guard who wants the attacker to make amends.
+local LastVictims: { [Model]: Model } = {}
+local ChallengeCallbacks: { (Model, Model) -> () } = {}
+-- Bounty a player earns for killing a village NPC: a guard far more than a villager.
+local MurderBounty: { [string]: number } = { Guard = 50, Villager = 25 }
 local Reactions = Random.new()
 
-local BubbleEvent: RemoteEvent
+local BountyService
+local ExecutionService
 local LayerService
+local NpcMemoryService
+local NpcSpeechService
 
 local function IsAlive(Character: Model): boolean
 	return Character:IsDescendantOf(workspace) and not Character:GetAttribute("Died")
@@ -101,18 +129,8 @@ local function IsSightClear(Observer: Model, Eye: Vector3, Offset: Vector3): boo
 	return Hit == nil
 end
 
-local function Shout(Npc: Model, Message: string)
-	local Root = Npc.PrimaryPart
-	if not Root then
-		return
-	end
-
-	for _, Player in LayerService:GetObservers(Npc) do
-		local Character = Player.Character
-		if Character and (Character:GetPivot().Position - Root.Position).Magnitude <= BubbleRadius then
-			BubbleEvent:FireClient(Player, Message, Root.Position)
-		end
-	end
+local function InDuel(Member: Member, Opponent: Model): boolean
+	return Member.Duel == Opponent and IsFresh(Member.Knowledge[Opponent])
 end
 
 local function IsWantedByAnyGuard(Attacker: Model): boolean
@@ -155,6 +173,7 @@ local function TrackAttacker(Attacker: Model)
 	Attacker.Destroying:Connect(function()
 		TrackedAttackers[Attacker] = nil
 		LastScans[Attacker] = nil
+		LastVictims[Attacker] = nil
 		for _, Member in Members do
 			Member.Knowledge[Attacker] = nil
 		end
@@ -169,7 +188,8 @@ local function IsWithin(Listener: Model, Origin: Vector3, Radius: number): boole
 end
 
 -- Repeats the news every Interval until Until, to whoever is in earshot and has not heard it yet.
-local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: number)
+-- The shouting itself is rarer: NpcSpeechService keeps each NPC to one line per cooldown.
+local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: number, Witnessed: boolean)
 	local Report = Member.Knowledge[Attacker]
 	local Root = Npc.PrimaryPart
 	if Members[Npc] ~= Member or not IsAlive(Npc) or os.clock() > Until or not Report or not Root then
@@ -177,7 +197,7 @@ local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: nu
 	end
 
 	local Relay = Relays[Member.Kind]
-	Shout(Npc, Relay.Shout)
+	NpcSpeechService:SayLine(Npc, if Witnessed then Relay.WitnessLines else Relay.RumorLines)
 
 	for Listener, Other in Members do
 		if Listener == Npc or (Relay.GuardsOnly and Other.Kind ~= "Guard") or IsFresh(Other.Knowledge[Attacker]) then
@@ -189,7 +209,7 @@ local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: nu
 		end
 	end
 
-	task.delay(Relay.Interval, SpreadWord, Npc, Member, Attacker, Until)
+	task.delay(Relay.Interval, SpreadWord, Npc, Member, Attacker, Until, Witnessed)
 end
 
 -- Single entry point of every piece of news, so a crime never reaches an NPC of another Layer.
@@ -199,7 +219,16 @@ function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolea
 		return
 	end
 
+	-- A real crime by the NPC's duel opponent turns the duel into a manhunt.
+	if Member.Duel == Attacker then
+		Member.Duel = nil
+	end
+
 	local AlreadyKnew = IsFresh(Member.Knowledge[Attacker])
+	local Criminal = Players:GetPlayerFromCharacter(Attacker)
+	if Criminal and not AlreadyKnew then
+		NpcMemoryService:Witness(Npc, Criminal, Witnessed)
+	end
 	Member.Knowledge[Attacker] = { Position = Position, Time = os.clock() }
 	TrackAttacker(Attacker)
 	if Member.Kind == "Guard" then
@@ -214,7 +243,7 @@ function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolea
 	-- Each NPC takes a moment to react, so the news travels hop by hop instead of all at once.
 	local Relay = Relays[Member.Kind]
 	local Reaction = Reactions:NextNumber(ReactionSeconds.Min, ReactionSeconds.Max)
-	task.delay(Reaction, SpreadWord, Npc, Member, Attacker, os.clock() + Reaction + Relay.Duration)
+	task.delay(Reaction, SpreadWord, Npc, Member, Attacker, os.clock() + Reaction + Relay.Duration, Witnessed)
 end
 
 local function SawOrHeard(Witness: Model, Attacker: Model, Position: Vector3): boolean
@@ -260,6 +289,20 @@ function CrimeService:Report(Victim: Model, Attacker: Model): boolean
 	end
 
 	local Position = AttackerRoot.Position
+	local Member = Members[Victim]
+	LastVictims[Attacker] = Victim
+	NpcSpeechService:SayLine(Victim, Relays[Member.Kind].HurtLines)
+	local Culprit = Players:GetPlayerFromCharacter(Attacker)
+	if Culprit then
+		NpcMemoryService:Hurt(Victim, Culprit)
+	end
+
+	-- Blows traded in a duel stay between the two of them.
+	if InDuel(Member, Attacker) then
+		Member.Knowledge[Attacker] = { Position = Position, Time = os.clock() }
+		return true
+	end
+
 	Learn(Victim, Attacker, Position, true)
 
 	local Now = os.clock()
@@ -278,6 +321,71 @@ function CrimeService:Report(Victim: Model, Attacker: Model): boolean
 	return true
 end
 
+-- A quarrel between one NPC and someone, not a crime: the NPC alone knows of it (a guard goes after
+-- them, a villager runs away), nobody else is told and nobody is marked as wanted. Striking the NPC
+-- afterwards is a crime like any other.
+function CrimeService:Challenge(Npc: Model, Opponent: Model)
+	local Member = Members[Npc]
+	local OpponentRoot = Opponent.PrimaryPart
+	if not Member or not OpponentRoot or not IsAlive(Npc) or not IsAlive(Opponent)
+		or not LayerService:CanSee(Npc, Opponent) then
+		return
+	end
+
+	Member.Knowledge[Opponent] = { Position = OpponentRoot.Position, Time = os.clock() }
+	Member.Duel = Opponent
+	TrackAttacker(Opponent)
+	task.spawn(Member.OnAlarm, { Attacker = Opponent, Position = OpponentRoot.Position, Witnessed = true })
+	for _, Callback in ChallengeCallbacks do
+		task.spawn(Callback, Npc, Opponent)
+	end
+end
+
+-- Called with the NPC and its opponent whenever a quarrel turns into a fight (see Challenge).
+function CrimeService:OnChallenge(Callback: (Model, Model) -> ())
+	table.insert(ChallengeCallbacks, Callback)
+end
+
+function CrimeService:IsDueling(Npc: Model, Opponent: Model): boolean
+	local Member = Members[Npc]
+	return Member ~= nil and InDuel(Member, Opponent)
+end
+
+-- The fight is settled: the NPC lets its opponent be.
+function CrimeService:EndDuel(Npc: Model, Opponent: Model)
+	local Member = Members[Npc]
+	if Member and Member.Duel == Opponent then
+		Member.Duel = nil
+		Member.Knowledge[Opponent] = nil
+	end
+end
+
+-- A village NPC was killed. That is a crime even in a duel: whoever saw or heard it knows, and the
+-- word spreads as for any other crime.
+function CrimeService:ReportMurder(Victim: Model, Attacker: Model)
+	local AttackerRoot = Attacker.PrimaryPart
+	if not Members[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker) then
+		return
+	end
+
+	local Kind = Members[Victim].Kind
+	local Position = AttackerRoot.Position
+	for Witness, Member in Members do
+		if Member.Duel == Attacker then
+			Member.Duel = nil
+		end
+		if Witness ~= Victim and IsAlive(Witness) and LayerService:CanSee(Witness, Attacker)
+			and SawOrHeard(Witness, Attacker, Position) then
+			Learn(Witness, Attacker, Position, true)
+		end
+	end
+
+	local Murderer = Players:GetPlayerFromCharacter(Attacker)
+	if Murderer then
+		BountyService:AddBounty(Murderer, MurderBounty[Kind] or MurderBounty.Villager)
+	end
+end
+
 -- An NPC that still has the attacker in sight keeps its memory fresh and tells the guards around it
 -- where the attacker is now.
 function CrimeService:Spot(Npc: Model, Attacker: Model)
@@ -288,7 +396,11 @@ function CrimeService:Spot(Npc: Model, Attacker: Model)
 		return
 	end
 
+	local Dueling = InDuel(Member, Attacker)
 	Member.Knowledge[Attacker] = { Position = AttackerRoot.Position, Time = os.clock() }
+	if Dueling then
+		return
+	end
 	if Member.Kind == "Guard" then
 		MarkWanted(Attacker)
 	end
@@ -298,12 +410,43 @@ function CrimeService:Spot(Npc: Model, Attacker: Model)
 		return
 	end
 	Member.LastShared = Now
+	if Member.Kind == "Guard" then
+		NpcSpeechService:SayLine(Npc, "GuardChase")
+	end
 
 	for Listener, Other in Members do
 		if Listener ~= Npc and Other.Kind == "Guard" and IsWithin(Listener, Root.Position, Relays.Guard.Radius) then
 			Learn(Listener, Attacker, AttackerRoot.Position, false)
 		end
 	end
+end
+
+-- The NPC now knows the attacker for what it is (a guard that saw through a lie, say) and acts on it
+-- as on any crime it witnessed.
+function CrimeService:Accuse(Npc: Model, Attacker: Model)
+	local AttackerRoot = Attacker.PrimaryPart
+	if AttackerRoot and IsAlive(Attacker) then
+		Learn(Npc, Attacker, AttackerRoot.Position, true)
+	end
+end
+
+-- Every village NPC forgets the attacker's crimes, and the wanted mark goes with them.
+function CrimeService:Pardon(Attacker: Model)
+	for _, Member in Members do
+		Member.Knowledge[Attacker] = nil
+		if Member.Duel == Attacker then
+			Member.Duel = nil
+		end
+	end
+	LastVictims[Attacker] = nil
+	WantedChecks[Attacker] = nil
+	Attacker:SetAttribute("Bounted", nil)
+end
+
+-- The village NPC the attacker struck last, if it still lives.
+function CrimeService:GetVictim(Attacker: Model): Model?
+	local Victim = LastVictims[Attacker]
+	return if Victim and IsAlive(Victim) then Victim else nil
 end
 
 function CrimeService:CanSee(Observer: Model, Target: Model, Radius: number): boolean
@@ -354,7 +497,16 @@ end
 function CrimeService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
 	LayerService:OnLayerChanged(ForgetLayerSubject)
-	BubbleEvent = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Public"):WaitForChild("BubbleEvent") :: RemoteEvent
+	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcSpeechService = Knit.GetService("NpcSpeechService")
+	ExecutionService = Knit.GetService("ExecutionService")
+	BountyService = Knit.GetService("BountyService")
+end
+
+function CrimeService.KnitStart()
+	ExecutionService.Executed.Event:Connect(function(Attacker: Model, Victim: Model)
+		CrimeService:ReportMurder(Victim, Attacker)
+	end)
 end
 
 return CrimeService
