@@ -33,9 +33,6 @@
               }
             }
           }
-        },
-        "Animals": {
-          "$path": "assets/animals"
         }
       },
       "Shared": {
