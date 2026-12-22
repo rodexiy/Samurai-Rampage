@@ -124,6 +124,7 @@ local function Travel(Expected: number)
 		end
 
 		FleeFrom = nil
+		Character:SetAttribute("NpcFleeing", nil)
 		Pause = Trips:NextNumber(Wander.RestSeconds.Min, Wander.RestSeconds.Max)
 		NpcChatterService:SetResting(Character, true)
 	end
@@ -144,6 +145,7 @@ local function Flee(From: Vector3)
 	local WasFleeing = FleeFrom ~= nil
 	FleeFrom = From
 	if not WasFleeing then
+		Character:SetAttribute("NpcFleeing", true)
 		Restart()
 	end
 end

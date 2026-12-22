@@ -34,19 +34,21 @@ local function ClampPosition(Button: ImageButton, Position: Vector2): Vector2
 	return MobileControlLayout.ClampPosition(Position, Button.AbsoluteSize, Content.AbsoluteSize, Button.AnchorPoint)
 end
 
-local function ApplyPosition(State: ButtonState)
+local function ApplyPosition(State: ButtonState, SafeArea: Rect)
 	local Position = SavedPositions[State.Button.Name]
 	if Position then
 		local Clamped = ClampPosition(State.Button, Vector2.new(Position.X, Position.Y))
 		State.Button.Position = UDim2.fromScale(Clamped.X, Clamped.Y)
 	else
-		State.Button.Position = State.Default
+		State.Button.Position = MobileControlLayout.GetDefaultPosition(State.Button.Name, Content.AbsoluteSize, SafeArea)
+			or State.Default
 	end
 end
 
 local function ApplyLayout()
+	local SafeArea = MobileControlLayout.GetSafeArea(Content.AbsoluteSize)
 	for _, State in Buttons do
-		ApplyPosition(State)
+		ApplyPosition(State, SafeArea)
 	end
 end
 
@@ -124,7 +126,7 @@ local function BindButton(Child: Instance)
 
 	local State: ButtonState = { Button = Child, Default = Default, Outline = Outline }
 	Buttons[Child.Name] = State
-	ApplyPosition(State)
+	ApplyPosition(State, MobileControlLayout.GetSafeArea(Content.AbsoluteSize))
 	Child.InputBegan:Connect(function(Input: InputObject)
 		BeginDrag(State, Input)
 	end)
@@ -235,10 +237,12 @@ function MobileControlsController.KnitStart()
 			Buttons[Child.Name] = nil
 		end
 	end)
-	Content:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	local function RefreshLayout()
 		FinishDrag()
 		ApplyLayout()
-	end)
+	end
+	Content:GetPropertyChangedSignal("AbsoluteSize"):Connect(RefreshLayout)
+	PlayerGui:GetPropertyChangedSignal("CurrentScreenOrientation"):Connect(RefreshLayout)
 	for _, Child in Content:GetChildren() do
 		BindButton(Child)
 	end

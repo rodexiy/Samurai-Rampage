@@ -54,6 +54,7 @@ local SelectedSlot: number?
 local Ghosts = false
 local DialogHidden = false
 local InventoryModalHidden = false
+local TutorialHidden = false
 local SelectionHighlight = false
 local RefreshQueued = false
 local PendingHotbarItem: string? = nil
@@ -103,18 +104,25 @@ function HotbarController:UpdateVisibility()
 			break
 		end
 	end
+	local GameplayHidden = TutorialHidden or DialogHidden or ConsoleHidden or MenuHidden
 
 	if Background and Hotbar then
 		local Parent = if InventoryOpen and InventoryGui then InventoryGui else Hotbar
 		if Background.Parent ~= Parent then
 			Background.Parent = Parent
 		end
-		Background.Visible = not DialogHidden and not InventoryModalHidden and not StatsOpen and not ConsoleHidden
-			and not MenuHidden
+		Background.Visible = not GameplayHidden and not InventoryModalHidden and not StatsOpen
 	end
 
 	if Hotbar then
-		Hotbar.Enabled = not DialogHidden and not InventoryOpen and not ConsoleHidden and not MenuHidden
+		Hotbar.Enabled = not GameplayHidden and not InventoryOpen
+	end
+end
+
+function HotbarController:SetTutorialHidden(Hidden: boolean)
+	if TutorialHidden ~= Hidden then
+		TutorialHidden = Hidden
+		self:UpdateVisibility()
 	end
 end
 

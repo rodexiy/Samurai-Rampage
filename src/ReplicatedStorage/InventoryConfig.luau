@@ -29,6 +29,9 @@ InventoryConfig.ClassSizes = {
 }
 
 InventoryConfig.TypeSizes = {
+	Resource = {
+		Trinket = { Width = 1, Height = 1 },
+	},
 	Weapon = {
 		Katana = { Width = 6, Height = 1 },
 		Bow = { Width = 2, Height = 4 },
@@ -52,6 +55,7 @@ local RawFishSize: GridSize = { Width = 2, Height = 1 }
 
 InventoryConfig.ItemSizes = {
 	OniMask = { Width = 2, Height = 1 },
+	WhiteOniMask = { Width = 2, Height = 1 },
 	HannyaMask = { Width = 2, Height = 2 },
 	Tanegashima = { Width = 6, Height = 2 },
 	Coffin = { Width = 2, Height = 4 },

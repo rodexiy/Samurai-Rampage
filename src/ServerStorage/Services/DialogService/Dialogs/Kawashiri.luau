@@ -37,7 +37,7 @@ return {
 			end,
 			[1] = {
 				npcName = NPC,
-				npcText = "You made the delivery! Thank you. Here, take these 50 Tetsu. It's not much, but you'll need it on the road ahead.",
+				npcText = "You made the delivery! Thank you. Here's some Tetsu for the road ahead.",
 				answers = {
 					{ text = "Thank you, Kawashiri.", callback = function(Player: Player)
 						Mission:Finish(Player)

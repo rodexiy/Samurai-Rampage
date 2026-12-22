@@ -425,10 +425,18 @@ local function Flee(Npc: Model, Player: Player, Line: string?, Run: boolean?)
 
 	local Away = Flat(Npc:GetPivot().Position - Character:GetPivot().Position)
 	local Side = if Away.Magnitude > 0.1 then Away.Unit else Vector3.xAxis
+	Npc:SetAttribute("NpcRetreating", true)
 	NpcSpeechService:SayLine(Npc, Line or "VillagerFlees")
 	NpcPathService:WalkToPosition(Npc, Npc:GetPivot().Position + Side * FleeDistance, function(): boolean
 		return NpcChatterService:IsEngaged(Npc)
 	end, Run ~= false)
+	if not Npc:GetAttribute("Downed") then
+		Npc:SetAttribute("NpcRetreating", nil)
+	elseif not Npc:GetAttribute("Died") then
+		Npc:GetAttributeChangedSignal("Downed"):Once(function()
+			Npc:SetAttribute("NpcRetreating", nil)
+		end)
+	end
 	NpcChatterService:Disengage(Npc)
 end
 

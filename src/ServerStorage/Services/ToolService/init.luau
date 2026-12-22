@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local ToolService = Knit.CreateService({
@@ -66,7 +67,6 @@ function ToolService:CopyAttributesToTool(Tool: Tool, Data: { any })
 	end
 end
 
-local ItemTools = ReplicatedStorage.Assets.Tools
 function ToolService:GiveToolToPlayer(
 	Player: Player,
 	ToolName: string,
@@ -93,10 +93,7 @@ function ToolService:GiveToolToPlayer(
 		Tool = Instance.new("Tool")
 		Tool.Name = ToolName
 	else
-		local Source = ItemTools:FindFirstChild(ToolName)
-		if not Source and FullItemData.ToolAssetName then
-			Source = ItemTools:FindFirstChild(FullItemData.ToolAssetName)
-		end
+		local Source = InventoryHotbarSlots.GetToolTemplate(FullItemData)
 		if not Source then
 			return
 		end

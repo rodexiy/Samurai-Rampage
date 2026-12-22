@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local RealmBuilding = require(ReplicatedStorage.Shared.RealmBuilding)
@@ -10,6 +11,7 @@ local QuestTargetController = Knit.CreateController({
 })
 
 local TargetTemplate = ReplicatedStorage.Assets.Billboards.QuestTarget :: BillboardGui
+local TouchSize = UDim2.fromOffset(160, 160)
 
 local Targets: { BillboardGui } = {}
 local TargetAdded = Instance.new("BindableEvent")
@@ -24,6 +26,10 @@ local Player = Players.LocalPlayer
 local ClientTargetsFolder = workspace:FindFirstChild("ClientQuestTargets") or Instance.new("Folder")
 ClientTargetsFolder.Name = "ClientQuestTargets"
 ClientTargetsFolder.Parent = workspace
+
+local function GetTargetSize(): UDim2
+	return if UserInputService.PreferredInput == Enum.PreferredInput.Touch then TouchSize else TargetTemplate.Size
+end
 
 function QuestTargetController:IsVisible(Target: BillboardGui): boolean
 	if Player:GetAttribute("FirstMissionActive") and Target:GetAttribute("QuestTargetGroup") ~= "FirstMission" then
@@ -60,6 +66,7 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 
 	local Target = TargetTemplate:Clone()
 	Target.Name = Title
+	Target.Size = GetTargetSize()
 	Target.Info.Text = Title:find("DONTSHOW") and "" or Title
 
 	if typeof(Options) == "table" then
@@ -197,6 +204,14 @@ end
 
 function QuestTargetController.KnitStart()
 	QuestService = Knit.GetService("QuestService")
+
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		local Size = GetTargetSize()
+		for _, Target in Targets do
+			Target.Size = Size
+		end
+	end)
+
 	Player:GetAttributeChangedSignal("FirstMissionActive"):Connect(function()
 		for _, Target in Targets do
 			Target.Enabled = not Target:GetAttribute("CompassOnly") and QuestTargetController:IsVisible(Target)

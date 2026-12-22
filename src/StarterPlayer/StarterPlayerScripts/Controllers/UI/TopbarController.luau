@@ -57,7 +57,7 @@ function TopBarController:GetRealmEditorGui(): ScreenGui?
 	return RealmEditorIcon.widget:FindFirstAncestorWhichIsA("ScreenGui") :: ScreenGui?
 end
 
-function TopBarController:BindMobileControls()
+function TopBarController:BindMobileControls(): () -> ()
 	local Edit = TopbarPlus.new():setName("EditMobileControls"):setLabel("Edit controls"):setOrder(10)
 	local Reset = TopbarPlus.new():setName("ResetMobileControls"):setLabel("Reset controls"):setOrder(11):oneClick()
 	local function UpdateAvailability()
@@ -67,7 +67,6 @@ function TopBarController:BindMobileControls()
 	end
 	UpdateAvailability()
 	DeviceController.DeviceChanged:Connect(UpdateAvailability)
-	RealmEditorController.Changed:Connect(UpdateAvailability)
 
 	Edit.selected:Connect(function()
 		if not MobileControlsController:SetEditing(true) then
@@ -88,6 +87,8 @@ function TopBarController:BindMobileControls()
 	Reset.selected:Connect(function()
 		MobileControlsController:RequestReset()
 	end)
+
+	return UpdateAvailability
 end
 
 function TopBarController:LoadHub()
@@ -144,31 +145,12 @@ function TopBarController:LoadHub()
 		end)
 	end
 
-	local mHub = TopbarPlus.new():setLabel("Hub"):oneClick(true):setImage(7485051715)
-	table.insert(Icons, mHub)
 
 	local PrivateServer = TopbarPlus.new():oneClick(true):setLabel("Private Server"):setImage(14193653203)
 	table.insert(Icons, PrivateServer)
 
 	PrivateServer.selected:Connect(function()
 		Player.PlayerGui.Temporary.PrivateServer.Enabled = not Player.PlayerGui.Temporary.PrivateServer.Enabled
-	end)
-
-	mHub.selected:Connect(function()
-		if RunService:IsStudio() then
-			AlertController:Alert("Can't teleport in Studio", "Error")
-			return
-		end
-
-		local success, err = pcall(function()
-			TeleportService:Teleport(PlaceController:GetPlaceId("Hub"), Player)
-		end)
-
-		if success then
-			AlertController:Alert("Teleporting...", "Success")
-		else
-			AlertController:Alert(err, "Error")
-		end
 	end)
 
 	TopbarPlus.new():setImage(18777407436):setDropdown(Icons)
@@ -225,8 +207,14 @@ function TopBarController:BindTopbar()
 	RealmEditorController.AvailabilityChanged:Connect(function(Enabled: boolean)
 		RealmEditor:setEnabled(Enabled or RealmEditorController:IsOpen())
 	end)
-	RealmEditorController.Changed:Connect(function(Opened: boolean)
+
+	self:LoadHub()
+	local UpdateMobileControls = self:BindMobileControls()
+	local function UpdateRealmEditor()
+		local Opened = RealmEditorController:IsOpen()
 		SetRealmEditorFocus(Opened)
+		UpdateMobileControls()
+
 		if Opened then
 			RealmEditor:setLabel("Exit editor")
 			RealmEditor:select()
@@ -234,10 +222,9 @@ function TopBarController:BindTopbar()
 			RealmEditor:setLabel("Edit Realm")
 			RealmEditor:deselect()
 		end
-	end)
-
-	self:LoadHub()
-	self:BindMobileControls()
+	end
+	RealmEditorController.Changed:Connect(UpdateRealmEditor)
+	UpdateRealmEditor()
 
 	if isPlayerAdmin(game.Players.LocalPlayer) then
 		Cmdr:SetActivationKeys({ Enum.KeyCode.F2 })

@@ -245,6 +245,7 @@ local NpcNewsService
 local NpcRoninService
 local NpcSpeechService
 local NpcTemperService
+local ReputationService
 local TetsuService
 local InventoryService
 local ItemService
@@ -809,6 +810,7 @@ local function Rewarded(Context: ActionContext)
 	Memory.Favors += 1
 	NpcRewardLimitService:AddFavor(Context.Player)
 	NpcMemoryService:AddTrust(Context.Npc, Context.Player, FavorTrust)
+	ReputationService:RecordAction(Context.Player, "FavorCompleted")
 	VillageStandingService:RecordAt("Favor", Context.Npc, Context.Player, {
 		Name = VillageStandingService:GetName(Context.Player),
 		Target = NpcChatterService:GetName(Context.Npc) or "a neighbour",
@@ -921,6 +923,10 @@ end
 function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
 	if Memory.Favor then
+		if Memory.Favor.State ~= "Delivered" then
+			return nil
+		end
+
 		Memory.Favor = nil
 		Rewarded(Context)
 		return nil
@@ -1953,6 +1959,7 @@ function NpcSocialService:EndTalk(Player: Player)
 end
 
 function NpcSocialService.KnitInit()
+	ReputationService = Knit.GetService("ReputationService")
 	LayerService = Knit.GetService("LayerService")
 	LocalizationService = Knit.GetService("LocalizationService")
 	NpcChatterService = Knit.GetService("NpcChatterService")

@@ -33,6 +33,7 @@ export type Row = {
 
 local MENU_WIDTH = 1024
 local MAX_SCREEN_FRACTION = Vector2.new(0.8, 0.86)
+local CORNER_BORDER_INSET = 56
 local CONTROL_WIDTH = 280
 local COLUMN_GAP = 24
 local ICON_SIZE = 36
@@ -105,6 +106,29 @@ local function FitMenu(Gui: ScreenGui, Root: GuiObject)
 	Resize()
 end
 
+local function FitCorner(Gui: ScreenGui, Root: GuiObject)
+	local Corner = Root:FindFirstChild("Corner")
+	if not Corner or not Corner:IsA("ImageLabel") then
+		return
+	end
+
+	-- SliceScaleController already scales this border for the viewport.
+	Corner.Parent = Gui
+	Corner.AnchorPoint = Root.AnchorPoint
+
+	local function Resize()
+		local Margin = CORNER_BORDER_INSET * Corner.SliceScale
+		local Size = Root.AbsoluteSize + Vector2.one * (2 * Margin)
+		Corner.Position = Root.Position
+		Corner.Size = UDim2.fromOffset(Size.X, Size.Y)
+	end
+
+	Root:GetPropertyChangedSignal("AbsoluteSize"):Connect(Resize)
+	Root:GetPropertyChangedSignal("Position"):Connect(Resize)
+	Corner:GetPropertyChangedSignal("SliceScale"):Connect(Resize)
+	Resize()
+end
+
 function SettingsLayout.Bind(Gui: ScreenGui): Layout
 	local Root = Gui:WaitForChild("Root") :: GuiObject
 	local Content = Root:WaitForChild("Content") :: Frame
@@ -116,6 +140,7 @@ function SettingsLayout.Bind(Gui: ScreenGui): Layout
 	local ResetLabel = Reset:WaitForChild("Label") :: TextLabel
 
 	FitMenu(Gui, Root)
+	FitCorner(Gui, Root)
 	Reset.AutomaticSize = Enum.AutomaticSize.X
 	ResetLabel.Size = UDim2.fromScale(0, 1)
 	ResetLabel.TextScaled = false

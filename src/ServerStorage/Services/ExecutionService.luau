@@ -23,7 +23,7 @@ function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boo
 	if Attacker == Character or not Attacker.Parent or not Character.Parent
 		or (Attacker:GetAttribute("IsAI") and Character:GetAttribute("IsAI") and not CrimeService:AreFoes(Attacker, Character))
 		or Attacker:GetAttribute("RoninDueling") or Attacker:GetAttribute("RoninDuelFinished")
-		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninDuelFinished")
+		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninYielding")
 		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed")
 		or not LayerService:CanInteract(Attacker, Character) or QuestService:BlocksPlayerDamage(Character, Attacker) then
 		return false

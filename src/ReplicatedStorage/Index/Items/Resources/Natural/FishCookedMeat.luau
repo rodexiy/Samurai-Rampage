@@ -1,6 +1,6 @@
 return {
-	Name = "Fish Coocked Meat",
-	DisplayName = "Fish Coocked Meat",
+	Name = "Fish Cooked Meat",
+	DisplayName = "Fish Cooked Meat",
 	Class = "Usable",
 	Type = "Food",
 	Description = "Cooked fish that restores 25 hunger.",

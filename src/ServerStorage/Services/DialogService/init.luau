@@ -233,7 +233,8 @@ end
 
 type NPCDialogDefinition = {
 	DisplayName: string,
-	Trees: { [string]: any },
+	BuildTree: ((Player) -> { [number]: any })?,
+	SetHumanoidDisplayName: boolean?,
 }
 
 local function GetNPCKey(Name: string): string
@@ -242,7 +243,14 @@ local function GetNPCKey(Name: string): string
 end
 
 local function BindNPCDialog(NPC: Model, Definition: NPCDialogDefinition)
-	Dialogs[NPC.Name] = Definition.Trees
+	Dialogs[NPC.Name] = Definition
+
+	if Definition.SetHumanoidDisplayName then
+		local Humanoid = NPC:FindFirstChildWhichIsA("Humanoid")
+		if Humanoid then
+			Humanoid.DisplayName = Definition.DisplayName
+		end
+	end
 
 	for _, Prompt in NPC:QueryDescendants("ProximityPrompt") do
 		if Prompt:GetAttribute("callback") == "Dialog" then
@@ -286,7 +294,8 @@ end
 function DialogService:GetDialogTree(player, npc: string)
 	local DialogTreeIndex
 	local HighestPriority = 0
-	for i, v in Dialogs[npc] do
+	local Definition = Dialogs[npc]
+	for i, v in Definition.Trees or Definition do
 		if HighestPriority <= (v.priority or 0) then
 			if v.validation then
 				if not v.validation(player) then
@@ -373,9 +382,14 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 		end
 	end
 
-	local DialogTrees = Dialogs[NPC]
-	local TreeIndex = DialogTrees and self:GetDialogTree(Player, NPC)
-	local Tree = TreeIndex and DialogTrees[TreeIndex]
+	local Definition = Dialogs[NPC]
+	local Tree
+	if Definition and Definition.BuildTree then
+		Tree = Definition.BuildTree(Player)
+	elseif Definition then
+		local TreeIndex = self:GetDialogTree(Player, NPC)
+		Tree = TreeIndex and (Definition.Trees or Definition)[TreeIndex]
+	end
 	if not Tree or not Tree[1] then
 		return nil
 	end
@@ -482,8 +496,9 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 		return nil
 	end
 
-	if State.Target and not InConversationRange(Player, State.Target, State.Character, State.Range) then
-		self:CloseModelDialog(Player, State.Target)
+	local NPC = State.Target or State.NPCModel
+	if NPC and not InConversationRange(Player, NPC, State.Character, State.Range) then
+		self:CloseModelDialog(Player, NPC)
 		return nil
 	end
 
@@ -567,7 +582,7 @@ function DialogService.KnitStart()
 	local NPCDialogs: { [string]: NPCDialogDefinition } = {}
 	for _, Module in script.Dialogs:QueryDescendants("ModuleScript") do
 		local Definition = require(Module)
-		Dialogs[Module.Name] = Definition.Trees or Definition
+		Dialogs[Module.Name] = Definition
 		if Definition.NPCNames then
 			for _, Name in Definition.NPCNames do
 				NPCDialogs[GetNPCKey(Name)] = Definition
