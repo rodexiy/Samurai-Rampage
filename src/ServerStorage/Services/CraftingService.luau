@@ -17,7 +17,7 @@ local QuestService
 local FirePitService
 
 local DEFAULT_RECIPE_TYPE = "Crafting"
-local COOKED_FISH = "Fish Coocked Meat"
+local COOKED_FISH = "Fish Cooked Meat"
 local FISH_COOKING_TIME = 10
 local FISH_YIELD = { Common = 1, Uncommon = 2, Rare = 3, Epic = 5 }
 

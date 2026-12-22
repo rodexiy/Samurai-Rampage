@@ -19,6 +19,7 @@ local TetsuService
 local RenderService
 local PlaceService
 local LayerService
+local PRISON_ENABLED = SharedConstants.PRISON_ENABLED
 local PRISON_BOUNTY = SharedConstants.PRISON_BOUNTY
 
 local PRISON_DURATION = 30
@@ -82,6 +83,10 @@ local function FinishSentence(Player: Player, Sentence: Sentence)
 end
 
 function PrisonService:SendToCell(Character: Model, Duration: number)
+	if not PRISON_ENABLED then
+		return
+	end
+
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if not Player then
 		return
@@ -126,10 +131,6 @@ function PrisonService:SendToCell(Character: Model, Duration: number)
 end
 
 function PrisonService:AwardArrest(Player: Player, PlayerToJail: Player)
-	local PlayerData = DataService:GetData(Player)
-	PlayerData.Reputation += 1
-	AlertService:AlertPlayer(Player, "REPUTATION: " .. PlayerData.Reputation, "Default")
-
 	local PlayerToJailData = DataService:GetData(PlayerToJail)
 	local Bounty = PlayerToJailData.Bounty
 	PlayerToJailData.Bounty = 0
@@ -150,6 +151,10 @@ function PrisonService:PunishArrest(PlayerToJail: Player)
 end
 
 function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model)
+	if not PRISON_ENABLED then
+		return
+	end
+
 	if not LayerService:CanInteract(CharacterWhoSent, CharacterToJail) then
 		return
 	end
@@ -178,7 +183,7 @@ function PrisonService:Arrested(CharacterWhoSent: Model, CharacterToJail: Model)
 end
 
 function PrisonService.Client:Arrested(Player: Player, CharacterToJail: Model)
-	if not PlaceService:IsSHURA() then
+	if not PRISON_ENABLED or not PlaceService:IsSHURA() then
 		return
 	end
 	
@@ -189,7 +194,7 @@ function PrisonService.Client:Arrested(Player: Player, CharacterToJail: Model)
 end
 
 function PrisonService:CheckJoin(Player: Player)
-	if not PlaceService:IsSHURA() then
+	if not PRISON_ENABLED or not PlaceService:IsSHURA() then
 		return
 	end
 
@@ -208,7 +213,7 @@ function PrisonService:CheckJoin(Player: Player)
 end
 
 function PrisonService:HandlePlayerLeave(Player: Player)
-	if not PlaceService:IsSHURA() then
+	if not PRISON_ENABLED or not PlaceService:IsSHURA() then
 		return
 	end
 
@@ -268,6 +273,10 @@ function PrisonService:HandlePlayerLeave(Player: Player)
 end
 
 function PrisonService.KnitInit()
+	if not PRISON_ENABLED then
+		return
+	end
+
 	PlaceService = Knit.GetService("PlaceService")
 	DataService = Knit.GetService("DataService")
 	WeaponService = Knit.GetService("WeaponService")

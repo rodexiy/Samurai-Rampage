@@ -22,14 +22,30 @@ local MoveVector
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
-local AlignPosition
-local AlignOrientation
-local CantMove = false
-local MoveBlockId = 0
+local AlignPosition: AlignPosition?
+local AlignOrientation: AlignOrientation?
 
 local ClimbSpeed = 10
 local MaxClimbNormalY = 0.75
-local MaxClimbAngle = math.rad(50)
+local MinimumWallDot = math.cos(math.rad(50))
+local WallOffset = 1.5
+local WallProbeDepth = 3
+local SeamProbeOffset = 0.55
+local SmallSurfaceTolerance = 0.35
+local ContactGrace = 0.15
+local CornerSettleTime = 0.5
+local MaxFrameTravel = 0.85
+
+local SeamProbes = {
+	Vector3.xAxis * SeamProbeOffset,
+	-Vector3.xAxis * SeamProbeOffset,
+	Vector3.yAxis * SeamProbeOffset,
+	-Vector3.yAxis * SeamProbeOffset,
+	Vector3.new(1, 1, 0) * SeamProbeOffset,
+	Vector3.new(-1, 1, 0) * SeamProbeOffset,
+	Vector3.new(1, -1, 0) * SeamProbeOffset,
+	Vector3.new(-1, -1, 0) * SeamProbeOffset,
+}
 
 local MoveAnimation: AnimationTrack
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
@@ -42,8 +58,6 @@ local function StopClimb(DontApplyForce: boolean?)
 	end
 
 	AlignPosition = nil
-	MoveBlockId += 1
-	CantMove = false
 	RunService:UnbindFromRenderStep("Climbing")
 	PositionConstraint:Destroy()
 	if AlignOrientation then
@@ -75,9 +89,6 @@ local RayParams = RaycastParams.new()
 RayParams.RespectCanCollide = true
 RayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-local OverParams = OverlapParams.new()
-OverParams.FilterType = Enum.RaycastFilterType.Exclude
-
 local function refreshFilters()
 	local Filter: { Instance } = LayerQuery.AppendHidden({ Character })
 	local Entity = workspace:FindFirstChild("Entity")
@@ -91,13 +102,12 @@ local function refreshFilters()
 	end
 
 	RayParams.FilterDescendantsInstances = Filter
-	OverParams.FilterDescendantsInstances = Filter
 end
 
 refreshFilters()
 
-local function GetPosition(ray)
-	return (CFrame.new(ray.Position, ray.Position + ray.Normal) * CFrame.new(0, 0, -1.5)).Position
+local function GetPosition(Ray: RaycastResult): Vector3
+	return Ray.Position + Ray.Normal * WallOffset
 end
 
 local function setupMoveVector()
@@ -122,46 +132,40 @@ local function setupMoveVector()
 	MoveVector = require(ControlModule)
 end
 
-local function getMoveVector()
-	if MoveVector then
-		return MoveVector:GetMoveVector()
+local function GetClimbInput(): Vector2
+	if Humanoid.MoveDirection.Magnitude == 0 then
+		return Vector2.zero
 	end
 
-	return Vector3.zero
+	local Direction = if MoveVector then MoveVector:GetMoveVector() else Vector3.zero
+	local X, Y = Direction.X, -Direction.Z
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+		X = 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+		X = -1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+		Y = 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+		Y = -1
+	end
+
+	return Vector2.new(X, Y)
 end
 
-local function blockMove()
-	MoveBlockId += 1
-	local BlockId = MoveBlockId
-	local Timeout = os.clock() + 0.5
-
-	CantMove = true
-	task.spawn(function()
-		while Character:GetAttribute("Climbing") and AlignPosition and AlignOrientation and os.clock() < Timeout do
-			local diffPos = (Character:GetPivot().Position - AlignPosition.Position).Magnitude
-			local diffRot = (Character:GetPivot().LookVector - AlignOrientation.CFrame.LookVector).Magnitude
-
-			if diffPos <= 0.5 and diffRot <= 0.5 then
-				break
-			end
-
-			task.wait()
-		end
-
-		if BlockId == MoveBlockId then
-			CantMove = false
-		end
-	end)
+local function GetExtentAlong(Part: BasePart, Axis: Vector3): number
+	local Frame, Size = Part.CFrame, Part.Size
+	return math.abs(Frame.RightVector:Dot(Axis)) * Size.X
+		+ math.abs(Frame.UpVector:Dot(Axis)) * Size.Y
+		+ math.abs(Frame.LookVector:Dot(Axis)) * Size.Z
 end
 
-local function isTerrain(ray)
-	return ray.Instance == workspace.Terrain or ray.Instance:IsA("Terrain")
-end
+local function filterPart(Ray: RaycastResult, AllowSmallSurface: boolean?): boolean
+	local Part = Ray.Instance
 
-local function filterPart(ray: RaycastResult): boolean
-	local Part = ray.Instance
-
-	if not Part or math.abs(ray.Normal.Y) > MaxClimbNormalY or CollectionService:HasTag(Part, "Unclimbable") then
+	if not Part or math.abs(Ray.Normal.Y) > MaxClimbNormalY or CollectionService:HasTag(Part, "Unclimbable") then
 		return false
 	end
 
@@ -174,38 +178,66 @@ local function filterPart(ray: RaycastResult): boolean
 		Surface = Surface.Parent
 	end
 
-	if isTerrain(ray) then
-		return ray.Material ~= Enum.Material.Water
+	if Part:IsA("Terrain") then
+		return Ray.Material ~= Enum.Material.Water
 	end
 
 	if not Part:IsA("BasePart") then
 		return false
 	end
-
-	local size1 = Part.CFrame:VectorToWorldSpace(Part.Size)
-	local size = CFrame.new(ray.Position, ray.Position + ray.Normal):VectorToWorldSpace(size1)
-	local WorldSize = Vector3.new(math.abs(size.X), math.abs(size.Y), math.abs(size.Z))
-
-	return WorldSize.X > 0.35 and WorldSize.Y > 0.35
-end
-
-local function isGroundBelow()
-	local BottomParts = workspace:GetPartBoundsInBox(
-		Character:GetPivot() * CFrame.new(0, -1, 0),
-		Vector3.new(1, 0.5, 1),
-		OverParams
-	)
-	if #BottomParts > 0 then
+	if AllowSmallSurface then
 		return true
 	end
 
-	local BottomRay = workspace:Raycast(Character:GetPivot().Position, Vector3.new(0, -2, 0), RayParams)
-	return BottomRay and isTerrain(BottomRay) and BottomRay.Normal.Y > MaxClimbNormalY
+	local Face = CFrame.lookAlong(Ray.Position, -Ray.Normal)
+	return GetExtentAlong(Part, Face.RightVector) > 0.35 and GetExtentAlong(Part, Face.UpVector) > 0.35
 end
 
-local function getSurfaceAngle(ray)
-	local Dot = math.clamp(Character:GetPivot().LookVector:Dot(-ray.Normal), -1, 1)
-	return math.acos(Dot)
+local function IsWallContact(Hit: RaycastResult?, Facing: Vector3): boolean
+	return Hit ~= nil and Hit.Normal:Dot(-Facing) >= MinimumWallDot
+		and filterPart(Hit, math.abs(Hit.Distance - WallOffset) <= SmallSurfaceTolerance)
+end
+
+local function FindWall(Frame: CFrame): RaycastResult?
+	local Direction = Frame.LookVector * WallProbeDepth
+	local Hit = workspace:Raycast(Frame.Position, Direction, RayParams)
+	if IsWallContact(Hit, Frame.LookVector) then
+		return Hit
+	end
+
+	-- A ray through the seam can miss while the player's hands still have a nearby face to hold.
+	for _, Offset in SeamProbes do
+		Hit = workspace:Raycast(Frame:PointToWorldSpace(Offset), Direction, RayParams)
+		if IsWallContact(Hit, Frame.LookVector) then
+			return Hit
+		end
+	end
+
+	return nil
+end
+
+local function FindCorner(Origin: Vector3, Side: Vector3): RaycastResult?
+	local Hit = workspace:Raycast(Origin, Side * WallOffset, RayParams)
+	if Hit and Hit.Normal:Dot(-Side) >= MinimumWallDot and filterPart(Hit) then
+		return Hit
+	end
+
+	return nil
+end
+
+local function FindOutsideCorner(Frame: CFrame, Side: Vector3): RaycastResult?
+	local Inset = Frame.LookVector * (WallOffset + 0.25)
+	local Origin = Frame.Position + Inset
+	if workspace:Raycast(Origin, -Inset, RayParams) then
+		return nil
+	end
+
+	return FindCorner(Origin, -Side)
+end
+
+local function IsGroundBelow(Position: Vector3): boolean
+	local Hit = workspace:Raycast(Position, -Vector3.yAxis * 2, RayParams)
+	return Hit ~= nil and Hit.Normal.Y > MaxClimbNormalY
 end
 
 local Climb = {
@@ -259,19 +291,21 @@ local Climb = {
 		Humanoid.PlatformStand = true
 		SetAutoRotate(Character, false)
 
-		AlignPosition = Instance.new("AlignPosition")
-		AlignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
-		AlignPosition.Attachment0 = RootAttachment
-		AlignPosition.RigidityEnabled = true
-		AlignPosition.Position = GetPosition(FindRay)
-		AlignPosition.Parent = Character
+		local PositionConstraint = Instance.new("AlignPosition")
+		PositionConstraint.Mode = Enum.PositionAlignmentMode.OneAttachment
+		PositionConstraint.Attachment0 = RootAttachment
+		PositionConstraint.RigidityEnabled = true
+		PositionConstraint.Position = GetPosition(FindRay)
+		PositionConstraint.Parent = Character
+		AlignPosition = PositionConstraint
 
-		AlignOrientation = Instance.new("AlignOrientation")
-		AlignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
-		AlignOrientation.Attachment0 = RootAttachment
-		AlignOrientation.RigidityEnabled = true
-		AlignOrientation.CFrame = CFrame.new(FindRay.Position, FindRay.Position - FindRay.Normal)
-		AlignOrientation.Parent = Character
+		local OrientationConstraint = Instance.new("AlignOrientation")
+		OrientationConstraint.Mode = Enum.OrientationAlignmentMode.OneAttachment
+		OrientationConstraint.Attachment0 = RootAttachment
+		OrientationConstraint.RigidityEnabled = true
+		OrientationConstraint.CFrame = CFrame.lookAlong(FindRay.Position, -FindRay.Normal)
+		OrientationConstraint.Parent = Character
+		AlignOrientation = OrientationConstraint
 
 		task.spawn(function()
 			local Drain = SkillTreeController:IsSkillUnlocked("No Climb Stamina Drain")
@@ -287,158 +321,85 @@ local Climb = {
 			MoveAnimation:Play()
 		end
 
-		RunService:BindToRenderStep("Climbing", Enum.RenderPriority.Character.Value + 1, function(dt)
+		local MissingContact = 0
+		local CornerTime = 0
+
+		local function TurnCorner(Hit: RaycastResult)
+			PositionConstraint.Position = GetPosition(Hit)
+			OrientationConstraint.CFrame = CFrame.lookAlong(Hit.Position, -Hit.Normal)
+			MissingContact = 0
+			CornerTime = CornerSettleTime
+		end
+
+		RunService:BindToRenderStep("Climbing", Enum.RenderPriority.Character.Value + 1, function(Delta: number)
 			if Character:GetAttribute("Stamina") < 1 or Character:GetAttribute("BeenHitted") then
 				StopClimb(true)
 				return
 			end
 
-			local CharacterX = Character:GetPivot():ToOrientation()
-			if math.abs(math.deg(CharacterX)) > 45 then
+			local Pivot = Character:GetPivot()
+			local Facing = OrientationConstraint.CFrame.LookVector
+			if CornerTime > 0 then
+				CornerTime -= Delta
+				if CornerTime > 0 and ((Pivot.Position - PositionConstraint.Position).Magnitude > 0.5
+					or (Pivot.LookVector - Facing).Magnitude > 0.5) then
+					return
+				end
+				CornerTime = 0
+			end
+
+			local Input = GetClimbInput()
+			if Input.Y < 0 and IsGroundBelow(Pivot.Position) then
 				StopClimb()
 				return
 			end
 
-			if CantMove then
-				return
+			local Frame = CFrame.lookAlong(Pivot.Position, Facing)
+			if Input.Y > 0 and workspace:Raycast(Frame.Position, Frame.UpVector * WallOffset, RayParams) then
+				Input = Vector2.new(Input.X, 0)
 			end
-			if Humanoid.MoveDirection.Magnitude == 0 then
-				if MoveAnimation then
-					MoveAnimation:AdjustSpeed(0)
+
+			local Side = Frame.RightVector * math.sign(Input.X)
+			if Input.X ~= 0 then
+				-- Test at body depth so shallow trim between panels does not trigger a corner turn.
+				local Corner = FindCorner(Frame.Position, Side)
+				if Corner then
+					TurnCorner(Corner)
+					return
 				end
+			end
 
+			local Travel = math.min(Delta * ClimbSpeed, MaxFrameTravel)
+			local Step = if Input.Magnitude > 0 then Input.Unit * Travel else Vector2.zero
+			local NextFrame = Frame * CFrame.new(Step.X, Step.Y, 0)
+			local Wall = FindWall(NextFrame)
+			if Wall then
+				-- Keep movement at the intended center, even when only an offset ray hits the wall.
+				local Depth = (Wall.Position - NextFrame.Position):Dot(Wall.Normal)
+				PositionConstraint.Position = NextFrame.Position + Wall.Normal * (Depth + WallOffset)
+				OrientationConstraint.CFrame = CFrame.lookAlong(Wall.Position, -Wall.Normal)
+				MissingContact = 0
+
+				if MoveAnimation then
+					local Speed = if Input.Y ~= 0 then Input.Y elseif Input.X ~= 0 then 1 else 0
+					MoveAnimation:AdjustSpeed(Speed)
+				end
 				return
 			end
 
-			local Direction = getMoveVector()
-			local X = Direction.X
-			local Y = -Direction.Z
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-				X = 1
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-				X = -1
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-				Y = 1
-			end
-
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-				Y = -1
-			end
-
-			local AnimationSpeed = 1
-			if Y ~= 0 then
-				AnimationSpeed = Y
+			if Input.X ~= 0 then
+				local Corner = FindOutsideCorner(NextFrame, Side)
+				if Corner then
+					TurnCorner(Corner)
+					return
+				end
 			end
 
 			if MoveAnimation then
-				MoveAnimation:AdjustSpeed(AnimationSpeed)
+				MoveAnimation:AdjustSpeed(0)
 			end
-
-			local vector = Vector2.new(X, Y)
-			if vector.Magnitude == 0 then
-				if MoveAnimation then
-					MoveAnimation:AdjustSpeed(0)
-				end
-
-				return
-			end
-			vector = vector.Unit
-
-			if isGroundBelow() and Y < 0 then
-				StopClimb()
-				return
-			end
-
-			local TopRay = workspace:Raycast(
-				Character:GetPivot().Position,
-				Character:GetPivot().UpVector * 1.5,
-				RayParams
-			)
-			if TopRay and Y > 0 then
-				return
-			end
-
-			if X ~= 0 then
-				local SideRay = workspace:Raycast(
-					(Character:GetPivot() * CFrame.new(0, 0, -1)).Position,
-					(Character:GetPivot().RightVector * X) * 1.5,
-					RayParams
-				)
-
-				if SideRay then
-					if not filterPart(SideRay) then
-						StopClimb()
-						return
-					end
-
-					AlignPosition.Position = (
-						CFrame.new(SideRay.Position, SideRay.Position - SideRay.Normal)
-						* CFrame.new((X * 1), 0, 1.5)
-					).Position
-					AlignOrientation.CFrame = CFrame.new(SideRay.Position, SideRay.Position - SideRay.Normal)
-					blockMove()
-					return
-				end
-			end
-
-			local FrontRay =
-				workspace:Raycast(Character:GetPivot().Position, Character:GetPivot().LookVector * 3, RayParams)
-			if FrontRay then
-				if not filterPart(FrontRay) then
-					StopClimb()
-					return
-				end
-				local NewCFrame = CFrame.new(FrontRay.Position, FrontRay.Position - FrontRay.Normal)
-
-				local angle = getSurfaceAngle(FrontRay)
-
-				if angle > MaxClimbAngle then
-					StopClimb()
-					return
-				end
-
-				local Position = GetPosition(FrontRay)
-				AlignPosition.Position = (CFrame.new(Position, Position - FrontRay.Normal) * CFrame.new(
-					vector.X * dt * ClimbSpeed,
-					vector.Y * dt * ClimbSpeed,
-					0
-				)).Position
-
-				AlignOrientation.CFrame = NewCFrame
-				return
-			end
-
-			local turnOrigin = Character:GetPivot().Position + (Character:GetPivot().LookVector * 1.75)
-
-			local CheckTurnOriginRay =
-				workspace:Raycast(turnOrigin, -(Character:GetPivot().LookVector * 1.75), RayParams)
-
-			local turnDirection = (UserInputService:IsKeyDown(Enum.KeyCode.D) and -Character:GetPivot().RightVector)
-				or Character:GetPivot().RightVector
-
-			local TurnRay = workspace:Raycast(turnOrigin, turnDirection, RayParams)
-
-			if not CheckTurnOriginRay and TurnRay then
-				if FrontRay and FrontRay.Instance ~= FrontRay.Instance then
-					return
-				end
-
-				if not filterPart(TurnRay) then
-					StopClimb()
-					return
-				end
-				AlignPosition.Position = GetPosition(TurnRay)
-				AlignOrientation.CFrame = CFrame.new(TurnRay.Position, TurnRay.Position - TurnRay.Normal)
-
-				blockMove()
-			end
-
-			if not FrontRay and not TurnRay then
+			MissingContact += Delta
+			if MissingContact >= ContactGrace then
 				StopClimb()
 			end
 		end)
@@ -456,7 +417,7 @@ function Climb.Start()
 	AlertController = Knit.GetController("AlertController")
 
 	local Animator = AnimationController:GetAnimator(Character)
-	MoveAnimation = Animator:LoadAnimation(game.ReplicatedStorage.Assets.Animations.Misc.Climb.Move)
+	MoveAnimation = Animator:LoadAnimation(ReplicatedStorage.Assets.Animations.Misc.Climb.Move)
 
 	task.spawn(setupMoveVector)
 

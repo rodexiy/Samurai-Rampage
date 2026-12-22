@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local MobileControlLayout = require(ReplicatedStorage.Shared.MobileControlLayout)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local DeviceController = Knit.CreateController({
@@ -14,9 +15,10 @@ DeviceController.DeviceChanged = DeviceChanged.Event
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local Actions = PlayerGui:WaitForChild("Actions", math.huge)
-local content = Actions:WaitForChild("content")
+local Actions = PlayerGui:WaitForChild("Actions", math.huge) :: ScreenGui
+local content = Actions:WaitForChild("content") :: GuiObject
 local Template = Actions:WaitForChild("Template")
+local TUTORIAL_HIGHLIGHT = "TutorialHighlight"
 
 type PersistentAction = {
 	Callback: (Enum.UserInputState) -> (),
@@ -30,6 +32,49 @@ local ActionDefinitions: { [string]: { Name: string, Position: UDim2 } } = {}
 local PressedActions: { [ImageButton]: (Enum.UserInputState) -> () } = {}
 local JumpActions: { [string]: (Enum.UserInputState) -> () } = {}
 local JumpButtons: { [GuiButton]: boolean } = setmetatable({}, { __mode = "k" })
+local HiddenJumpButtons: { [GuiButton]: boolean } = setmetatable({}, { __mode = "k" })
+local TutorialControls = false
+local TutorialAction: string?
+local PreviousDisplayOrder: number?
+
+local function UpdateJumpButton(Button: GuiButton)
+	if TutorialControls then
+		if Button.Visible then
+			HiddenJumpButtons[Button] = true
+			Button.Visible = false
+		end
+	elseif HiddenJumpButtons[Button] then
+		HiddenJumpButtons[Button] = nil
+		Button.Visible = true
+	end
+end
+
+local function UpdateActionButton(Button: ImageButton)
+	local Highlighted = TutorialControls and Button.Name == TutorialAction
+	local Visible = not TutorialControls or Highlighted
+	local Highlight = Button:FindFirstChild(TUTORIAL_HIGHLIGHT) :: UIStroke?
+	if Highlighted and not Highlight then
+		local Outline = ReplicatedStorage.Assets.UIS.MenuTutorial.Shade.Outline
+		local Stroke = Outline:FindFirstChildWhichIsA("UIStroke")
+		if Stroke then
+			Highlight = Stroke:Clone()
+			Highlight.Name = TUTORIAL_HIGHLIGHT
+			Highlight.Color = Color3.fromRGB(255, 207, 131)
+			Highlight.Thickness = 0.07
+			Highlight.Parent = Button
+		end
+	end
+	if Highlight then
+		Highlight.Enabled = Highlighted
+	end
+
+	Button.Visible = Visible
+	local Callback = PressedActions[Button]
+	if not Visible and Callback then
+		PressedActions[Button] = nil
+		Callback(Enum.UserInputState.End)
+	end
+end
 
 local function BindJumpButton(Object: Instance)
 	if not Object:IsA("GuiButton") or Object.Name ~= "JumpButton"
@@ -38,6 +83,11 @@ local function BindJumpButton(Object: Instance)
 	end
 
 	JumpButtons[Object] = true
+	Object:GetPropertyChangedSignal("Visible"):Connect(function()
+		UpdateJumpButton(Object)
+	end)
+	UpdateJumpButton(Object)
+
 	Object.InputBegan:Connect(function(Input: InputObject)
 		if not DeviceController:IsMobile() then
 			return
@@ -67,7 +117,9 @@ local function CreateButton(ActionName: string, Name: string, Position: UDim2): 
 	Action.Name = ActionName
 	local Label = Action:WaitForChild("ActionName") :: TextLabel
 	Label.Text = Name
-	Action.Position = Position
+	local Size = content.AbsoluteSize
+	local SafeArea = MobileControlLayout.GetSafeArea(Size)
+	Action.Position = MobileControlLayout.GetDefaultPosition(ActionName, Size, SafeArea) or Position
 	Action:SetAttribute("DefaultControlPosition", Position)
 	return Action
 end
@@ -80,8 +132,8 @@ local function ShowPreview(ActionName: string)
 
 	local Action = CreateButton(ActionName, Definition.Name, Definition.Position)
 	Action:SetAttribute("ControlPreview", true)
+	UpdateActionButton(Action)
 	Action.Parent = content
-	Action.Visible = true
 end
 
 local function ReleaseActions()
@@ -101,7 +153,7 @@ function DeviceController:ApplyStrokeValue()
 			until #PlayerGui:GetDescendants() >= #StarterGui:GetDescendants()
 
 			for _, Stroke: UIStroke in PlayerGui:GetDescendants() do
-				if Stroke:IsA("UIStroke") then
+				if Stroke:IsA("UIStroke") and Stroke.Name ~= TUTORIAL_HIGHLIGHT then
 					Stroke.Thickness = Stroke.Thickness / 2
 				end
 			end
@@ -150,6 +202,36 @@ function DeviceController:GetActionButton(ActionName: string): GuiButton?
 		return Button
 	end
 	return nil
+end
+
+function DeviceController:SetTutorialAction(Active: boolean, ActionName: string?)
+	if TutorialControls == Active and TutorialAction == ActionName then
+		return
+	end
+
+	TutorialControls, TutorialAction = Active, ActionName
+	if Active then
+		local BaseOrder = PreviousDisplayOrder or Actions.DisplayOrder
+		PreviousDisplayOrder = BaseOrder
+		local Cutscene = PlayerGui:FindFirstChild("Cutscene")
+		if Cutscene and Cutscene:IsA("ScreenGui") then
+			Actions.DisplayOrder = math.max(BaseOrder, Cutscene.DisplayOrder + 1)
+		end
+	elseif PreviousDisplayOrder then
+		Actions.DisplayOrder = PreviousDisplayOrder
+		PreviousDisplayOrder = nil
+	end
+
+	for _, Button in content:GetChildren() do
+		if Button:IsA("ImageButton") then
+			UpdateActionButton(Button)
+		end
+	end
+	for Button in JumpButtons do
+		if Button.Parent then
+			UpdateJumpButton(Button)
+		end
+	end
 end
 
 function DeviceController:SetActionLabel(ActionName: string, Name: string)
@@ -210,7 +292,7 @@ function DeviceController:BindAction(
 				return
 			end
 
-			if Action.GuiState == Enum.GuiState.Press then
+			if Action.GuiState == Enum.GuiState.Press and Action.Visible then
 				local Character = Player.Character
 				if Character and (Character:GetAttribute("RealmEditing") or not Validate:CanPerformIntroAction(Character, ActionName)) then
 					return
@@ -227,8 +309,8 @@ function DeviceController:BindAction(
 			PressedActions[Action] = nil
 		end)
 
+		UpdateActionButton(Action)
 		Action.Parent = content
-		Action.Visible = true
 	end
 end
 

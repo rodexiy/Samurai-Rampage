@@ -17,7 +17,7 @@ local ShrineOffering = {
 	end,
 }
 local SHRINE = "Kawasaki Shrine"
-local REWARD = 50
+local REWARD = 20
 local Objectives = {
 	Deliver = "Take the basket to the shrine",
 	Meditate = "Meditate on the shrine rug",
@@ -127,7 +127,7 @@ function ShrineOffering:Finish(Player: Player)
 
 	DataService:GetData(Player).SecondMission.Stage = "Complete"
 	TetsuService:AddTetsu(Player, REWARD)
-	QuestService:RemoveQuest(Player)
+	QuestService:CompleteQuest(Player, QUEST)
 	self:Cleanup(Player, true)
 	DataService:Checkpoint(Player)
 end

@@ -912,6 +912,8 @@ function InventoryService:GetInventory(Player: Player): ({ ItemData }, ItemData)
 		Item.Description = ItemData.Description
 		Item.Rarity = ItemData.Rarity
 		Item.DisplayName = ItemData.DisplayName
+		Item.ToolAssetName = ItemData.ToolAssetName
+		Item.ViewportItemName = ItemData.ViewportItemName
 		Item.Type = ItemData.Type
 		Item.Class = ItemData.Class
 		Item.Hidden = ItemData.Hidden

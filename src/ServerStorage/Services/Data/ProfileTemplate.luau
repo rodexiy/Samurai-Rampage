@@ -53,7 +53,8 @@ return {
 	EgoId = "",
 
 	Bounty = 0,
-	Reputation = 0,
+	Reputation = 50,
+	HasNpcReputation = true,
 
 	UnlockedRugs = {},
 	SpawnRug = "",

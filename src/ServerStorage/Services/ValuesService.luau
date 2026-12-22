@@ -153,7 +153,8 @@ end
 local BASE_POSTURE = 100
 function ValuesService:UpdateMaxPosture(Character: Model)
 	local Resistance = StatService:GetLevel(Character, "Resistance")
-	local MaxPosture = BASE_POSTURE + Resistance * Progression.Bonuses.Resistance.Posture
+	local EquipableIncrease = self:GetEquipmentAttributeValue(Character, "MaxPostureIncrease")
+	local MaxPosture = BASE_POSTURE + EquipableIncrease + Resistance * Progression.Bonuses.Resistance.Posture
 	local Player = Players:GetPlayerFromCharacter(Character)
 	local Hunger = Player and Player:GetAttribute("Hunger")
 	if typeof(Hunger) == "number" and Hunger < HungerConfig.StarvingThreshold then
@@ -225,6 +226,7 @@ end
 
 function ValuesService:UpdateEquipableValues(Character: Model)
 	self:UpdateMaxHealth(Character)
+	self:UpdateMaxPosture(Character)
 	self:UpdateMaxStamina(Character)
 	self:UpdateWalkspeed(Character)
 end

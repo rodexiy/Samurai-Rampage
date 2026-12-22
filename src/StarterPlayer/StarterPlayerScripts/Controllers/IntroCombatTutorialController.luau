@@ -21,19 +21,20 @@ type Scene = {
 	Animation: Animation?,
 }
 
-type Instruction = { Binding: ControlBindings.Binding, Text: string, Touch: string }
+type Instruction = { Binding: ControlBindings.Binding, Text: string, Touch: string, Action: string }
 
 local Player = Players.LocalPlayer
 local Combat = ControlBindings.Combat
 -- Keyboard and gamepad read the bind from the highlighted callout; touch keeps naming its buttons.
 local INSTRUCTIONS: { Instruction } = {
-	{ Binding = Combat.Parry, Text = "Parry the attack.", Touch = "Tap Block to parry." },
-	{ Binding = Combat.Attack, Text = "Attack.", Touch = "Tap Attack." },
-	{ Binding = Combat.Dodge, Text = "Move sideways and dodge.", Touch = "Move sideways and tap Roll." },
+	{ Binding = Combat.Parry, Text = "Parry the attack.", Touch = "Tap Block to parry.", Action = "Block" },
+	{ Binding = Combat.Attack, Text = "Attack.", Touch = "Tap Attack.", Action = "Attack" },
+	{ Binding = Combat.Dodge, Text = "Move sideways and dodge.", Touch = "Move sideways and tap Roll.", Action = "Roll" },
 	{
 		Binding = Combat.KickClimb,
 		Text = "Move close and kick your opponent away.",
 		Touch = "Move close and tap Kick to push your opponent away.",
+		Action = "Kick",
 	},
 }
 local Active: Scene?
@@ -43,10 +44,24 @@ local CutsceneController
 local IntroScenePauseController
 local InputGlyphController
 local ControlHintsController
+local DeviceController
+local HotbarController
 
 local function HideInstruction()
 	ControlHintsController:HideCallout()
 	CutsceneController:HideInstruction()
+end
+
+local function GetInstruction(Scene: Scene): Instruction
+	return INSTRUCTIONS[Scene.Step] or INSTRUCTIONS[#INSTRUCTIONS]
+end
+
+local function UpdateTouchControls(Scene: Scene?)
+	local Touch = Scene ~= nil and InputGlyphController:GetDevice() == "Touch"
+	local Action = if Touch and Scene and (Scene.Stage == "Explain" or Scene.Stage == "Practice")
+		then GetInstruction(Scene).Action else nil
+	DeviceController:SetTutorialAction(Touch, Action)
+	HotbarController:SetTutorialHidden(Touch)
 end
 
 local function IsActive(Scene: Scene): boolean
@@ -74,6 +89,7 @@ local function Cancel()
 	IntroScenePauseController:Resume()
 	ClearSwing(Scene)
 	HideInstruction()
+	UpdateTouchControls(nil)
 end
 
 local function CaptureTrack(Scene: Scene)
@@ -98,7 +114,7 @@ local function CaptureTrack(Scene: Scene)
 end
 
 local function ShowAction(Scene: Scene)
-	local Instruction = INSTRUCTIONS[Scene.Step] or INSTRUCTIONS[#INSTRUCTIONS]
+	local Instruction = GetInstruction(Scene)
 	if InputGlyphController:GetDevice() == "Touch" then
 		CutsceneController:ShowInstruction("", Instruction.Touch)
 		ControlHintsController:HideCallout()
@@ -183,6 +199,8 @@ function IntroCombatTutorialController:Update(
 			end
 		end
 	end
+
+	UpdateTouchControls(Scene)
 end
 
 function IntroCombatTutorialController.KnitInit()
@@ -192,9 +210,20 @@ function IntroCombatTutorialController.KnitInit()
 	IntroScenePauseController = Knit.GetController("IntroScenePauseController")
 	InputGlyphController = Knit.GetController("InputGlyphController")
 	ControlHintsController = Knit.GetController("ControlHintsController")
+	DeviceController = Knit.GetController("DeviceController")
+	HotbarController = Knit.GetController("HotbarController")
 end
 
 function IntroCombatTutorialController.KnitStart()
+	InputGlyphController.Changed:Connect(function()
+		local Scene = Active
+		if Scene and IsActive(Scene) then
+			if Scene.Stage == "Explain" then
+				ShowAction(Scene)
+			end
+			UpdateTouchControls(Scene)
+		end
+	end)
 	Service.StateChanged:Connect(
 		function(
 			Token: string,

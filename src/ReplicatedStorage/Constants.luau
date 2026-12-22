@@ -1,4 +1,6 @@
 return {
 	DEFAULT_FIELD_OF_VIEW = 70,
+	MISSION_BOARD_ENABLED = false,
+	PRISON_ENABLED = false,
 	PRISON_BOUNTY = 0,
 }

@@ -30,6 +30,7 @@ local TriggerService
 local StatService
 local IntroCutsceneService
 local StanceService
+local ReputationService
 local FirstMission
 
 local function EquipStarterKatana(Player: Player, PlayerData: { [string]: any }): boolean
@@ -80,6 +81,7 @@ function PlayerService:PlayerAdded(Player: Player)
 
 	StatService:LoadPlayer(Player)
 	KillStreakService:LoadPlayer(Player)
+	ReputationService:LoadPlayer(Player)
 	SettingsService:LoadSettings(Player)
 	KeybindService:LoadKeybinds(Player)
 
@@ -200,6 +202,7 @@ function PlayerService:ResetDataAndRestartTutorial(Player: Player)
 
 	StatService:LoadPlayer(Player)
 	KillStreakService:LoadPlayer(Player)
+	ReputationService:LoadPlayer(Player)
 	SettingsService:LoadSettings(Player)
 	KeybindService:LoadKeybinds(Player)
 	GamepassService:LoadAttributes(Player)
@@ -243,6 +246,7 @@ function PlayerService:SaveData(Player: Player)
 end
 
 function PlayerService.KnitInit()
+	ReputationService = Knit.GetService("ReputationService")
 	DataService = Knit.GetService("DataService")
 	CharacterService = Knit.GetService("CharacterService")
 	ItemService = Knit.GetService("ItemService")

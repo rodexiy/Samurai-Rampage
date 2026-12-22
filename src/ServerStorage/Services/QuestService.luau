@@ -20,6 +20,7 @@ local ObjectiveService
 local DataService
 local LayerService
 local InCombatService
+local ReputationService
 
 type QuestOptions = { PrivateLayer: boolean?, DisableCombat: boolean?, BlockPlayerDamage: boolean? }
 type ActiveQuest = { Name: string, Options: QuestOptions, Layer: number?, PreviousLayer: number? }
@@ -196,12 +197,16 @@ function QuestService:CharacterReady(Player: Player)
 			Quest:CharacterReady(Player)
 		end
 	end
+
 	local Data = DataService:GetData(Player)
 	local QuestName = Data and Data.Quest.Name
 	local Quest = QuestName and self:GetQuestData(QuestName)
 	if Quest then
 		ApplyOptions(Player, QuestName, Quest.Options)
+	elseif QuestName then
+		self:RemoveQuest(Player)
 	end
+
 	self:RefreshOffers(Player)
 end
 
@@ -302,6 +307,16 @@ function QuestService:RemoveQuest(Player: Player)
 	task.defer(QuestService.RefreshOffers, QuestService, Player)
 end
 
+function QuestService:CompleteQuest(Player: Player, QuestName: string)
+	local Data = DataService:GetData(Player)
+	if not Data or Data.Quest.Name ~= QuestName then
+		return
+	end
+
+	self:RemoveQuest(Player)
+	ReputationService:RecordAction(Player, "QuestCompleted")
+end
+
 function QuestService:AbandonQuest(Player: Player)
 	if not QuestService:CanAbandonQuest(Player) then
 		AlertService:AlertPlayer(Player, "You cannot abandon this story mission.", "Error")
@@ -343,6 +358,7 @@ function QuestService.KnitInit()
 	ObjectiveService = Knit.GetService("ObjectiveService")
 	LayerService = Knit.GetService("LayerService")
 	InCombatService = Knit.GetService("InCombatService")
+	ReputationService = Knit.GetService("ReputationService")
 
 	for _, Quest in GetQuests() do
 		if Quest.Init then

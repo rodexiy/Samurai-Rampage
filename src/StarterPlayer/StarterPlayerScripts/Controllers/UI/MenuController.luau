@@ -63,7 +63,7 @@ local function HasHudFocus(): boolean
 end
 
 local function FocusHudGui(Gui: ScreenGui)
-	if not HasHudFocus() then
+	if not HasHudFocus() or (Gui.Name == "Reputation" and Gui.Parent == Hud) then
 		return
 	end
 

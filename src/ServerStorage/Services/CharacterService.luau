@@ -571,7 +571,12 @@ function CharacterService:RestoreCollision(Character: Model, debug: boolean?)
 	end
 end
 
-function CharacterService:GetGroundedCFrame(Character: Model, Frame: CFrame, ExcludedInstances: { Instance }?): CFrame
+function CharacterService:GetGroundedCFrame(
+	Character: Model,
+	Frame: CFrame,
+	ExcludedInstances: { Instance }?,
+	GroundSearch: { Origin: Vector3, Distance: number }?
+): CFrame
 	local Root = assert(Character.PrimaryPart, "Ground placement requires a PrimaryPart")
 	local Humanoid = assert(Character:FindFirstChildWhichIsA("Humanoid"), "Ground placement requires a Humanoid")
 	local Excluded = table.clone(ExcludedInstances or {})
@@ -586,7 +591,9 @@ function CharacterService:GetGroundedCFrame(Character: Model, Frame: CFrame, Exc
 	Params.FilterDescendantsInstances = Excluded
 	Params.RespectCanCollide = true
 	Params.IgnoreWater = true
-	local Ground = workspace:Raycast(Frame.Position + Vector3.yAxis * 12, -Vector3.yAxis * 128, Params)
+	local Origin = if GroundSearch then GroundSearch.Origin else Frame.Position + Vector3.yAxis * 12
+	local Distance = if GroundSearch then GroundSearch.Distance else 128
+	local Ground = workspace:Raycast(Origin, -Vector3.yAxis * Distance, Params)
 	if not Ground then
 		return Frame
 	end

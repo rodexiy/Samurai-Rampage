@@ -27,6 +27,13 @@ local function NormalizeAssignments(Data: ItemData, Kind: string)
 		end
 	end
 	for Slot, Name in Data[Kind] or {} do
+		local Definition = Kind == "Hotbar" and ItemService:GetItemData(Name)
+		if Definition and Definition.Type == "Trinket" then
+			Data.Hotbar[Slot] = nil
+			Ids[Slot] = nil
+			continue
+		end
+
 		local Item = Ids[Slot] and InventoryStacks.Find(Data.Inventory, Ids[Slot])
 		if not Item or Item.Name ~= Name then
 			Ids[Slot] = nil

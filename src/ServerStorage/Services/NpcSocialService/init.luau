@@ -86,6 +86,7 @@ local NpcJusticeService
 local NpcMemoryService
 local NpcSpeechService
 local NpcTemperService
+local ReputationService
 
 local function IsUnarmed(Character: Model): boolean
 	return not Character:GetAttribute("WeaponEquipped") and not Character:GetAttribute("BowEquipped")
@@ -400,9 +401,14 @@ end
 
 function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
+	if not Memory.Favor or Memory.Favor.State ~= "Delivered" then
+		return nil
+	end
+
 	Memory.Favor = nil
 	Memory.Favors += 1
 	NpcMemoryService:AddTrust(Context.Npc, Context.Player, FavorTrust)
+	ReputationService:RecordAction(Context.Player, "FavorCompleted")
 	return nil
 end
 
@@ -802,6 +808,7 @@ function NpcSocialService:EndTalk(Player: Player)
 end
 
 function NpcSocialService.KnitInit()
+	ReputationService = Knit.GetService("ReputationService")
 	LayerService = Knit.GetService("LayerService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")

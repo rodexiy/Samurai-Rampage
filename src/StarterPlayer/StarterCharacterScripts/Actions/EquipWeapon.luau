@@ -136,7 +136,22 @@ function EquipWeapon.Start()
 	DeviceController = Knit.GetController("DeviceController")
 	BowController = Knit.GetController("BowController")
 
-	DeviceController:BindAction("EquipWeapon", EquipWeapon.callback, "Equip", UDim2.fromScale(0.8, 0.2))
+	local Position = UDim2.fromScale(0.8, 0.2)
+	DeviceController:RegisterAction("EquipWeapon", "Equip", Position)
+
+	local function RefreshEquipButton()
+		if Character:GetAttribute("Weapon") then
+			DeviceController:BindAction("EquipWeapon", EquipWeapon.callback, "Equip", Position)
+		else
+			if Character:GetAttribute("Equipping") then
+				CancelDraw()
+			end
+			DeviceController:UnbindAction("EquipWeapon")
+		end
+	end
+
+	Character:GetAttributeChangedSignal("Weapon"):Connect(RefreshEquipButton)
+	RefreshEquipButton()
 
 	local function StopDraw()
 		if Character:GetAttribute("InHorse") or Character:GetAttribute("InWater") then

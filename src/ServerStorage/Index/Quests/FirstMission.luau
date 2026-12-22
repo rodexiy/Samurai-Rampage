@@ -27,7 +27,7 @@ local BANDIT_LIFE = BanditConfig.Lifes["1"]
 local KIHEI_NAME = "Kihei"
 local FIGHT_DELAY = 1
 local RUN_SPEED_GAP = 6
-local LOOT = { Bandage = 5, ["Medium Cooked Meat"] = 4, Tetsu = 85 }
+local LOOT = { Bandage = 5, ["Medium Cooked Meat"] = 4, Tetsu = 38 }
 -- Aim through the eastern fog wall along the beach.
 local FLEE_DESTINATION = Vector3.new(674, 7, 25)
 local ESCAPE_DISTANCE = 100
@@ -677,7 +677,7 @@ local function Finish(Scene: Scene)
 	local Assets = GetAssets()
 	local NextQuest = Assets and Assets:GetAttribute("NextQuest")
 	Scene.Progress.Stage = "Complete"
-	QuestService:RemoveQuest(Player)
+	QuestService:CompleteQuest(Player, QUEST)
 	ObjectiveService:ClearObjective(Player, QUEST, true)
 	FirstMission:Cleanup(Player)
 

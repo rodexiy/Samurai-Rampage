@@ -489,6 +489,9 @@ function InventoryController:AddModelToViewport(
 		Source = RangedWeaponConfig.GetModel(Item.Name)
 	elseif Item.Type == "Ammunition" and Item.Name == "Arrow" then
 		Source = ReplicatedStorage.Assets.Models.Bow.Arrow
+	elseif Item.Type == "Trinket" then
+		local Trinkets = ReplicatedStorage.Assets.Models:FindFirstChild("Trinkets")
+		Source = Trinkets and Trinkets:FindFirstChild(Item.Name)
 	elseif Item.Name == FirePitPlacement.ItemName then
 		Source = FirePitPlacement.GetTemplate()
 	end
@@ -815,8 +818,14 @@ function InventoryController:UpdateSelection(ReloadModel: boolean?)
 	BasicStats.Amount.Visible = Item.Class ~= "Stance"
 	BasicStats.ItemType.Text = Item.Type or Item.WeaponType or Item.Class or ""
 	BasicStats.Rarity.Text = Item.Rarity or "Common"
-	Description.Text = Item.Description or ""
-	Description.Visible = Description.Text ~= ""
+	local ItemDescription = Item.Description or ""
+	local Definition = Items[Item.Name]
+	local SellPrice = Item.Type == "Trinket" and Definition and Definition.SellPrice
+	if SellPrice then
+		ItemDescription ..= `\nSells for {SellPrice} Tetsu each.`
+	end
+	Description.Text = ItemDescription
+	Description.Visible = ItemDescription ~= ""
 
 	local Rarity = Item.Rarity or "Common"
 	local RarityColor = RarityColors[Rarity] or RarityColors.Common

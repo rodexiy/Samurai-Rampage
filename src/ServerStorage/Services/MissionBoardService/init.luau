@@ -2,6 +2,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local ServerStorage = game:GetService("ServerStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local SharedConstants = require(ReplicatedStorage.Shared.Constants)
+
+local MISSION_BOARD_ENABLED = SharedConstants.MISSION_BOARD_ENABLED
 
 local MissionBoardService = Knit.CreateService({
 	Name = "MissionBoardService",
@@ -37,6 +40,10 @@ local MissionTypes = {
 local Missions = {}
 
 local function GetActiveMissions(Player: Player): { any }
+	if not MISSION_BOARD_ENABLED then
+		return {}
+	end
+
 	if not PlayerSelectedMissions[Player] then
 		PlayerSelectedMissions[Player] = {}
 	end
@@ -107,7 +114,11 @@ function MissionBoardService:GetRandomPointInSpawn()
 	return MissionBoardService:GetRandomPoint(Part)
 end
 
-function MissionBoardService:SelectMission(Player: Player, Id: string)
+function MissionBoardService:SelectMission(Player: Player, Id: string): boolean
+	if not MISSION_BOARD_ENABLED then
+		return false
+	end
+
 	local ActiveMissions = GetActiveMissions(Player)
 	if #ActiveMissions >= MAX_ACTIVE_MISSIONS then
 		AlertService:AlertPlayer(Player, "You can only have " .. MAX_ACTIVE_MISSIONS .. " board missions at once.", "Error")
@@ -148,6 +159,10 @@ function MissionBoardService:GetPlayerBoard(Player: Player)
 end
 
 function MissionBoardService:OpenBoard(Player: Player)
+	if not MISSION_BOARD_ENABLED then
+		return
+	end
+
 	if not PlayerBoards[Player] then
 		PlayerBoards[Player] = {}
 
@@ -163,6 +178,10 @@ function MissionBoardService:OpenBoard(Player: Player)
 end
 
 function MissionBoardService:FinishedMission(Player: Player, Mission: { any })
+	if not MISSION_BOARD_ENABLED then
+		return
+	end
+
 	if Missions[Mission.Name].Reward then
 		Missions[Mission.Name]:Reward(Player, Mission)
 	end
@@ -279,7 +298,11 @@ function MissionBoardService.KnitInit()
 	if MissionSpawnsFolder then
 		MissionSpawns = MissionSpawnsFolder:GetChildren()
 	end
-	
+
+	if not MISSION_BOARD_ENABLED then
+		return
+	end
+
 	AlertService = Knit.GetService("AlertService")
 	StatService = Knit.GetService("StatService")
 	TetsuService = Knit.GetService("TetsuService")

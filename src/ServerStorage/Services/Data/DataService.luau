@@ -89,6 +89,29 @@ local function processReceipt(receipt_info)
 	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
+local function RenameCookedFish(Inventory: { { [string]: any } })
+	for _, Item in Inventory do
+		if Item.Name == "Fish Coocked Meat" then
+			-- Preserve the stack ID used by saved grid positions and hotbar slots.
+			Item.Id = Item.Id or Item.Name
+			Item.Name = "Fish Cooked Meat"
+		end
+	end
+end
+
+local function MigrateCookedFish(Data: { [string]: any })
+	RenameCookedFish(Data.Inventory)
+	for _, Chest in Data.Realm.Storage do
+		RenameCookedFish(Chest.Inventory)
+	end
+
+	for Slot, Name in Data.Hotbar do
+		if Name == "Fish Coocked Meat" then
+			Data.Hotbar[Slot] = "Fish Cooked Meat"
+		end
+	end
+end
+
 function DataService:LoadData(player)
 	local profile = PlayerStore:StartSessionAsync(`Player_{player.UserId}`, {
 		Cancel = function()
@@ -98,7 +121,13 @@ function DataService:LoadData(player)
 
 	if profile ~= nil then
 		profile:AddUserId(player.UserId) -- GDPR compliance
+		local Reputation = profile.Data.Reputation
+		if not profile.Data.HasNpcReputation or typeof(Reputation) ~= "number" or Reputation ~= Reputation then
+			profile.Data.Reputation = PROFILE_TEMPLATE.Reputation
+			profile.Data.HasNpcReputation = true
+		end
 		profile:Reconcile() -- Fill in missing variables from PROFILE_TEMPLATE (optional)
+		MigrateCookedFish(profile.Data)
 		RemovedItemService:Migrate(profile.Data)
 
 		profile.OnSessionEnd:Connect(function()

@@ -12,6 +12,7 @@ local AlertService
 local MissionBoardService
 local AIService
 local StatService
+local ReputationService
 
 local MAX_DUEL_MODS = 20
 
@@ -145,6 +146,7 @@ function DuelService:Challenge(Player: Player, Mob: Model)
 		Destroyed = true
 
 		Connections:Destroy()
+		ReputationService:RecordAction(Player, "FairDuel")
 		AlertService:AlertPlayer(Player, "Teleporting back...")
 
 		task.wait(3)
@@ -209,6 +211,7 @@ function DuelService.KnitInit()
 	MissionBoardService = Knit.GetService("MissionBoardService")
 	AIService = Knit.GetService("AIService")
 	StatService = Knit.GetService("StatService")
+	ReputationService = Knit.GetService("ReputationService")
 end
 
 function DuelService.KnitStart()

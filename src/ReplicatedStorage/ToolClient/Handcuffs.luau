@@ -2,22 +2,23 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Handcuffs = {}
 
-local Player = game.Players.LocalPlayer
+local Player = Players.LocalPlayer
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
-local Collector = require(game.ReplicatedStorage.Shared.Collector)
+local Collector = require(ReplicatedStorage.Shared.Collector)
 
-local PrisonService = Knit.GetService("PrisonService")
-
-local SharedConstants = require(game.ReplicatedStorage.Shared.Constants)
+local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 local PRISON_BOUNTY = SharedConstants.PRISON_BOUNTY
 
-function Handcuffs.Activated(Character: Model, Tool: Tool) end
+function Handcuffs.Activated(_Character: Model, _Tool: Tool) end
 
 local CuffsPrompts = {}
 local Connections = Collector.new()
 
-function Handcuffs.Equipped(Character: Model, Tool: Tool)
+function Handcuffs.Equipped(_Character: Model, _Tool: Tool)
+	if not SharedConstants.PRISON_ENABLED then
+		return
+	end
+
 	local function CreatePrompt(CharacterToCuff: Model, PlayerToCuff: Player)
 		local Bounty = PlayerToCuff:GetAttribute("Bounty")
 		if not Bounty or Bounty < PRISON_BOUNTY then
@@ -64,7 +65,7 @@ function Handcuffs.Equipped(Character: Model, Tool: Tool)
 	end
 end
 
-function Handcuffs.Unequipped(Character: Model, Tool: Tool)
+function Handcuffs.Unequipped(_Character: Model, _Tool: Tool)
 	Connections:DisconnectAll()
 	for _, Prompt in CuffsPrompts do
 		Prompt:Destroy()

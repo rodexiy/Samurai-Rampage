@@ -85,6 +85,7 @@ type Encounter = {
 	AwaitingDraw: Model?,
 	WeaponConnection: RBXScriptConnection?,
 	Duel: boolean,
+	UnchallengedAttackers: { [number]: boolean },
 	LastFightOutcome: boolean?,
 	RemoveAt: number?,
 	Retreat: Retreat?,
@@ -103,6 +104,7 @@ local InCombatService
 local LayerService
 local MobService
 local NpcPathService
+local ReputationService
 local RagdollService
 local RenderService
 local StatService
@@ -215,6 +217,10 @@ local function BeginRetreat(State: Encounter, Opponent: Model?): boolean
 	State.Target.Value = nil
 	State.Prompt.Enabled = false
 	State.Duel = false
+	if EndedDuel then
+		Mob:SetAttribute("RoninAfterDuel", true)
+	end
+	Mob:SetAttribute("NpcRetreating", true)
 	Mob:SetAttribute("RoninYielding", true)
 	Mob:SetAttribute("RoninCanSurrender", nil)
 	Mob:SetAttribute("RoninDueling", nil)
@@ -303,7 +309,10 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	else
 		ClearSpeaker(State)
 	end
-	State.Retreat = nil
+	if State.Retreat then
+		State.Retreat = nil
+		State.Mob:SetAttribute("NpcRetreating", nil)
+	end
 	NpcPathService:Cancel(State.Mob)
 	State.Opponent = Player
 	State.LastHit = os.clock()
@@ -325,13 +334,22 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 end
 
 local function Retaliate(State: Encounter, Attacker: Model, LandedHit: boolean?)
-	if State.Opponent or State.RemoveAt or (State.Mob:GetAttribute("Downed") and not LandedHit)
+	if State.Duel or State.RemoveAt or (State.Mob:GetAttribute("Downed") and not LandedHit)
 		or not DamageService:CanDamage(State.Mob, Attacker) then
 		return
 	end
 
 	local Player = Players:GetPlayerFromCharacter(Attacker)
-	if Player and GetFighter(Player) == Attacker then
+	if not Player or GetFighter(Player) ~= Attacker then
+		return
+	end
+
+	if not State.Mob:GetAttribute("RoninAfterDuel") and not State.UnchallengedAttackers[Player.UserId] then
+		State.UnchallengedAttackers[Player.UserId] = true
+		ReputationService:RecordAction(Player, "UnchallengedRoninAttack")
+	end
+
+	if not State.Opponent then
 		BeginFight(State, Player, Attacker, false)
 		SayTo(State.Mob, Player, UnchallengedAttackLines)
 	end
@@ -403,11 +421,13 @@ end
 local function FinishDuel(State: Encounter, Won: boolean, Now: number)
 	local Player = State.Opponent
 	if ReleaseDuel(State) and Player and Player.Parent == Players then
+		ReputationService:RecordAction(Player, "FairDuel")
 		AlertService:AlertPlayer(Player, if Won then "You won the duel." else "The ronin won the duel.")
 	end
 
 	State.Target.Value = nil
 	State.RemoveAt = Now + 4
+	State.Mob:SetAttribute("RoninAfterDuel", true)
 	State.Mob:SetAttribute("RoninDuelFinished", true)
 	State.Mob:SetAttribute("RoninDueling", nil)
 	State.Mob:SetAttribute("RoninCanSurrender", nil)
@@ -436,6 +456,7 @@ function RoninService:TrySurrender(Mob: Model, Attacker: Player?, NextHealth: nu
 	local EndedDuel = BeginRetreat(State, Player and Player.Character)
 	if Player then
 		if EndedDuel and Player.Parent == Players then
+			ReputationService:RecordAction(Player, "FairDuel")
 			AlertService:AlertPlayer(Player, "You won the duel. The ronin yielded.")
 		end
 		SayTo(Mob, Player, PlayerWinLines)
@@ -636,7 +657,7 @@ local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number, LayerId: n
 	local State: Encounter = {
 		Mob = Mob, Prompt = Prompt, Target = Target, Spawn = Spawn, Goal = Goal, Seen = {},
 		RoamUntil = Now + ROAM_TIMEOUT, LastNearby = Now, LastHit = Now, TalkUntil = 0,
-		Duel = false, Walking = false, NextWalk = Now,
+		Duel = false, UnchallengedAttackers = {}, Walking = false, NextWalk = Now,
 	}
 	Encounters[Mob] = State
 	Mob:PivotTo(CFrame.lookAlong(Position, Flat(Goal - Spawn)))
@@ -712,6 +733,7 @@ function RoninService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	ReputationService = Knit.GetService("ReputationService")
 	RagdollService = Knit.GetService("RagdollService")
 	RenderService = Knit.GetService("RenderService")
 	StatService = Knit.GetService("StatService")
@@ -750,7 +772,7 @@ function RoninService.KnitStart()
 		if HitRonin.Retreat or (HitRonin.Opponent and Attacker) then
 			HitRonin.LastHit = os.clock()
 		end
-		if Attacker and not HitRonin.Opponent then
+		if Attacker then
 			Retaliate(HitRonin, Attacker, true)
 		end
 	end)

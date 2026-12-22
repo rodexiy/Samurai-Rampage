@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local SharedConstants = require(ReplicatedStorage.Shared.Constants)
 
 local MissionBoardController = Knit.CreateController({
 	Name = "MissionBoardController",
@@ -175,6 +176,10 @@ function MissionBoardController:UpdateBoard()
 end
 
 function MissionBoardController:OpenBoard(RequestingPlayer: Player)
+	if not SharedConstants.MISSION_BOARD_ENABLED then
+		return
+	end
+
 	if not MissionBoardUI.Enabled then
 		task.spawn(function()
 			local OpenPosition
@@ -204,6 +209,10 @@ function MissionBoardController.KnitInit()
 end
 
 function MissionBoardController.KnitStart()
+	if not SharedConstants.MISSION_BOARD_ENABLED then
+		return
+	end
+
 	PlayerGui = Player:WaitForChild("PlayerGui")
 	Menu = PlayerGui:WaitForChild("Menu")
 	MissionBoardUI = Menu:WaitForChild("MissionBoard")
