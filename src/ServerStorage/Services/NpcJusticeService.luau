@@ -102,6 +102,7 @@ local LookoutRadius = 22
 local StopReach = 7
 local StopCooldown = 60
 local ReportRadius = 160
+local DefianceRadius = 40
 local GrudgeLeaveRadius = 35
 local GrudgeWaitSeconds = 20
 -- How far beyond where they stood when asked the player must go before it counts as running off
@@ -143,7 +144,9 @@ local WeaponService
 local MovementService
 local NpcChatterService
 local NpcMemoryService
+local NpcNewsService
 local NpcPathService
+local NpcRoninService
 local NpcSpeechService
 local NpcTemperService
 
@@ -177,34 +180,45 @@ local function GetValues(Case: Case): { [string]: string }
 	local Values = NpcChatterService:GetValues(Case.Guard)
 	local Victim = Case.Victim
 	Values.V = if Victim then NpcChatterService:GetName(Victim) or "him" else "him"
+	if Victim then
+		Values["V.Gender"] = NpcChatterService:GetGender(Victim)
+	end
 	Values.P = Case.Player.DisplayName
 	return Values
 end
 
--- Says the line as soon as the NPC may speak again, instead of losing it to its last line.
+-- Everyone the case is between, who speak one at a time.
+local function GetSpeakers(Case: Case): { Model }
+	local Speakers = { Case.Guard }
+	if Case.Victim then
+		table.insert(Speakers, Case.Victim)
+	end
+	if Case.Player.Character then
+		table.insert(Speakers, Case.Player.Character)
+	end
+	return Speakers
+end
+
+-- Says the line once whoever is speaking is done, without holding up the caller.
 local function Say(Npc: Model, Name: string, Case: Case)
 	local Values = GetValues(Case)
-	local Wait = NpcSpeechService:GetWait(Npc)
-	if Wait > 0 then
-		task.delay(Wait + 0.05, function()
-			NpcSpeechService:SayLine(Npc, Name, Values)
-		end)
-	else
-		NpcSpeechService:SayLine(Npc, Name, Values)
-	end
+	local Speakers = GetSpeakers(Case)
+	task.spawn(function()
+		NpcSpeechService:WaitTurn(Speakers)
+		NpcSpeechService:SayLine(Npc, Name, Values, Speakers)
+	end)
 end
 
--- Waits for the NPC to be able to speak, then says the line: for a question the options answer.
+-- Waits for whoever is speaking to be done, then says the line: for a question the options answer.
 local function SayNow(Npc: Model, Name: string, Case: Case)
-	local Wait = NpcSpeechService:GetWait(Npc)
-	if Wait > 0 then
-		task.wait(Wait + 0.05)
-	end
-	NpcSpeechService:SayLine(Npc, Name, GetValues(Case))
+	local Speakers = GetSpeakers(Case)
+	NpcSpeechService:WaitTurn(Speakers)
+	NpcSpeechService:SayLine(Npc, Name, GetValues(Case), Speakers)
 end
 
-local function Draw(Name: string, Case: Case): string?
-	return NpcSpeechService:DrawLine(Case.Guard, Name, GetValues(Case))
+-- A line for the talk to say, and what it mentions.
+local function Draw(Name: string, Case: Case): (string?, { [string]: string }?)
+	return NpcSpeechService:DrawLine(Name), GetValues(Case)
 end
 
 -- The guard demands something of the player; what they can say back depends on it (GetPrompt).
@@ -408,12 +422,15 @@ local function DemandApology(Case: Case)
 	After(Case, 1.8, ProceedToVictim)
 end
 
--- Too much: the guard is done talking. Every guard of the village hears about the player.
+-- Too much: the guard is done talking. The guards in earshot hear about
+-- the player; the others have to be told.
 local function GiveUpOnPlayer(Case: Case)
 	local Guard, Player = Case.Guard, Case.Player
 	Say(Guard, "GuardFinalWarning", Case)
 	for _, Other in NpcChatterService:GetMembers(NpcChatterService:GetVillage(Guard), "Guard") do
-		NpcMemoryService:AddTrust(Other, Player, -15)
+		if Distance(Guard, Other) <= DefianceRadius then
+			NpcMemoryService:AddTrust(Other, Player, -15)
+		end
 	end
 
 	-- Still owed amends: the guard keeps an eye out and passes the word on, like for one who ran.
@@ -773,6 +790,13 @@ function Escort(Case: Case)
 	end)
 end
 
+local function DropGrudge(Npc: Model, Player: Player)
+	local Held = Grudges[Npc]
+	if Held then
+		Held[Player] = nil
+	end
+end
+
 -- The case is over and the player made their peace: whoever was looking out for them on the
 -- victim's behalf stops, and a wanted player is forgiven.
 local function Resolve(Case: Case)
@@ -781,10 +805,7 @@ local function Resolve(Case: Case)
 		CrimeService:Pardon(Character)
 	end
 	if Case.Victim then
-		local Held = Grudges[Case.Victim]
-		if Held then
-			Held[Case.Player] = nil
-		end
+		DropGrudge(Case.Victim, Case.Player)
 	end
 	ClearLookouts(Case.Player, Case.Victim)
 	CloseCase(Case)
@@ -796,6 +817,17 @@ local function Closing(Line: string?): (Case) -> ()
 			Say(Case.Guard, Line, Case)
 		end
 		Resolve(Case)
+	end
+end
+
+-- Closing, for an apology the victim accepted.
+local function ClosingForgiven(Line: string?): (Case) -> ()
+	local Close = Closing(Line)
+	return function(Case: Case)
+		if Case.Victim then
+			NpcTemperService:Forgive(Case.Victim, Case.Player)
+		end
+		Close(Case)
 	end
 end
 
@@ -819,9 +851,9 @@ local function LetGo(Case: Case)
 	CloseCase(Case)
 end
 
-type Handler = (Case: Case, Answer: Answer) -> string?
+type Handler = (Case: Case, Answer: Answer) -> (string?, { [string]: string }?)
 
-local function AnswerDispute(Case: Case, Answer: Answer): string?
+local function AnswerDispute(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Guard, Victim, Player = Case.Guard, Case.Victim :: Model, Case.Player
 	if Answer == "Blame" then
 		local Trust = NpcMemoryService:GetTrust(Guard, Player)
@@ -853,7 +885,7 @@ local function AnswerDispute(Case: Case, Answer: Answer): string?
 	return Draw("GuardDefied", Case)
 end
 
-local function AnswerCaught(Case: Case, Answer: Answer): string?
+local function AnswerCaught(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Guard, Player = Case.Guard, Case.Player
 	if Answer == "Apologize" then
 		NpcMemoryService:AddTrust(Guard, Player, 2)
@@ -881,7 +913,7 @@ local function AnswerCaught(Case: Case, Answer: Answer): string?
 	return Draw("GuardInsulted", Case)
 end
 
-local function AnswerQuestioned(Case: Case, Answer: Answer): string?
+local function AnswerQuestioned(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Guard, Player = Case.Guard, Case.Player
 	local Wanted = Case.Kind == "Wanted"
 	if Answer == "Lie" or Answer == "Excuse" then
@@ -932,14 +964,14 @@ local function AnswerQuestioned(Case: Case, Answer: Answer): string?
 end
 
 -- The victim's own reply comes from the dialogue; the guard has the last word.
-local function AnswerAmends(Case: Case, Answer: Answer): string?
+local function AnswerAmends(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Victim, Player = Case.Victim :: Model, Case.Player
 	local Spoken = Case.Victim ~= Case.Guard
 	if Answer == "Apologize" then
 		NpcMemoryService:AddTrust(Victim, Player, 5)
 		NpcMemoryService:AddTrust(Case.Guard, Player, 3)
 		NpcTemperService:Soothe(Victim, Player, 200)
-		After(Case, 2.4, Closing(if Spoken then "GuardAmendsDone" else nil))
+		After(Case, 2.4, ClosingForgiven(if Spoken then "GuardAmendsDone" else nil))
 	elseif Answer == "Mumble" then
 		if not Spoken then
 			After(Case, 2.4, Closing(nil))
@@ -974,13 +1006,13 @@ end
 
 -- Asked to apologize properly, with the victim listening. Its reaction comes from the dialogue; the
 -- guard answers after it. Mumbling again or talking back wears the guard's patience down to a kick.
-local function AnswerRedo(Case: Case, Answer: Answer): string?
+local function AnswerRedo(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Victim, Player, Guard = Case.Victim :: Model, Case.Player, Case.Guard
 	if Answer == "Apologize" then
 		NpcMemoryService:AddTrust(Victim, Player, 4)
 		NpcMemoryService:AddTrust(Guard, Player, 2)
 		NpcTemperService:Soothe(Victim, Player, 200)
-		After(Case, 2.4, Closing("GuardRedoDone"))
+		After(Case, 2.4, ClosingForgiven("GuardRedoDone"))
 	elseif Answer == "Mumble" then
 		Case.Mumbles += 1
 		if Case.Mumbles >= 3 then
@@ -1026,7 +1058,7 @@ end
 
 -- The guard half recognizes the player it chased a good while ago. Denying it works better the longer
 -- ago that was; owning up takes them on to the one they owe an apology.
-local function AnswerRecognized(Case: Case, Answer: Answer): string?
+local function AnswerRecognized(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Guard, Player = Case.Guard, Case.Player
 	if Answer == "Lie" then
 		if Believes(Case, 0.1 + math.min(Case.Elapsed / VagueSeconds, 0.6)) then
@@ -1056,13 +1088,13 @@ end
 
 -- The player turned to the one they wronged while the guard waits on them. An apology straight to it
 -- settles the matter; a threat in front of the guard earns a kick. Its reply comes from the dialogue.
-local function AnswerAsideVictim(Case: Case, Answer: Answer): string?
+local function AnswerAsideVictim(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Victim, Player, Guard = Case.Victim :: Model, Case.Player, Case.Guard
 	if Answer == "Apologize" then
 		NpcMemoryService:AddTrust(Victim, Player, 5)
 		NpcMemoryService:AddTrust(Guard, Player, 3)
 		NpcTemperService:Soothe(Victim, Player, 200)
-		After(Case, 2.4, Closing("GuardAsideApology"))
+		After(Case, 2.4, ClosingForgiven("GuardAsideApology"))
 	else
 		Case.Defiance += 1
 		NpcMemoryService:AddTrust(Victim, Player, -10)
@@ -1077,7 +1109,7 @@ end
 
 -- The player turned to the guard while they should be apologizing: pleading gets them sent back to
 -- it, an insult gets them kicked.
-local function AnswerAsideGuard(Case: Case, Answer: Answer): string?
+local function AnswerAsideGuard(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Player, Guard = Case.Player, Case.Guard
 	if Answer == "Plead" then
 		Case.Prompt = "GuardInsistsAmends"
@@ -1157,8 +1189,12 @@ function NpcJusticeService:StartDispute(Npc: Model, Player: Player, Reason: stri
 				return
 			end
 			NpcChatterService:SetFocus(Guard, Character)
-			NpcSpeechService:SayLine(Npc, "VillagerAccuseKick", NpcChatterService:GetValues(Npc))
-			task.wait(1.5)
+			NpcSpeechService:WaitTurn(GetSpeakers(Case))
+			if not IsCurrent(Case, Token) then
+				return
+			end
+			NpcSpeechService:SayLine(Npc, "VillagerAccuseKick", NpcChatterService:GetValues(Npc), GetSpeakers(Case))
+			NpcSpeechService:WaitTurn(GetSpeakers(Case))
 			if IsCurrent(Case, Token) then
 				DemandApology(Case)
 			end
@@ -1172,14 +1208,14 @@ function NpcJusticeService:StartDispute(Npc: Model, Player: Player, Reason: stri
 			return
 		end
 
-		Say(Guard, "GuardBreakUp", Case)
-		task.wait(2.6)
+		SayNow(Guard, "GuardBreakUp", Case)
+		NpcSpeechService:WaitTurn(GetSpeakers(Case))
 		if not IsCurrent(Case, Token) then
 			return
 		end
 
-		NpcSpeechService:SayLine(Npc, AccuseLines[Reason] or "VillagerAccuseFollow", NpcChatterService:GetValues(Npc))
-		task.wait(3)
+		NpcSpeechService:SayLine(Npc, AccuseLines[Reason] or "VillagerAccuseFollow", NpcChatterService:GetValues(Npc), GetSpeakers(Case))
+		NpcSpeechService:WaitTurn(GetSpeakers(Case))
 		if IsCurrent(Case, Token) then
 			SayNow(Guard, "GuardAsksPlayer", Case)
 		end
@@ -1362,10 +1398,12 @@ local function TellGuard(Teller: Model, Guard: Model, Player: Player, Line: stri
 
 	local Listening = NpcChatterService:Engage(Guard, Teller)
 	NpcChatterService:SetFocus(Teller, Guard)
-	task.wait(NpcSpeechService:GetWait(Teller) + 0.05)
-	NpcSpeechService:SayLine(Teller, Line, Values)
-	task.wait(3)
-	NpcSpeechService:SayLine(Guard, "GuardAcknowledges")
+	local Speakers = { Teller, Guard }
+	NpcSpeechService:WaitTurn(Speakers)
+	NpcSpeechService:SayLine(Teller, Line, Values, Speakers)
+	NpcSpeechService:WaitTurn(Speakers)
+	NpcNewsService:Alert(Teller, Guard, Player)
+	NpcSpeechService:SayLine(Guard, "GuardAcknowledges", nil, Speakers)
 	SetLookout(Guard, Player, { Kind = Lookout.Kind, Victim = Lookout.Victim, NextStop = 0, Since = Lookout.Since })
 	if Listening then
 		NpcChatterService:Disengage(Guard, 1.5)
@@ -1447,6 +1485,11 @@ local function ReportGrudge(Npc: Model, Player: Player)
 		end
 	end
 	if not Role or not Engaged then
+		return
+	end
+	-- A ronin runs to nobody: it wants its answer sword in hand.
+	if Role == "Ronin" then
+		NpcRoninService:Attack(Npc, Player, "RoninGrudgeRise")
 		return
 	end
 	NpcTemperService:SetActing(Npc, true)
@@ -1683,7 +1726,7 @@ end
 
 -- The player's answer to the one waiting on them. Returns what the guard says back, or nil when the
 -- one answered speaks for itself (its reply in the dialogue). The case goes on by itself afterwards.
-function NpcJusticeService:Answer(Npc: Model, Player: Player, Answer: Answer): string?
+function NpcJusticeService:Answer(Npc: Model, Player: Player, Answer: Answer): (string?, { [string]: string }?)
 	local Case = Cases[Player]
 	if not Case or (Case.Phase ~= "Asking" and Case.Phase ~= "Amends") then
 		return nil
@@ -1743,19 +1786,25 @@ function NpcJusticeService:WalkUp(Npc: Model, Target: Model, Reach: number, Cont
 	return WalkUp(Npc, Target, Reach, Continue, Run)
 end
 
+-- The NPC accepted the player's apology: it holds nothing against them, and no guard looks for them
+-- on its behalf.
+function NpcJusticeService:Forgive(Npc: Model, Player: Player)
+	DropGrudge(Npc, Player)
+	ClearLookouts(Player, Npc)
+	NpcTemperService:Forgive(Npc, Player)
+end
+
 -- The player apologizes to a village NPC lying on the ground: it lets go of the grudge.
 function NpcJusticeService:ApologizeDowned(Npc: Model, Player: Player)
 	if not NpcChatterService:IsMember(Npc) then
 		return
 	end
 
-	local Held = Grudges[Npc]
-	if Held then
-		Held[Player] = nil
-	end
 	if DownedBy[Npc] == Player then
 		NpcMemoryService:AddTrust(Npc, Player, 6)
-		NpcTemperService:Soothe(Npc, Player, 200)
+		NpcJusticeService:Forgive(Npc, Player)
+	else
+		DropGrudge(Npc, Player)
 	end
 end
 
@@ -1776,7 +1825,9 @@ function NpcJusticeService.KnitInit()
 	MovementService = Knit.GetService("MovementService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	NpcRoninService = Knit.GetService("NpcRoninService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 end

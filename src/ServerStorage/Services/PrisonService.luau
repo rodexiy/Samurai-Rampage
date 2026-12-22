@@ -19,6 +19,7 @@ local TetsuService
 local RenderService
 local PlaceService
 local LayerService
+local VillageStandingService
 local PRISON_BOUNTY = SharedConstants.PRISON_BOUNTY
 
 local PRISON_DURATION = 30
@@ -135,6 +136,13 @@ function PrisonService:AwardArrest(Player: Player, PlayerToJail: Player)
 	PlayerToJailData.Bounty = 0
 
 	TetsuService:AddTetsu(Player, Bounty)
+	local Character = Player.Character
+	if Character then
+		VillageStandingService:RecordAt("Arrest", Character, Player, {
+			Name = VillageStandingService:GetName(Player),
+			Culprit = VillageStandingService:GetName(PlayerToJail),
+		})
+	end
 	AlertService:AlertPlayer(
 		Player,
 		"You received " .. Bounty .. " Tetsu for arresting " .. PlayerToJail.Name,
@@ -275,6 +283,7 @@ function PrisonService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	AlertService = Knit.GetService("AlertService")
 	TetsuService = Knit.GetService("TetsuService")
+	VillageStandingService = Knit.GetService("VillageStandingService")
 	RenderService = Knit.GetService("RenderService")
 	LayerService = Knit.GetService("LayerService")
 

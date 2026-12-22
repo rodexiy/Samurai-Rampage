@@ -13,6 +13,8 @@ local NpcMemoryService = Knit.CreateService({
 })
 
 export type Standing = "Hated" | "Disliked" | "Stranger" | "Acquaintance" | "Friend" | "Confidant"
+-- How well an NPC remembers the player from their talks: never had one, only vaguely, or well.
+export type Recall = "None" | "Vague" | "Clear"
 export type FavorState = "Active" | "Delivered" | "Failed"
 
 -- An errand the NPC asked the player to run: carry a message to another village NPC.
@@ -28,6 +30,11 @@ export type Memory = {
 	Trust: number,
 	-- They told each other their names.
 	Met: boolean,
+	-- The player learned the NPC's name; until then they only see "???".
+	NameKnown: boolean,
+	-- How much they have talked, in exchanges, and when they last did.
+	Exchanges: number,
+	LastExchange: number,
 	Talks: number,
 	LastTalk: number,
 	-- Trust the current conversation has earned through small talk alone.
@@ -43,19 +50,31 @@ export type Memory = {
 	-- Times the player knocked it down, and times they mocked it while it was down.
 	Beaten: number,
 	Humiliated: number,
+	-- Things it remembers having happened between them, each until when (os.time); see SetFlag.
+	Flags: { [string]: number },
+	-- How often it told the player each fact or topic, so it doesn't tell the same story twice.
+	Told: { [string]: number },
+	-- What it said to the player last, newest at the end, so it doesn't repeat itself.
+	Recent: { string },
+	-- What the player answered to its questions: Origin, Purpose, Lord.
+	Answers: { [string]: string },
 }
 
 local MinTrust = -100
 local MaxTrust = 100
+-- Forgiving wipes a wrong clean but earns nothing: it treats the player at least as a wary stranger.
+local ForgivenTrust = -5
 -- Talking alone takes a stranger no further than this; the rest is earned with favors.
 local TalkTrustLimit = 30
 -- Most a single conversation can add through small talk.
-local TalkTrustPerConversation = 5
+local TalkTrustPerConversation = 8
 -- Talking again this soon after the last conversation earns nothing more.
 local TalkTrustCooldown = 90
 -- Hearsay moves the opinion of someone who never met the player by at most this much.
 local HearsayLimit = 20
 local HearsayShare = 0.35
+-- How many of its last lines to the player it avoids saying again.
+local RecentLines = 24
 
 local Thresholds: { { Standing: Standing, Minimum: number } } = {
 	{ Standing = "Confidant", Minimum = 70 },
@@ -66,7 +85,17 @@ local Thresholds: { { Standing: Standing, Minimum: number } } = {
 	{ Standing = "Hated", Minimum = MinTrust },
 }
 
+-- Any talk is fresh in mind for FreshSeconds. After that it takes ClearExchanges to be remembered well,
+-- and what they talked fades by half every RecallHalfLife seconds.
+local FreshSeconds = 3 * 60
+local ClearExchanges = 6
+local RecallHalfLife = 30 * 60
+-- Nobody forgets who did one of these for them.
+local MemorableFlags = { "Coin", "Sake", "Dogeza" }
+
 local Memories: { [Model]: { [number]: Memory } } = {}
+
+local NpcNewsService
 
 local function Forget(Npc: Model)
 	if not Memories[Npc] then
@@ -100,6 +129,9 @@ local function Create(): Memory
 	return {
 		Trust = 0,
 		Met = false,
+		NameKnown = false,
+		Exchanges = 0,
+		LastExchange = -math.huge,
 		Talks = 0,
 		LastTalk = -math.huge,
 		TalkTrust = 0,
@@ -112,6 +144,10 @@ local function Create(): Memory
 		LastFavorAsk = -math.huge,
 		Beaten = 0,
 		Humiliated = 0,
+		Flags = {},
+		Told = {},
+		Recent = {},
+		Answers = {},
 	}
 end
 
@@ -127,6 +163,8 @@ function NpcMemoryService:Get(Npc: Model, Player: Player): Memory
 	local Memory = Known[Player.UserId]
 	if not Memory then
 		Memory = Create()
+		-- What it has heard of the player colours how a stranger first takes them.
+		Memory.Trust = NpcNewsService:GetBias(Npc, Player)
 		Known[Player.UserId] = Memory
 	end
 
@@ -153,6 +191,53 @@ function NpcMemoryService:GetStanding(Npc: Model, Player: Player): Standing
 	end
 
 	return "Hated"
+end
+
+-- The player and the NPC exchanged words; Amount is more for what sticks, like a name.
+function NpcMemoryService:AddExchange(Npc: Model, Player: Player, Amount: number?)
+	local Memory = self:Get(Npc, Player)
+	Memory.Exchanges += Amount or 1
+	Memory.LastExchange = os.clock()
+end
+
+local function IsMemorable(Npc: Model, Player: Player, Memory: Memory): boolean
+	if Memory.Hurt + Memory.Beaten + Memory.Humiliated + Memory.Favors > 0 or Memory.Favor then
+		return true
+	end
+	for _, Flag in MemorableFlags do
+		if NpcMemoryService:HasFlag(Npc, Player, Flag) then
+			return true
+		end
+	end
+	return false
+end
+
+-- How well the NPC remembers the player: by how much they talked and how long ago, and for good once
+-- they know each other well or something memorable happened between them.
+function NpcMemoryService:GetRecall(Npc: Model, Player: Player): Recall
+	local Memory = self:Peek(Npc, Player)
+	if not Memory then
+		return "None"
+	elseif IsMemorable(Npc, Player, Memory) then
+		return "Clear"
+	elseif Memory.Exchanges == 0 then
+		return "None"
+	end
+
+	local Elapsed = os.clock() - Memory.LastExchange
+	local Known = Memory.Trust >= Thresholds[3].Minimum
+	local Left = Memory.Exchanges * 0.5 ^ (Elapsed / RecallHalfLife)
+	return if Known or Elapsed < FreshSeconds or Left >= ClearExchanges then "Clear" else "Vague"
+end
+
+-- The player heard the NPC's name.
+function NpcMemoryService:LearnName(Npc: Model, Player: Player)
+	self:Get(Npc, Player).NameKnown = true
+end
+
+function NpcMemoryService:KnowsName(Npc: Model, Player: Player): boolean
+	local Memory = self:Peek(Npc, Player)
+	return Memory ~= nil and Memory.NameKnown
 end
 
 -- Changes trust. Gains from small talk (FromTalk) stop at what talk alone can earn.
@@ -183,6 +268,15 @@ function NpcMemoryService:Hurt(Npc: Model, Player: Player)
 	local Memory = self:Get(Npc, Player)
 	Memory.Hurt += 1
 	self:AddTrust(Npc, Player, -60)
+end
+
+-- The NPC accepted the player's apology: nothing they did to it counts against them anymore.
+function NpcMemoryService:Forgive(Npc: Model, Player: Player)
+	local Memory = self:Get(Npc, Player)
+	Memory.Hurt = 0
+	Memory.Kicked = 0
+	Memory.Insults = 0
+	Memory.Trust = math.max(Memory.Trust, ForgivenTrust)
 end
 
 -- The NPC saw or heard of the player attacking someone else.
@@ -221,6 +315,55 @@ function NpcMemoryService:FindGossip(Npc: Model, Radius: number): (Player?, numb
 	return nil, 0
 end
 
+-- Remembers something about the player for Seconds, or for as long as the NPC lives without them.
+function NpcMemoryService:SetFlag(Npc: Model, Player: Player, Name: string, Seconds: number?)
+	self:Get(Npc, Player).Flags[Name] = if Seconds then os.time() + Seconds else math.huge
+end
+
+function NpcMemoryService:HasFlag(Npc: Model, Player: Player, Name: string): boolean
+	local Memory = self:Peek(Npc, Player)
+	local Until = Memory and Memory.Flags[Name]
+	return Until ~= nil and Until > os.time()
+end
+
+function NpcMemoryService:ClearFlag(Npc: Model, Player: Player, Name: string)
+	local Memory = self:Peek(Npc, Player)
+	if Memory then
+		Memory.Flags[Name] = nil
+	end
+end
+
+-- Counts one more telling of Key to the player; returns how often it was told before.
+function NpcMemoryService:MarkTold(Npc: Model, Player: Player, Key: string): number
+	local Told = self:Get(Npc, Player).Told
+	local Before = Told[Key] or 0
+	Told[Key] = Before + 1
+	return Before
+end
+
+function NpcMemoryService:WasTold(Npc: Model, Player: Player, Key: string): number
+	local Memory = self:Peek(Npc, Player)
+	return if Memory then Memory.Told[Key] or 0 else 0
+end
+
+-- The NPC just said Text to the player.
+function NpcMemoryService:Said(Npc: Model, Player: Player, Text: string)
+	local Recent = self:Get(Npc, Player).Recent
+	local Index = table.find(Recent, Text)
+	if Index then
+		table.remove(Recent, Index)
+	end
+	table.insert(Recent, Text)
+	if #Recent > RecentLines then
+		table.remove(Recent, 1)
+	end
+end
+
+function NpcMemoryService:SaidRecently(Npc: Model, Player: Player, Text: string): boolean
+	local Memory = self:Peek(Npc, Player)
+	return Memory ~= nil and table.find(Memory.Recent, Text) ~= nil
+end
+
 -- Every NPC with an errand for Player that ends at Target, with that errand.
 function NpcMemoryService:GetErrandsTo(Target: Model, Player: Player): { [Model]: Favor }
 	local Found: { [Model]: Favor } = {}
@@ -233,6 +376,10 @@ function NpcMemoryService:GetErrandsTo(Target: Model, Player: Player): { [Model]
 	end
 
 	return Found
+end
+
+function NpcMemoryService.KnitInit()
+	NpcNewsService = Knit.GetService("NpcNewsService")
 end
 
 return NpcMemoryService

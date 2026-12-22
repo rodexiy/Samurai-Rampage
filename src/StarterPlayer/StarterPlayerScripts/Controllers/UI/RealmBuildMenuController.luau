@@ -11,6 +11,7 @@ local Items = require(ReplicatedStorage.Shared.Index.Items)
 local RealmBuildMenuController = Knit.CreateController({ Name = "RealmBuildMenuController" })
 local Player = Players.LocalPlayer
 local Editor, Placement, Deletion, Transform, History, Pointer, Reticle, ResourceController, InventoryService, AlertController
+local LocalizationController
 local MenuController
 local Gui: ScreenGui
 local List: Frame
@@ -276,7 +277,7 @@ local function Render()
 	local Searching = string.find(Search.Text, "%S") ~= nil
 	if SelectedCategory or Searching then
 		local CategoryName = if SelectedCategory == "ALL" then nil else SelectedCategory
-		for Index, Entry in Catalog.GetObjects(Tab, CategoryName, Search.Text) do
+		for Index, Entry in Catalog.GetObjects(Tab, CategoryName, Search.Text, LocalizationController:GetLanguage()) do
 			local Child = Entry.Asset
 			local Button = Templates:WaitForChild("ObjectTemplate"):Clone() :: ImageButton
 			RegisterListButton(Button)
@@ -459,6 +460,7 @@ function RealmBuildMenuController:GetTutorialTarget(Key: Building.AssetKey): Gui
 end
 
 function RealmBuildMenuController.KnitInit()
+	LocalizationController = Knit.GetController("LocalizationController")
 	MenuController = Knit.GetController("MenuController")
 	Editor = Knit.GetController("RealmEditorController")
 	Placement = Knit.GetController("RealmPlacementController")

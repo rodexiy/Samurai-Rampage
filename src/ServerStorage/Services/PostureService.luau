@@ -467,7 +467,8 @@ function PostureService:RecoverPostureDamage(Character: Model, Amount: number)
 	)
 end
 
-function PostureService:Block(Character: Model, State: boolean): boolean
+-- NoParry raises the guard without a parry window: blows are blocked, not deflected.
+function PostureService:Block(Character: Model, State: boolean, NoParry: boolean?): boolean
 	if State then
 		if Character:GetAttribute("Blocking") then
 			return true
@@ -487,7 +488,7 @@ function PostureService:Block(Character: Model, State: boolean): boolean
 		local CanRefreshParry = ParryRefreshAvailable[Character] == true
 		ParryRefreshAvailable[Character] = nil
 
-		if CanRefreshParry or not AlreadyDeflecting then
+		if not NoParry and (CanRefreshParry or not AlreadyDeflecting) then
 			local TimeSinceRelease = tick() - (Character:GetAttribute("StopBlockingTick") or 0)
 			if not CanRefreshParry and not IsAI and TimeSinceRelease < 0.07 then
 				Character:SetAttribute("AppliedPenality", true)

@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local KickConfig = require(ReplicatedStorage.Shared.KickConfig)
 
+-- A ronin of the village fights its duels alone (NpcRoninService); the rest is about guards.
 -- A fight between a village guard and a player over a quarrel (CrimeService:Challenge) draws the
 -- other guards around. The first to come over offers to help; the guard fighting may take it, and
 -- then they fight together, or tell it to stay back. Those who stay back watch from a few steps away
@@ -25,6 +26,8 @@ type Watcher = {
 
 type Duel = {
 	Fighter: Model,
+	-- "Guard" or "Ronin".
+	Role: string,
 	Player: Player,
 	Character: Model,
 	Watchers: { [Model]: Watcher },
@@ -51,6 +54,11 @@ local GuardOffset = 3.5
 local ThreatDistance = 9
 local KickReach = 3.5
 local ReleaseLinger = 3
+-- Trust a ronin gains in the player after a duel.
+local WonRespect = 15
+local LostRespect = 8
+-- How long after a duel a ronin turns down another with the same player.
+local DuelRestSeconds = 240
 local KickRecover = KickConfig.HitDelay + KickConfig.Duration + 0.4
 
 local Duels: { [Model]: Duel } = {}
@@ -61,10 +69,12 @@ local Rolls = Random.new()
 local CrimeService
 local NpcChatterService
 local NpcJusticeService
+local NpcMemoryService
 local NpcPathService
 local NpcSpeechService
 local NpcTemperService
 local WeaponService
+local VillageStandingService
 
 local function Flat(Vector: Vector3): Vector3
 	return Vector3.new(Vector.X, 0, Vector.Z)
@@ -218,25 +228,26 @@ local function OfferHelp(Duel: Duel)
 
 	Duel.HelpOffered = true
 	local Helper = Offering
-	NpcSpeechService:SayLine(Helper, "GuardOfferHelp")
-	task.delay(2, function()
+	local Speakers = { Helper, Duel.Fighter }
+	NpcSpeechService:SayLine(Helper, "GuardOfferHelp", nil, Speakers)
+	task.spawn(function()
+		NpcSpeechService:WaitTurn(Speakers)
 		if Duel.Ended or Duel.Won or not Duel.Watchers[Helper] or not IsAlive(Duel.Fighter) then
 			return
 		end
 
 		local Health = (Duel.Fighter:GetAttribute("Health") or 100) / math.max(Duel.Fighter:GetAttribute("MaxHealth") or 100, 1)
 		if Rolls:NextNumber() < 0.15 + (1 - Health) * 0.5 then
-			NpcSpeechService:SayLine(Duel.Fighter, "GuardAcceptHelp")
+			NpcSpeechService:SayLine(Duel.Fighter, "GuardAcceptHelp", nil, Speakers)
 			Release(Duel, Helper)
 			table.insert(Duel.Helpers, Helper)
 			CrimeService:Challenge(Helper, Duel.Character)
 		else
-			NpcSpeechService:SayLine(Duel.Fighter, "GuardRefuseHelp")
-			task.delay(2.2, function()
-				if Duel.Watchers[Helper] then
-					NpcSpeechService:SayLine(Helper, "GuardWatchFight")
-				end
-			end)
+			NpcSpeechService:SayLine(Duel.Fighter, "GuardRefuseHelp", nil, Speakers)
+			NpcSpeechService:WaitTurn(Speakers)
+			if Duel.Watchers[Helper] then
+				NpcSpeechService:SayLine(Helper, "GuardWatchFight", nil, Speakers)
+			end
 		end
 	end)
 end
@@ -286,6 +297,27 @@ local function Protect(Duel: Duel)
 	end
 end
 
+-- The village hears who won the duel, and honors a player who beat its guard fairly.
+local function RecordOutcome(Duel: Duel, PlayerWon: boolean)
+	local Guard = NpcChatterService:GetName(Duel.Fighter) or `a {string.lower(Duel.Role)}`
+	local Name = VillageStandingService:GetName(Duel.Player)
+	VillageStandingService:RecordAt(if PlayerWon then "DuelWon" else "DuelLost", Duel.Fighter, Duel.Player, {
+		Winner = if PlayerWon then Name else Guard,
+		Loser = if PlayerWon then Guard else Name,
+	})
+end
+
+-- For a ronin a fair fight settles whatever the quarrel was, and earns the player its respect.
+local function Reconcile(Duel: Duel, PlayerWon: boolean)
+	if Duel.Role ~= "Ronin" then
+		return
+	end
+
+	NpcTemperService:Forgive(Duel.Fighter, Duel.Player)
+	NpcMemoryService:SetFlag(Duel.Fighter, Duel.Player, "Dueled", DuelRestSeconds)
+	NpcMemoryService:AddTrust(Duel.Fighter, Duel.Player, if PlayerWon then WonRespect else LostRespect)
+end
+
 local function OnFighterDowned(Duel: Duel)
 	if Duel.Won or Duel.Ended then
 		return
@@ -293,6 +325,7 @@ local function OnFighterDowned(Duel: Duel)
 
 	Duel.Won = true
 	Settle(Duel)
+	RecordOutcome(Duel, true)
 
 	local Closest: Model? = nil
 	local ClosestDistance = math.huge
@@ -316,7 +349,8 @@ local function OnFighterUp(Duel: Duel)
 
 	-- One that was mocked on the ground has nothing gracious to say (NpcJusticeService has it report).
 	if IsAlive(Duel.Fighter) and not NpcJusticeService:HasGrudge(Duel.Fighter, Duel.Player) then
-		NpcSpeechService:SayLine(Duel.Fighter, "GuardConcede")
+		NpcSpeechService:SayLine(Duel.Fighter, Duel.Role .. "Concede")
+		Reconcile(Duel, true)
 	end
 	EndDuel(Duel)
 end
@@ -327,15 +361,19 @@ local function OnPlayerDowned(Duel: Duel)
 	end
 
 	Settle(Duel)
+	RecordOutcome(Duel, false)
 	if IsAlive(Duel.Fighter) then
-		NpcSpeechService:SayLine(Duel.Fighter, "GuardDuelWon")
+		NpcSpeechService:SayLine(Duel.Fighter, Duel.Role .. "DuelWon")
+		Reconcile(Duel, false)
 	end
 	task.delay(3, EndDuel, Duel)
 end
 
 local function Start(Fighter: Model, Character: Model)
 	local Player = Players:GetPlayerFromCharacter(Character)
-	if not Player or NpcChatterService:GetRole(Fighter) ~= "Guard" or Duels[Fighter] or IsHelper(Fighter) then
+	local Role = NpcChatterService:GetRole(Fighter)
+	if not Player or (Role ~= "Guard" and Role ~= "Ronin") or Duels[Fighter] or IsHelper(Fighter)
+		or CrimeService:IsOutlaw(Fighter) then
 		return
 	end
 
@@ -347,6 +385,7 @@ local function Start(Fighter: Model, Character: Model)
 
 	local Duel: Duel = {
 		Fighter = Fighter,
+		Role = Role,
 		Player = Player,
 		Character = Character,
 		Watchers = {},
@@ -401,7 +440,7 @@ local function Update(Duel: Duel)
 
 	if Duel.Won then
 		Protect(Duel)
-	else
+	elseif Duel.Role == "Guard" then
 		Recruit(Duel)
 		OfferHelp(Duel)
 	end
@@ -452,10 +491,12 @@ function NpcDuelService.KnitInit()
 	CrimeService = Knit.GetService("CrimeService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
+	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcPathService = Knit.GetService("NpcPathService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 	WeaponService = Knit.GetService("WeaponService")
+	VillageStandingService = Knit.GetService("VillageStandingService")
 end
 
 function NpcDuelService.KnitStart()

@@ -7,6 +7,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 -- Village guard. Post guards hold a post for a while and then move to the post that has been empty
 -- the longest; patrollers walk the streets. Either one drops its duty to hunt an attacker it has
 -- heard about through CrimeService, and goes back to it once the attacker is gone or lost.
+-- A ronin (Kind = "Ronin" in its config) walks the streets and fights the same way, for itself.
 local Guard = {}
 
 type Duty = {
@@ -49,6 +50,7 @@ local Align: AlignOrientation
 local Paths: Folder
 local Posts: Folder? = nil
 local Role = "Patrol"
+local Kind = "Guard"
 local Duty: Duty = DefaultDuty
 local Config: { [string]: any } = {}
 local Actions: { [string]: any } = {}
@@ -70,6 +72,7 @@ local NpcTemperService
 local PostureService
 local RenderService
 local SkillService
+local ThreatService
 local WeaponService
 
 local Rolls = Random.new()
@@ -305,6 +308,9 @@ local function Block()
 	if Character:GetAttribute("UsingSkillCantAttack") or not Target or Character:GetAttribute("Rolling") then
 		return
 	end
+	if EnemyReactionService:Defend(Character) then
+		return
+	end
 
 	if not AnimationService:GetAnimationFind(Character, "Block") then
 		if Rolls:NextInteger(0, 100) < Config.ActionChance and Rolls:NextInteger(0, 100) < Config.DeflectChance then
@@ -334,7 +340,8 @@ local function MoveToTarget()
 	local Closest: Model? = nil
 	local ClosestDistance = math.huge
 	for _, Nearby in HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character) do
-		if Nearby == Target or Nearby == Character or not Nearby:GetAttribute("IsAI") or Nearby:GetAttribute("Downed") then
+		if Nearby == Target or Nearby == Character or not Nearby:GetAttribute("IsAI") or Nearby:GetAttribute("Downed")
+			or CrimeService:AreFoes(Character, Nearby) then
 			continue
 		end
 
@@ -454,7 +461,19 @@ local function EndHunt(Expected: number)
 	Restart()
 end
 
--- Fights the target while it is in sight, otherwise searches where it was last reported, and gives
+-- Everyone it is after that it can see.
+local function GetFoesInSight(): { Model }
+	local Foes: { Model } = {}
+	for _, Attacker in CrimeService:GetAttackers(Character) do
+		if FinderService:IsValidTarget(Character, Attacker) and CrimeService:CanSee(Character, Attacker, Duty.SightDistance) then
+			table.insert(Foes, Attacker)
+		end
+	end
+	return Foes
+end
+
+-- Fights the target while it is in sight, turning to whoever else it is after becomes the greater threat
+-- (ThreatService), otherwise searches where it was last reported, and gives
 -- up once it is dead, forgotten or out of sight for SearchSeconds.
 local function Hunt(Expected: number)
 	local Searched: Vector3? = nil
@@ -462,6 +481,10 @@ local function Hunt(Expected: number)
 
 	while Revision == Expected and Target and IsAlive(Target) and FinderService:IsValidTarget(Character, Target)
 		and CrimeService:Knows(Character, Target) do
+		if CanMove() then
+			Target = ThreatService:Pick(Character, Target, GetFoesInSight)
+		end
+
 		if not CanMove() then
 			task.wait(LostCheckSeconds)
 		elseif CrimeService:CanSee(Character, Target, Duty.SightDistance) then
@@ -479,7 +502,7 @@ local function Hunt(Expected: number)
 			else
 				LostSince = LostSince or os.clock()
 				if os.clock() - LostSince > Duty.SearchSeconds then
-					NpcSpeechService:SayLine(Character, "GuardGiveUp")
+					NpcSpeechService:SayLine(Character, Kind .. "GiveUp")
 					break
 				end
 				task.wait(LostCheckSeconds)
@@ -490,7 +513,8 @@ local function Hunt(Expected: number)
 	EndHunt(Expected)
 end
 
--- A hunt keeps its target while that target is in sight; otherwise the newest alarm takes over.
+-- A hunt keeps its target while that target is in sight, unless Hunt finds the new one a greater threat;
+-- otherwise the newest alarm takes over.
 function Respond(Attacker: Model)
 	if Target == Attacker or not FinderService:IsValidTarget(Character, Attacker)
 		or (Target and CrimeService:CanSee(Character, Target, Duty.SightDistance)) then
@@ -545,7 +569,7 @@ local function OnAttacked(Attacker: Model, Data: { Action: string?, TimeUntilHit
 end
 
 local function ConfigureActions()
-	local ActionsFolder = ServerStorage.ServerAssets.MobActions
+	local ActionsFolder = ServerStorage.Services.MobActions
 	local Wanted = Config.Actions or {}
 
 	for Name, Action in Actions do
@@ -584,10 +608,11 @@ local function GetServices()
 	PostureService = Knit.GetService("PostureService")
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
+	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 end
 
-function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
+function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty?, Kind: string? })
 	GetServices()
 
 	Character = script.Parent :: Model
@@ -596,6 +621,7 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
 	Align = Root:FindFirstChildWhichIsA("AlignOrientation", true) :: AlignOrientation
 	Duty = GuardConfig.Duty or DefaultDuty
 	Role = Character:GetAttribute("GuardRole") or "Patrol"
+	Kind = GuardConfig.Kind or "Guard"
 
 	local VillageName = Character:GetAttribute("NodeLocation")
 	local PathsFolder = NpcPathService:GetPathsFolder()
@@ -612,6 +638,9 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
 
 	Config = GuardConfig.Lifes[tostring(Character:GetAttribute("Lifes"))]
 	ConfigureActions()
+	if Config.Defense then
+		EnemyReactionService:DrawDefense(Character, Config.Defense)
+	end
 	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
 		Config = GuardConfig.Lifes[tostring(Character:GetAttribute("Lifes"))]
 		ConfigureActions()
@@ -630,8 +659,8 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty? })
 		Align.Enabled = not Character:GetAttribute("Ragdoll") and (BoundTarget ~= nil or OnWatch ~= nil)
 	end)
 
-	CrimeService:Register(Character, "Guard", OnAlarm)
-	NpcChatterService:Register(Character, VillageName, "Guard")
+	CrimeService:Register(Character, Kind, OnAlarm)
+	NpcChatterService:Register(Character, VillageName, Kind)
 
 	-- Done talking, a post guard looks out from its post again.
 	Character:GetAttributeChangedSignal("Chatting"):Connect(function()

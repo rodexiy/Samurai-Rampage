@@ -19,6 +19,9 @@ export type Category = {
 	Radius: number,
 	-- Said even if the NPC spoke a moment ago: pain, alarm, a drawn blade.
 	Urgent: boolean?,
+	-- How the speech bubble shows the line (BubbleConfig.Tones). Left out, it is guessed from the
+	-- category's name (NpcSpeechService GetTone).
+	Tone: string?,
 	Lines: { Entry },
 }
 
@@ -30,18 +33,20 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0.5,
 		Radius = 120,
 		Lines = {
-			"Ow! What did I do to you?!",
-			"Stop! I have nothing worth stealing!",
-			"Mercy! I'm just a farmer!",
+			"Aagh! What have I done to you, sir?!",
+			"Stop! I have nothing worth taking!",
+			"Mercy! I'm only a farmer!",
 			"Ah! Someone, help me!",
-			"Please! I have children at home!",
+			"Please! I have little ones at home!",
 			"Have you lost your mind?!",
-			"Take my coins, just stop!",
-			"Gods above, spare me!",
-			"Why me?! Guards!",
-			"I beg you, not my face!",
-			"You'll answer to the magistrate for this!",
-			"Ugh! Is this how a samurai behaves?!",
+			"Take my coins, only stop!",
+			"Kami above, spare me!",
+			"Why me?! Watchmen!",
+			"Not my face, I beg you!",
+			"The magistrate will hear of this!",
+			"Is this how a samurai behaves?!",
+			"Mercy, my lord! Mercy!",
+			"My arm! Ah, my arm!",
 		},
 	},
 
@@ -52,18 +57,19 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0.8,
 		Radius = 150,
 		Lines = {
-			"Help! Guards!",
+			"Help! Watchmen!",
 			"Murder! Murder in the street!",
 			"Guards! Someone is cutting people down!",
-			"Run! There's a madman with a blade!",
-			"I saw it! They attacked in broad daylight!",
-			"Call the watch! Hurry!",
+			"Run! A madman with a blade!",
+			"I saw it! In broad daylight!",
+			"Call the Shinsengumi! Hurry!",
 			"Get the children inside!",
-			"Bandit! There's a bandit here!",
-			"Somebody stop them!",
+			"A ronin! A ronin gone mad!",
+			"Somebody stop that swordsman!",
 			"Blood! There's blood on the road!",
 			"Ring the bell! Warn everyone!",
-			"They're attacking the guards! Run!",
+			"The watchmen are falling! Run!",
+			"Fetch the headman! Fetch anyone!",
 		},
 	},
 
@@ -74,15 +80,17 @@ local Lines: { [string]: Category } = {
 		Radius = 150,
 		Lines = {
 			"Trouble back there! Everyone run!",
-			"Someone said there's a killer loose!",
-			"Did you hear? There's fighting near the road!",
-			"Close the shutters, there's danger!",
+			"They say a killer is loose on the road!",
+			"Did you hear? Blades drawn near the road!",
+			"Close the shutters! There's danger!",
 			"Run first, ask later!",
-			"Fetch the guards, quick!",
+			"Fetch the Shinsengumi, quick!",
 			"What's happening? Never mind, just run!",
 			"Not again... not in our village!",
 			"Hide the rice, hide yourselves!",
 			"Away from here! Go, go!",
+			"A ronin, they say! Bar the doors!",
+			"The fishmonger says someone was cut down!",
 		},
 	},
 
@@ -98,8 +106,10 @@ local Lines: { [string]: Category } = {
 			"I'm too old to run like that.",
 			"I'll light incense at the shrine tonight.",
 			"Is it over? Please let it be over.",
-			"I dropped my sandals somewhere back there...",
+			"I lost a sandal somewhere back there...",
 			"Next time I'm staying home.",
+			"Namu Amida Butsu... Namu Amida Butsu...",
+			"Fall seven times, rise eight. Still breathing, at least.",
 		},
 	},
 
@@ -110,14 +120,15 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0.5,
 		Radius = 120,
 		Lines = {
-			"You dare strike an officer?!",
-			"Resisting the watch? Big mistake.",
+			"You dare strike the Shinsengumi?!",
+			"Resisting the Shinsengumi? You'll regret it.",
 			"Lay down your weapon!",
-			"You'll rot in a cell for that!",
-			"Is that all you've got?",
+			"You'll rot in the magistrate's lockup for that!",
+			"Is that all you have?",
 			"Hmph. A scratch.",
-			"Assaulting a guard... you're finished.",
-			"In the name of the magistrate, stand down!",
+			"Striking a watchman... you're finished.",
+			"In the magistrate's name, stand down!",
+			"Ngh! Men, to me!",
 		},
 	},
 
@@ -129,13 +140,15 @@ local Lines: { [string]: Category } = {
 		Radius = 150,
 		Lines = {
 			"Over here!",
-			"To me! There's a criminal here!",
+			"To me! A criminal!",
 			"Surround them!",
 			"Don't let them escape!",
-			"All guards, this way!",
+			"All watchmen, this way!",
 			"Close the roads!",
 			"Armed criminal! Draw your blades!",
 			"Reinforcements! Now!",
+			"Sound the clappers! Rouse the Shinsengumi!",
+			"Bring the catching poles!",
 		},
 	},
 
@@ -148,11 +161,12 @@ local Lines: { [string]: Category } = {
 			"There you are!",
 			"Stop right there!",
 			"You won't get away!",
-			"Halt, in the name of the law!",
+			"Halt, in the magistrate's name!",
 			"I see you! Don't move!",
 			"Surrender and you'll keep your head!",
 			"Running only makes it worse!",
 			"Got you now!",
+			"Come quietly and this ends here!",
 		},
 	},
 
@@ -168,6 +182,7 @@ local Lines: { [string]: Category } = {
 			"Back to your posts. Stay alert.",
 			"Next time, they won't be so lucky.",
 			"I'll report this to the magistrate.",
+			"Gone like a fox into the rice. Hmph.",
 		},
 	},
 
@@ -177,15 +192,20 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 40,
 		Lines = {
-			"Good morning, traveler.",
-			"Up early, are we?",
-			"Ohayo. Off somewhere important?",
-			{ Text = "Fine morning for walking.", When = { Weather = { "Clear" } } },
-			{ Text = "Morning. Mind the puddles.", When = { Weather = { "Rain" } } },
-			{ Text = "Ohayo. The rice won't plant itself.", When = { Season = { "Spring" } } },
+			"Good morning, sir.",
+			"Up early, honored sir?",
+			"Good morning. Off somewhere important?",
+			"Morning, sir. The roosters beat us both today.",
+			"Ah, good morning. The rice waits for no one.",
+			"Morning, master samurai. A humble farmer greets you.",
+			{ Text = "A fine morning for the road, sir.", When = { Weather = { "Clear" } } },
+			{ Text = "Morning, sir. Mind the puddles.", When = { Weather = { "Rain" } } },
+			{ Text = "Morning, sir. Planting season. My back aches already.", When = { Season = { "Spring" } } },
+			{ Text = "Morning, sir. Best work the paddies before the heat.", When = { Season = { "Summer" } } },
 			{ Text = "Brr... morning. Even the well froze over.", When = { Season = { "Winter" } } },
-			{ Text = "Morning. Careful, the road is icy.", When = { Weather = { "Snow" } } },
-			{ Text = "Morning. The maples are turning red.", When = { Season = { "Autumn" }, Weather = { "Clear" } } },
+			{ Text = "Morning, sir. Careful, the road is icy.", When = { Weather = { "Snow" } } },
+			{ Text = "Morning. The maples on the hill are turning red.", When = { Season = { "Autumn" }, Weather = { "Clear" } } },
+			{ Text = "Morning, sir. The rice tax is due soon. Pray the harvest is kind.", When = { Season = { "Autumn" } } },
 		},
 	},
 	VillagerDay = {
@@ -193,22 +213,27 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 40,
 		Lines = {
-			"Good day to you.",
-			"Konnichiwa, traveler.",
-			"Passing through {Village}?",
-			"Try the dango at the teahouse.",
-			"Watch out for pickpockets near the market.",
-			"Those swords of yours look heavy.",
-			{ Text = "Hot one today, isn't it?", When = { Season = { "Summer" }, Weather = { "Clear" } } },
+			"Good day to you, sir.",
+			"Welcome to {Village}, honored sir.",
+			"Passing through {Village}, sir?",
+			"Try the dango at the teahouse, sir.",
+			"Mind your purse near the market, sir.",
+			"Those two swords... you are a samurai, then?",
+			"Good day, master samurai.",
+			"The headman's house is up the road, if you seek him.",
+			{ Text = "Hot one today, isn't it, sir?", When = { Season = { "Summer" }, Weather = { "Clear" } } },
 			{ Text = "The cicadas never stop in this heat.", When = { Season = { "Summer" }, Weather = { "Clear" } } },
-			{ Text = "Cherry blossoms are out. Lovely, aren't they?", When = { Season = { "Spring" }, Weather = { "Clear" } } },
-			{ Text = "Caught in the rain? The teahouse has a roof.", When = { Weather = { "Rain" } } },
+			{ Text = "The Bon festival is near. The ancestors come home soon.", When = { Season = { "Summer" } } },
+			{ Text = "The cherry blossoms are out. Lovely, aren't they?", When = { Season = { "Spring" }, Weather = { "Clear" } } },
+			{ Text = "Caught in the rain, sir? The teahouse has a roof.", When = { Weather = { "Rain" } } },
 			{ Text = "Rain again. Good for the rice, at least.", When = { Weather = { "Rain" }, Season = { "Spring", "Summer" } } },
-			{ Text = "Cold enough to freeze a kappa, eh?", When = { Weather = { "Snow" } } },
+			{ Text = "Wind and rain... pray it isn't the 210th-day storm.", When = { Weather = { "Rain" }, Season = { "Summer", "Autumn" } } },
+			{ Text = "Cold enough to freeze a kappa, eh, sir?", When = { Weather = { "Snow" } } },
 			{ Text = "Snow again... my firewood won't last.", When = { Weather = { "Snow" } } },
-			{ Text = "Bundle up, traveler. Winter bites here.", When = { Season = { "Winter" } } },
-			{ Text = "Harvest is nearly in. Busy days.", When = { Season = { "Autumn" } } },
-			{ Text = "Nice breeze today.", When = { Weather = { "Clear" }, Season = { "Spring", "Autumn" } } },
+			{ Text = "Bundle up, sir. Winter bites hard here.", When = { Season = { "Winter" } } },
+			{ Text = "Harvest is nearly in. Busy days, sir.", When = { Season = { "Autumn" } } },
+			{ Text = "Half the harvest goes to the rice tax. The rest, we pray over.", When = { Season = { "Autumn" } } },
+			{ Text = "A nice breeze today, sir.", When = { Weather = { "Clear" }, Season = { "Spring", "Autumn" } } },
 		},
 	},
 	VillagerEvening = {
@@ -216,14 +241,18 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 40,
 		Lines = {
-			"Good evening.",
-			"The sun's going down. Find an inn soon.",
-			"Konbanwa. Long day?",
+			"Good evening, sir.",
+			"The sun's going down. Find an inn soon, sir.",
+			"Good evening. A long day on the road?",
 			"Time for a hot bath, I'd say.",
-			"Evening. The lanterns will be lit soon.",
-			{ Text = "Get inside before the snow gets worse.", When = { Weather = { "Snow" } } },
-			{ Text = "Evening. You're soaked, friend.", When = { Weather = { "Rain" } } },
+			"Evening, sir. The lanterns will be lit soon.",
+			"There's the temple bell. Another day done.",
+			"Evening, sir. I'll be scolded if I'm late for supper.",
+			{ Text = "Get inside before the snow gets worse, sir.", When = { Weather = { "Snow" } } },
+			{ Text = "Evening, sir. You're soaked through.", When = { Weather = { "Rain" } } },
 			{ Text = "Listen to the frogs in the paddies.", When = { Season = { "Spring", "Summer" }, Weather = { "Clear" } } },
+			{ Text = "Fireflies by the river tonight, sir. Mind the kappa.", When = { Season = { "Summer" }, Weather = { "Clear" } } },
+			{ Text = "Evening. Hear the crickets? Autumn, truly.", When = { Season = { "Autumn" } } },
 		},
 	},
 	VillagerNight = {
@@ -231,13 +260,17 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 40,
 		Lines = {
-			"Out so late? Be careful.",
-			"Bandits like the dark, you know.",
+			"Out so late, sir? Be careful.",
+			"Bandits like the dark, sir.",
 			"Can't sleep either?",
-			"Keep to the lit streets, friend.",
+			"Keep to the lit streets, sir.",
 			"They say foxes walk the roads at night...",
-			{ Text = "A cold night. Don't freeze out here.", When = { Season = { "Winter" } } },
+			"Ronin drink at the crossroads at this hour. Take care, sir.",
+			"A tanuki stole my lamp oil last night. Or so I told the family.",
+			{ Text = "A cold night. Don't freeze out here, sir.", When = { Season = { "Winter" } } },
 			{ Text = "Look at those stars tonight.", When = { Weather = { "Clear" } } },
+			{ Text = "Rainy nights bring out ghosts, my grandmother said.", When = { Weather = { "Rain" } } },
+			{ Text = "Hot nights... even the mosquitoes are tired.", When = { Season = { "Summer" } } },
 		},
 	},
 
@@ -246,12 +279,15 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 40,
 		Lines = {
-			"Move along.",
-			"Keep the peace, traveler.",
+			"Move along, sir.",
+			"Keep the peace in {Village}, swordsman.",
 			"No trouble in {Village}, understood?",
-			"I've got my eye on you.",
-			"Blades stay sheathed in the village.",
+			"I have my eye on you, swordsman.",
+			"Blades stay sheathed in the village, sir.",
 			"Hm. Carry on.",
+			"Good day, sir. Mind the village rules.",
+			{ Text = "Out after dark, sir? Keep to the main street.", When = { Time = { "Night" } } },
+			{ Text = "Wet day for a patrol. Move along, sir.", When = { Weather = { "Rain" } } },
 		},
 	},
 	-- Reactions to what a player does around them. NpcTemperService says these.
@@ -260,15 +296,16 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 2,
 		Radius = 50,
 		Lines = {
-			"Whoa! Where's the fire?",
+			"Whoa! Where's the fire, sir?",
 			"Slow down, you'll knock someone over!",
-			"In a hurry, are we?",
+			"In a hurry, sir?",
 			"Careful! I nearly dropped my basket!",
 			"Running from someone, or to someone?",
-			"Hey! Watch where you're going!",
-			{ Text = "Running in the rain? You'll slip, fool.", When = { Weather = { "Rain" } } },
+			"Oi! Watch where you're going!",
+			"Mind the chickens, sir!",
+			{ Text = "Running in the rain? You'll slip, sir.", When = { Weather = { "Rain" } } },
 			{ Text = "Careful on that ice!", When = { Weather = { "Snow" } } },
-			{ Text = "Running at this hour? Something wrong?", When = { Time = { "Night" } } },
+			{ Text = "Running at this hour? Is something wrong?", When = { Time = { "Night" } } },
 		},
 	},
 	GuardRunning = {
@@ -276,11 +313,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 2,
 		Radius = 50,
 		Lines = {
-			"Hey! No running in the streets!",
-			"Slow down. What's the hurry?",
-			"Running like that makes you look guilty.",
-			"Easy there. Where are you off to?",
+			"Hold there! No running in the streets.",
+			"Slow down, sir. What's the hurry?",
+			"Running like that makes a man look guilty.",
+			"Easy there, swordsman. Where are you off to?",
 			"Mind the villagers!",
+			"Sir, walk. You'll trample someone.",
 		},
 	},
 
@@ -290,11 +328,13 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 40,
 		Lines = {
-			"Um... can I help you?",
+			"Um... can I help you, sir?",
 			"Is there something on my face?",
-			"Why are you looking at me like that?",
-			"Do I know you?",
+			"Why do you look at me like that, sir?",
+			"Have we met, sir?",
 			"You're making me nervous...",
+			"Did I give offense, sir? I'm only a humble farmer.",
+			"Sir? Is something the matter?",
 		},
 	},
 	VillagerStareWarn = {
@@ -302,10 +342,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 40,
 		Lines = {
-			"Stop staring at me!",
-			"Go bother someone else!",
-			"Keep looking and I'll call the guards.",
-			"What's your problem?!",
+			"Please, sir, stop staring at me!",
+			"Go stare at someone else, swordsman!",
+			"Keep looking and I'll call the Shinsengumi.",
+			"What do you want from me?!",
+			"I've done nothing! Stop staring!",
+			"Is a mere farmer so interesting? Leave me be!",
 		},
 	},
 	GuardStare = {
@@ -313,10 +355,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 40,
 		Lines = {
-			"Something you need?",
-			"What are you looking at?",
-			"Got business with me?",
+			"Something you need, sir?",
+			"Is there something you want, swordsman?",
+			"You have business with the Shinsengumi?",
 			"Hm? Speak up or move along.",
+			"Sir. You've been looking a while.",
+			"Eyes front, swordsman. I'm on duty.",
 		},
 	},
 	GuardStareWarn = {
@@ -324,10 +368,11 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 40,
 		Lines = {
-			"Keep staring and see what happens.",
+			"Keep staring and see what happens, swordsman.",
 			"Last warning. Eyes elsewhere.",
-			"You're testing my patience.",
-			"Do you want trouble? Because you're close.",
+			"You're testing my patience, sir.",
+			"You want trouble? You're close to it.",
+			"Sir, I must ask you to look elsewhere. Now.",
 		},
 	},
 
@@ -337,11 +382,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 40,
 		Lines = {
-			"Why are you following me?",
+			"Why are you following me, sir?",
 			"Are you following me? What do you want?",
-			"I've seen you behind me since the market. Stop it.",
-			"I have nothing for you. Leave me be.",
+			"You've been behind me since the market. Please stop.",
+			"I have nothing for you, sir. Leave me be.",
 			"Stop walking behind me like a ghost!",
+			"Sir, have I wronged you? Why do you trail me?",
 		},
 	},
 	VillagerReport = {
@@ -350,9 +396,9 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Guard! That one has been following me!",
-			"Officer, that stranger won't leave me alone!",
-			"Help! Someone's been stalking me all over the village!",
-			"Guard, please! That person keeps watching me!",
+			"Watchman, that stranger won't leave me alone!",
+			"Help! Someone's been trailing me all over the village!",
+			"Guard, please! That swordsman keeps watching me!",
 		},
 	},
 	GuardConfront = {
@@ -361,9 +407,10 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"You there. Leave the villagers alone.",
-			"I've heard you're bothering people. That stops now.",
+			"I hear you're bothering people, swordsman. That stops now.",
 			"Following honest folk around? Not in this village.",
 			"Walk away, or I'll walk you out of {Village} myself.",
+			"Sir, the people here are uneasy. Leave them be.",
 		},
 	},
 
@@ -375,8 +422,9 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"That's enough! Get away from me!",
 			"I said leave me alone!",
-			"Take that, creep!",
+			"Take that, you pest!",
 			"Back off!",
+			"Away with you! Shoo!",
 		},
 	},
 	GuardKick = {
@@ -398,9 +446,9 @@ local Lines: { [string]: Category } = {
 		Radius = 80,
 		Lines = {
 			"So you want to fight? Then draw, fool!",
-			"Steel against the watch? So be it!",
+			"Steel against the Shinsengumi? So be it!",
 			"You'll regret drawing that blade.",
-			"Finally showing your true colors.",
+			"So that is your true face. Come, then!",
 		},
 	},
 	VillagerScared = {
@@ -408,9 +456,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 1,
 		Radius = 80,
 		Lines = {
-			"A sword?! Help! He's going to kill me!",
-			"No, no, I'm sorry! Please!",
+			"A sword?! H-help! Don't kill me!",
+			"No, no, I'm sorry! Please, my lord!",
 			"Guards! He drew his sword!",
+			"M-mercy! I take it back, all of it!",
 		},
 	},
 
@@ -423,6 +472,7 @@ local Lines: { [string]: Category } = {
 			"Hmph. Strange folk these days.",
 			"Finally, some peace.",
 			"Good riddance.",
+			"The post that sticks out gets hammered down. Best I keep quiet.",
 		},
 	},
 
@@ -433,10 +483,11 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hey! What's going on here? Break it up, you two!",
+			"Oi! What's going on here? Break it up, you two!",
 			"Enough! Both of you, stop right there!",
 			"What's all this? {V}, step back!",
 			"Stop! Nobody kicks anybody on my watch. Explain.",
+			"{V}! Kicking a swordsman? Do you want to lose your head?",
 		},
 	},
 	VillagerAccuseStare = {
@@ -445,8 +496,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"This one's been staring at me for ages, like a hungry dog!",
-			"He kept staring at me! I told him to stop!",
-			"He wouldn't stop staring. What was I supposed to do?",
+			"Kept staring at me! I asked politely to stop!",
+			"Wouldn't stop staring, watchman. What was I supposed to do?",
 		},
 	},
 	VillagerAccuseFollow = {
@@ -454,9 +505,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"He's been following me all over the village! I asked him to stop!",
+			"Followed me all over the village! I asked them to stop!",
 			"This stranger followed me from the market to my door!",
-			"He was stalking me, officer! Every step I took, there he was!",
+			"Every step I took, there they were, watchman!",
 		},
 	},
 	VillagerAccuseInsult = {
@@ -464,9 +515,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"He insulted me! Called me a scarecrow, in front of everyone!",
-			"He mocked my family, officer! I won't stand for it!",
-			"He started it! He's got a filthy mouth, this one!",
+			"Called me a scarecrow, in front of everyone!",
+			"Mocked my family, watchman! I won't stand for it!",
+			"This one started it! A filthy mouth under a fine kimono!",
 		},
 	},
 	VillagerAccuseThreat = {
@@ -474,8 +525,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"He threatened me! Said he'd cut me down!",
-			"He threatened to kill me, officer! I was scared!",
+			"Threatened me! Said I'd be cut down where I stood!",
+			"Threatened to kill me, watchman! I was so scared!",
+			"Put a hand on the hilt and said I'd lose my head!",
 		},
 	},
 	GuardAsksPlayer = {
@@ -483,8 +535,8 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"And you? What do you have to say?",
-			"Well? Your side of it, stranger.",
+			"And you, sir? What do you have to say?",
+			"Well? Your side of it, swordsman.",
 			"Is that true? Speak.",
 			"Talk. What happened here?",
 		},
@@ -494,9 +546,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hm. {V}, you don't kick people for that. Go home and cool off.",
+			"Hm. {V}, you don't kick people for that. Go home and cool your head.",
 			"Is that so? {V}, keep your feet to yourself.",
-			"Kicking a traveler over that? Shame on you, {V}. Walk away, both of you.",
+			"Kicking a samurai over that? Shame on you, {V}. Count yourself lucky.",
+			"{V}, bow and go home. Sir, I ask you to let this pass.",
 		},
 	},
 	GuardDefied = {
@@ -506,7 +559,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Watch your mouth. I'm not asking twice.",
 			"Mind my business? This village IS my business.",
-			"Say that again. I dare you.",
+			"Say that again, swordsman. I dare you.",
 		},
 	},
 	GuardSilence = {
@@ -516,6 +569,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Nothing to say? Then stay out of trouble. I'll be watching you.",
 			"Silence. Figures. Move along, and don't let me see you again.",
+			"Not a word? Fine. Go, but the Shinsengumi remembers faces.",
 		},
 	},
 	VillagerGrumble = {
@@ -523,9 +577,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 50,
 		Lines = {
-			"Tch... the guards always take the stranger's side.",
+			"Tch... the Shinsengumi always takes the samurai's side.",
 			"Hmph. Fine. But I'm watching you.",
 			"Unbelievable...",
+			"Two swords, and the law bows. Of course.",
 		},
 	},
 
@@ -537,7 +592,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Save it. I saw what I saw. Apologize to {V}.",
 			"Hmph. Even so, you'll apologize to {V}. Now.",
-			"I don't believe a word. Say sorry to {V}.",
+			"I don't believe a word. Apologize to {V}.",
 		},
 	},
 	GuardRedirectApology = {
@@ -546,7 +601,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Don't apologize to me. Apologize to {V}.",
-			"Don't tell me. Tell him.",
+			"Not to me. Say it to {V}.",
 			"Good. Now say it to {V}'s face.",
 		},
 	},
@@ -556,7 +611,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Nothing to say? Then apologize to {V}.",
-			"Not a word, hm? Then you'll at least say sorry to {V}.",
+			"Not a word, hm? Then at least apologize to {V}.",
+			"Silence won't do, swordsman. Apologize to {V}.",
 		},
 	},
 	GuardChaseStart = {
@@ -564,10 +620,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 80,
 		Lines = {
-			"Hey! Get back here!",
+			"Oi! Get back here!",
 			"Running? Stop right there!",
 			"Don't you dare run from me!",
-			"Stop! In the name of the magistrate!",
+			"Stop! In the magistrate's name!",
 		},
 	},
 	GuardCatch = {
@@ -586,8 +642,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Now. What do you have to say for yourself?",
-			"Running from the watch? Explain yourself.",
-			"Well? I'm listening.",
+			"Running from the Shinsengumi? Explain yourself.",
+			"Well? I'm listening, swordsman.",
 		},
 	},
 	GuardCaughtSilent = {
@@ -596,7 +652,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Nothing to say? Then come with me.",
-			"Fine. Walk. You'll say it to {V} instead.",
+			"Fine. Follow me. You'll say it to {V} instead.",
+			"Silent, eh? Come quietly, then. {V} is waiting.",
 		},
 	},
 	GuardQuestionedSilent = {
@@ -605,7 +662,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Silence is answer enough. Come with me.",
-			"Not talking? Then you can talk to {V}. Move.",
+			"Not talking? Then talk to {V}. Follow me.",
+			"Hmph. Come quietly. You owe {V} an apology.",
 		},
 	},
 	GuardGivesUp = {
@@ -613,7 +671,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 80,
 		Lines = {
-			"Run, then! Every guard in {Village} will know your face!",
+			"Run, then! Every watchman in {Village} will know your face!",
 			"Fine! But you can't run forever!",
 			"Go on, run! We'll be waiting for you!",
 		},
@@ -626,6 +684,7 @@ local Lines: { [string]: Category } = {
 			"Keep up.",
 			"This way. Don't make me chase you again.",
 			"Stay close. I'm not done with you.",
+			"Follow me, swordsman. Not far now.",
 		},
 	},
 	GuardAmendsPrompt = {
@@ -634,8 +693,9 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Go on. Apologize to {V}.",
-			"Here he is. Say it to his face.",
+			"Here is {V}. Apologize, face to face.",
 			"Well? {V} is waiting.",
+			"A proper bow and an apology to {V}. Go on.",
 		},
 	},
 	GuardAmendsDone = {
@@ -655,6 +715,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Close enough. Off with you.",
 			"Hmph. I've heard better. Go.",
+			"A crooked bow, but a bow. Go.",
 		},
 	},
 	GuardAmendsSilent = {
@@ -664,6 +725,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Nothing? Then get out of my sight.",
 			"Not even that much? Shameful. Go.",
+			"Not a word? Your teacher should be ashamed. Go.",
 		},
 	},
 	GuardRefusedAmends = {
@@ -673,6 +735,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Then you'll learn some manners.",
 			"Wrong answer.",
+			"So be it. The hard way, then.",
 		},
 	},
 	GuardVictimGone = {
@@ -680,8 +743,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"...He's gone. Then you'll answer to me instead. Well?",
-			"No one left to apologize to. So you answer to the watch. Well?",
+			"...They're gone. Then you'll answer to me instead. Well?",
+			"No one left to apologize to. So you answer to the Shinsengumi. Well?",
+			"Gone, are they? Then the Shinsengumi hears your answer. Speak.",
 		},
 	},
 	GuardStop = {
@@ -690,8 +754,10 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"You there! Hold it.",
-			"Hey, you! A word.",
+			"Oi, you! A word.",
 			"Stop right there, traveler.",
+			"Hold there, swordsman.",
+			"Sir, a moment. I must ask you something.",
 		},
 	},
 	GuardVictimSpots = {
@@ -701,6 +767,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"You! Don't move!",
 			"Well, well. Look who it is.",
+			"You! I remember you!",
 		},
 	},
 	GuardSoughtAsk = {
@@ -708,8 +775,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"You fit the description of the one who beat {V} and mocked him on the ground. Was that you?",
-			"{V} told us about someone who looks just like you. Care to explain?",
+			"You match the one who beat {V} and mocked them in the dirt. Was that you?",
+			"{V} told us of someone who looks just like you. Care to explain?",
+			"Sir, I must ask. Were you the one who shamed {V} in the street?",
 		},
 	},
 	GuardFledAsk = {
@@ -717,8 +785,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"You're the one who ran from the watch. Explain yourself.",
+			"You're the one who ran from the Shinsengumi. Explain yourself.",
 			"I know your face. You ran from one of ours. Why?",
+			"Hold there. The Shinsengumi has been looking for you. Why did you run?",
 		},
 	},
 	GuardVictimAsk = {
@@ -728,6 +797,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Remember me? You'll answer for what you did.",
 			"Not so brave now, are you? Well?",
+			"We meet again, swordsman. Explain yourself.",
 		},
 	},
 	GuardFinalWarning = {
@@ -735,8 +805,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Enough. You're not worth my time. But every guard in {Village} will hear about you.",
-			"That's it. I'm done with you. Pray you never need the watch's help.",
+			"Enough. You're not worth my time. But every watchman in {Village} will hear of you.",
+			"That's it. I'm done with you. Pray you never need the Shinsengumi's help.",
+			"Go. But the magistrate will hear your name, swordsman.",
 		},
 	},
 	GuardCaughtSorryEscort = {
@@ -745,7 +816,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Good. Then come with me. You'll say it to {V}.",
-			"Sorry, is it? Come on, then. {V} should hear it.",
+			"Sorry, is it? Come, then. {V} should hear it.",
+			"Words are cheap. Follow me and say it to {V}.",
 		},
 	},
 	GuardCaughtSorryNoVictim = {
@@ -753,8 +825,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Good. Don't run from the watch again.",
+			"Good. Don't run from the Shinsengumi again.",
 			"Hmph. Next time, stop when I tell you to.",
+			"Very well. Run from us again and it won't end with words.",
 		},
 	},
 	GuardExplainBelieved = {
@@ -764,6 +837,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"...Fine. Next time, come to us instead of running.",
 			"Hm. Maybe. Go, but don't make me chase you again.",
+			"Very well, I believe you. This time. Go.",
 		},
 	},
 	GuardExplainRejected = {
@@ -772,7 +846,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Save it. Come with me.",
-			"Excuses. Walk.",
+			"Excuses. Follow me.",
+			"A tanuki tells better tales. Come along.",
 		},
 	},
 	GuardInsulted = {
@@ -782,7 +857,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Watch your mouth!",
 			"Say that again!",
-			"You've got some nerve.",
+			"You've got some nerve, swordsman.",
 		},
 	},
 	GuardLieBelieved = {
@@ -791,8 +866,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Hm. My mistake. Move along.",
-			"...Alright. You can go.",
-			"Sorry for the trouble, then.",
+			"...Very well. You may go.",
+			"Forgive the trouble, sir.",
 		},
 	},
 	GuardLieCaught = {
@@ -801,8 +876,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Liar. Come with me.",
-			"Don't lie to me. Walk.",
-			"You're a bad liar. Move.",
+			"Don't lie to me. Follow me.",
+			"You're a poor liar, swordsman. Move.",
 		},
 	},
 	GuardLieCaughtWanted = {
@@ -812,6 +887,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Save your stories. I know that face!",
 			"Liar! You're coming with me, one way or another!",
+			"Every watchman knows your face! Come quietly!",
 		},
 	},
 	GuardLieToVictim = {
@@ -821,6 +897,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Don't you lie to my face!",
 			"I was THERE, you fool!",
+			"Lie to the one you wronged? Shameless!",
 		},
 	},
 	GuardExcuseBelieved = {
@@ -830,6 +907,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"If that's true... go. But I'll be watching you.",
 			"Hmph. Could be. Stay out of trouble.",
+			"Even monkeys fall from trees. Go, and mind yourself.",
 		},
 	},
 	GuardExcuseRejected = {
@@ -837,8 +915,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Then you can tell him yourself. Come.",
-			"Tell it to {V}. Walk.",
+			"Then you can tell {V} yourself. Come.",
+			"Tell it to {V}. Follow me.",
+			"Save the story for {V}. Follow me.",
 		},
 	},
 	GuardConfessEscort = {
@@ -848,6 +927,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"At least you're honest. Come with me; you'll apologize to {V}.",
 			"Honest, at least. Then come and say it to {V}.",
+			"Good. Follow me, and apologize to {V} properly.",
 		},
 	},
 	GuardConfessToVictim = {
@@ -857,6 +937,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Then say it. Properly.",
 			"Go on, then. I'm listening.",
+			"Bow, and say it properly.",
 		},
 	},
 	GuardConfessNoVictim = {
@@ -864,8 +945,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"There's no one left to apologize to. Pay your respects at the temple, and stay out of trouble.",
+			"There's no one left to apologize to. Pray at the temple, and stay out of trouble.",
 			"Regret won't fix it. But it's a start. Go, and don't come back the same.",
+			"Light incense for what you did, and walk straighter from now on.",
 		},
 	},
 	GuardConfessFled = {
@@ -873,8 +955,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Honest, at least. Don't run from the watch again.",
+			"Honest, at least. Don't run from the Shinsengumi again.",
 			"Hmph. Fine. Next time, stop when you're told.",
+			"Owning it is a start. Don't make me chase you again.",
 		},
 	},
 	GuardDefyWanted = {
@@ -884,6 +967,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Then you'll answer to my blade!",
 			"So be it. Draw!",
+			"Then we do this the hard way!",
 		},
 	},
 	GuardAcknowledges = {
@@ -893,7 +977,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"I'll keep an eye out.",
 			"Leave it to me.",
-			"Understood. If I see him, he'll answer for it.",
+			"Understood. If I see them, they'll answer for it.",
 		},
 	},
 	GuardGrudgeRise = {
@@ -903,6 +987,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Ugh... I'll remember your face...",
 			"This isn't over...",
+			"Ngh... the magistrate will hear of this...",
 		},
 	},
 	VillagerGrudgeRise = {
@@ -910,8 +995,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 50,
 		Lines = {
-			"Oh, my back... the guards will hear about this.",
+			"Oh, my back... the Shinsengumi will hear about this.",
 			"Ugh... you'll see...",
+			"Samurai or not... this isn't right...",
 		},
 	},
 	GuardReportsHumiliation = {
@@ -919,8 +1005,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Keep your eyes open. {Who} beat me and mocked me in the street. Last seen {Direction} of here.",
+			"Eyes open. {Who} beat me and mocked me in the street. Went {Direction}.",
 			"Watch for {Who}. Knocked me down and laughed at me. Went {Direction}.",
+			"{Who} shamed me before the whole street. Last seen {Direction} of here.",
 		},
 	},
 	VillagerReportsHumiliation = {
@@ -928,8 +1015,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 50,
 		Lines = {
-			"Officer! {Who} knocked me down and laughed at me! He went {Direction}!",
+			"Watchman! {Who} knocked me down and laughed at me! Went {Direction}!",
 			"Please, help! {Who} beat me and mocked me! Last I saw, {Direction} of here.",
+			"Guard! {Who} shamed me in the dirt! That way, {Direction}!",
 		},
 	},
 
@@ -939,8 +1027,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"{V} says you've been staring him down. What's that about?",
+			"{V} says you've been staring them down. What's that about?",
 			"Leering at the villagers? {V} told me. Well?",
+			"Sir, {V} says your stare frightened them. Explain.",
 		},
 	},
 	GuardReportFollow = {
@@ -948,8 +1037,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"{V} says you've been following him around. Explain yourself.",
+			"{V} says you've been following them around. Explain yourself.",
 			"Shadowing the villagers? {V} is scared stiff. Well?",
+			"Sir, {V} says you trailed them through the village. Why?",
 		},
 	},
 	GuardReportInsult = {
@@ -957,8 +1047,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"{V} says you've been insulting him. Is that true?",
+			"{V} says you've been insulting them. Is that true?",
 			"Mouthing off at the villagers? {V} told me everything. Well?",
+			"Hold there, swordsman. {V} says you shamed them. Speak.",
 		},
 	},
 	GuardReportThreat = {
@@ -966,8 +1057,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"{V} says you threatened him. Is that true?",
+			"{V} says you threatened them. Is that true?",
 			"Threatening the villagers? On my watch? Speak.",
+			"Sir, {V} says you spoke of cutting them down. Explain.",
 		},
 	},
 	GuardDismissesReport = {
@@ -977,7 +1069,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Hm. {V} does exaggerate. Off with you.",
 			"Fine. I'll tell {V} to calm down. Move along.",
-			"Sounds like a misunderstanding. Keep your distance from {V} anyway.",
+			"A misunderstanding, it seems. Keep your distance from {V} anyway.",
 		},
 	},
 
@@ -988,7 +1080,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Need a hand?",
-			"Want me to take him?",
+			"Shall I take this one?",
 			"Hold on, I'm coming!",
 		},
 	},
@@ -997,8 +1089,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Yes! Take him!",
+			"Yes! Together!",
 			"Help me with this one!",
+			"Flank them! Now!",
 		},
 	},
 	GuardRefuseHelp = {
@@ -1007,8 +1100,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Stay back! This one's mine.",
-			"Don't interfere. I'll handle him myself.",
-			"Back off! This is between him and me.",
+			"Don't interfere. I'll handle this myself.",
+			"Back off! This is between us.",
 		},
 	},
 	GuardWatchFight = {
@@ -1027,7 +1120,7 @@ local Lines: { [string]: Category } = {
 		Radius = 70,
 		Lines = {
 			"That's enough! It's over!",
-			"He's down! It's over!",
+			"Down! It's over!",
 			"Enough! The fight is done!",
 		},
 	},
@@ -1036,7 +1129,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 70,
 		Lines = {
-			"Back off! He's down!",
+			"Back off! The man is down!",
 			"Touch him and you'll answer to me!",
 			"Not one step closer!",
 		},
@@ -1079,7 +1172,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Guard! That stranger keeps staring at me!",
-			"Officer, that one won't stop watching me!",
+			"Watchman, that one won't stop watching me!",
+			"Guard, please! That swordsman stares like a hawk at a mouse!",
 		},
 	},
 	VillagerReportFollow = {
@@ -1088,7 +1182,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Guard! That one has been following me!",
-			"Help! Someone's been stalking me all over the village!",
+			"Help! Someone's been trailing me all over the village!",
+			"Watchman, that swordsman follows me everywhere!",
 		},
 	},
 	VillagerReportInsult = {
@@ -1096,8 +1191,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer! That stranger has been insulting me!",
-			"Guard, that one won't stop mouthing off at me!",
+			"Watchman! That stranger has been insulting me!",
+			"Guard, that one won't stop mocking me!",
+			"Watchman, I was shamed in front of the whole street!",
 		},
 	},
 	VillagerReportThreaten = {
@@ -1106,7 +1202,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Guard! That stranger threatened me!",
-			"Officer, help! That one said they'd cut me down!",
+			"Watchman, help! That one said I'd be cut down!",
 			"Guard, please! I was threatened, right over there!",
 		},
 	},
@@ -1115,7 +1211,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer, you see that? Staring at me like that!",
+			"Watchman, you see that? Staring at me like that!",
+			"Guard! Look how that one glares at me!",
+			"Watchman, please. That stare frightens me.",
 		},
 	},
 	VillagerCallsGuardFollow = {
@@ -1123,7 +1221,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer! This one keeps following me!",
+			"Watchman! This one keeps following me!",
+			"Guard! Look, right behind me again!",
+			"Watchman, please, this one won't stop trailing me!",
 		},
 	},
 	VillagerCallsGuardInsult = {
@@ -1131,8 +1231,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer, did you hear what he said to me?!",
-			"You heard that, didn't you, officer?",
+			"Watchman, did you hear what was said to me?!",
+			"You heard that, didn't you, watchman?",
+			"Guard! You heard that insult with your own ears!",
 		},
 	},
 	VillagerCallsGuardThreaten = {
@@ -1140,8 +1241,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer! You heard that! He threatened me!",
-			"Officer, he wants to cut me down! Do something!",
+			"Watchman! You heard that! I was threatened!",
+			"Guard, that one wants to cut me down! Do something!",
+			"Watchman, the hand went to the hilt! You saw it!",
 		},
 	},
 	VillagerFlees = {
@@ -1152,6 +1254,7 @@ local Lines: { [string]: Category } = {
 			"Somebody help!",
 			"Stay away from me!",
 			"Help! Help!",
+			"Kami save me!",
 		},
 	},
 
@@ -1163,6 +1266,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Alright, that's enough staring.",
 			"I saw that. Stop right there.",
+			"Hold there, swordsman. Leave them be.",
 		},
 	},
 	GuardHeardFollow = {
@@ -1170,8 +1274,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"I've been watching you trail him. Stop.",
+			"I've been watching you trail them. Stop.",
 			"Enough of that. Stay where you are.",
+			"Hold there. Why do you shadow that villager?",
 		},
 	},
 	GuardHeardInsult = {
@@ -1181,6 +1286,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"I heard that. Stay right there.",
 			"Mind your tongue! I'm right here.",
+			"Hold there, swordsman. Words can wound too.",
 		},
 	},
 	GuardHeardThreat = {
@@ -1190,6 +1296,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Threats? Right in front of me? Don't move.",
 			"I heard every word. Stay right there!",
+			"Hand off the hilt, swordsman! Don't move!",
 		},
 	},
 	GuardHeardAsk = {
@@ -1210,9 +1317,11 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"How rude...",
-			"Did you hear how he spoke to {V}?",
+			"Did you hear how {V} was spoken to?",
 			"Some people have no manners.",
 			"Tch. Leave {V} alone.",
+			"Poor {V}... best not to get involved.",
+			"Shh. Don't stare, or we're next.",
 		},
 	},
 	VillagerOverhearsThreaten = {
@@ -1220,9 +1329,11 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 4,
 		Radius = 50,
 		Lines = {
-			"Did he just threaten {V}?!",
-			"Someone call the guards!",
-			"Gods, he's dangerous...",
+			"Did that swordsman just threaten {V}?!",
+			"Someone call the Shinsengumi!",
+			"Kami preserve us, that one's dangerous...",
+			"Poor {V}... a samurai can cut a commoner down and walk away.",
+			"Don't look. Don't look, or we're next.",
 		},
 	},
 	VillagerOverhearsInsultGuard = {
@@ -1230,9 +1341,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 4,
 		Radius = 50,
 		Lines = {
-			"Is he mad? Mocking the watch...",
-			"He'll end up in a cell talking like that.",
-			"Insulting a guard? Bold.",
+			"Mad? Mocking the Shinsengumi like that...",
+			"Talk like that ends in the magistrate's lockup.",
+			"Insulting a watchman? Bold... or foolish.",
+			"The post that sticks out gets hammered down.",
 		},
 	},
 	VillagerOverhearsThreatenGuard = {
@@ -1240,8 +1352,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 4,
 		Radius = 50,
 		Lines = {
-			"He threatened a guard! He's out of his mind!",
+			"Threatening a watchman! Out of their mind!",
 			"Oh no, this is going to get ugly...",
+			"Namu Amida Butsu... there's going to be blood.",
 		},
 	},
 	GuardOverhearsInsult = {
@@ -1249,9 +1362,10 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 50,
 		Lines = {
-			"Hey! Leave the villagers be.",
-			"Watch your mouth, stranger.",
+			"Oi! Leave the villagers be.",
+			"Watch your mouth, swordsman.",
 			"That's enough. Move along.",
+			"Sir, a samurai should have better words than those.",
 		},
 	},
 	GuardOverhearsInsultGuard = {
@@ -1261,6 +1375,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Talk to him like that again and you deal with me too.",
 			"Careful. He's not alone.",
+			"Insult one of the Shinsengumi, insult us all, swordsman.",
 		},
 	},
 	GuardOverhearsThreatenGuard = {
@@ -1268,8 +1383,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 50,
 		Lines = {
-			"Threatening the watch? I'm right here, fool.",
+			"Threatening the Shinsengumi? I'm right here, fool.",
 			"Lay a finger on him and you'll regret it.",
+			"Hand off that hilt, swordsman. There are two of us.",
 		},
 	},
 
@@ -1279,9 +1395,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 70,
 		Lines = {
-			"Hey! Where do you think you're going?!",
+			"Oi! Where do you think you're going?!",
 			"Oh no you don't! Get back here!",
-			"Running? Big mistake!",
+			"Running? You'll regret that!",
 		},
 	},
 	GuardRelaysFled = {
@@ -1299,8 +1415,8 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Word from the others: {Who} ran from the watch, headed {Direction}. Keep an eye out.",
-			"Heads up. {Who} is dodging the watch. Went {Direction}, last anyone saw.",
+			"Word from the others: {Who} ran from the Shinsengumi, headed {Direction}. Keep an eye out.",
+			"Mark this. {Who} is dodging the Shinsengumi. Went {Direction}, last anyone saw.",
 			"Pass it on: {Who} ran from one of ours. Stop them on sight.",
 		},
 	},
@@ -1314,6 +1430,7 @@ local Lines: { [string]: Category } = {
 			"No. Say it properly. Like you mean it.",
 			"That wasn't an apology. Again.",
 			"Look {V} in the eye and say it right.",
+			"A proper bow, swordsman. Again.",
 		},
 	},
 	GuardRedoMock = {
@@ -1322,8 +1439,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Is that what passes for an apology where you're from? Again.",
-			"Ha. My grandmother apologizes better. Try again.",
-			"Mumbling won't cut it. Once more, with feeling.",
+			"Ha. My grandmother bows deeper than that. Try again.",
+			"Mumbling won't do. Once more, from the heart.",
 		},
 	},
 	GuardRedoLastChance = {
@@ -1371,7 +1488,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Insulting him right in front of me? You've got some nerve.",
+			"Insulting them right in front of me? You've got some nerve.",
 			"That's it. I've heard enough out of you.",
 			"You came to apologize, not to make it worse!",
 		},
@@ -1394,7 +1511,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Well. That's more like it. We're done here.",
-			"Hm. Said it to his face. Good. Off with you.",
+			"Hm. Said it to their face. Good. Off with you.",
 			"That settles it, then. Behave yourself.",
 		},
 	},
@@ -1404,7 +1521,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Yes. It is. Apologize.",
-			"Don't look at me. Look at him, and say it.",
+			"Don't look at me. Look at them, and say it.",
 			"We're not forgetting anything. Go on.",
 		},
 	},
@@ -1417,7 +1534,10 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Oh, {P}! Come, join us.",
 			"{P}! Good timing, we were just talking.",
-			"Ah, {P}. Pull up a spot.",
+			"Ah, {P}. Come, sit a while with us.",
+			"{P}! We were arguing about the rice tax. Settle it for us.",
+			"Ah, {P}! Come, the tea is still warm.",
+			"{P}, welcome! Have you eaten yet?",
 		},
 	},
 	InterruptWelcomePartner = {
@@ -1426,8 +1546,11 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Good to see you.",
-			"Hello again!",
+			"Welcome back, sir!",
 			"Ha, the more the merrier.",
+			"Come, come. Any friend of ours.",
+			"Good day, sir. Don't mind our gossip.",
+			"Ah, a welcome face.",
 		},
 	},
 	InterruptPolite = {
@@ -1435,9 +1558,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hm? Yes? Can I help you?",
-			"Oh. Did you need something?",
+			"Hm? Yes, sir? Can I help you?",
+			"Oh. Did you need something, sir?",
 			"Pardon? Were you looking for me?",
+			"Ah, forgive me, sir. I didn't see you there.",
+			"Yes, sir? How may a humble villager help you?",
+			"Oh! Excuse us, sir. Is there something you need?",
 		},
 	},
 	InterruptPartnerLeaves = {
@@ -1448,6 +1574,9 @@ local Lines: { [string]: Category } = {
 			"I'll leave you to it.",
 			"We'll talk later, {N}.",
 			"I should get going anyway.",
+			"My family expects me. Later, {N}.",
+			"The paddies won't weed themselves. Later, {N}.",
+			"I'll be at the well if you need me, {N}.",
 		},
 	},
 	InterruptCurious = {
@@ -1456,8 +1585,11 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Hm? Can I help you, stranger?",
-			"Oh? And who might you be?",
-			"Yes? Something on your mind?",
+			"Oh? And who might you be, sir?",
+			"Yes? Something on your mind, sir?",
+			"Two swords... you're not from around here, are you?",
+			"A traveler? We don't see many new faces in {Village}.",
+			"Oh? Come from Kyoto, sir?",
 		},
 	},
 	InterruptCuriousPartner = {
@@ -1466,8 +1598,11 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Who's this, {N}?",
-			"A friend of yours?",
-			"Don't mind me. I'm just curious.",
+			"A friend of yours, {N}?",
+			"Don't mind me. I'm only curious.",
+			"{N}, do you know this samurai?",
+			"Where do you suppose this one's from, {N}?",
+			"Ooh, a samurai. Mind your manners, {N}.",
 		},
 	},
 	InterruptAnnoyed = {
@@ -1475,9 +1610,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Excuse me, we were talking here.",
+			"Excuse me, sir, we were talking here.",
 			"Do you mind? We were in the middle of something.",
-			"Ever heard of waiting your turn?",
+			"Even a samurai can wait a moment, surely.",
+			"Sir, a word is polite before you barge in.",
+			"Can't two people talk in peace anymore?",
+			"Hmph. Yes, sir? What is it?",
 		},
 	},
 	InterruptAnnoyedPartner = {
@@ -1488,6 +1626,9 @@ local Lines: { [string]: Category } = {
 			"Rude.",
 			"Some people have no manners.",
 			"Tch. Go on, then. Say what you want.",
+			"Let it go. Not worth the trouble.",
+			"Careful. That one wears two swords.",
+			"Hmph. The samurai hasn't eaten, yet he picks his teeth.",
 		},
 	},
 	InterruptHushed = {
@@ -1495,9 +1636,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"...Speak of the devil.",
+			"...We were just talking about you, sir.",
 			"Shh. That's the one.",
-			"...We were just talking about you.",
+			"...Ah. Sir. We were only talking about the weather.",
+			"...Ah, sir. Lovely day, isn't it? Lovely.",
+			"Not a word more. That's them.",
+			"Hm? Oh, nothing, sir. Village gossip.",
 		},
 	},
 	InterruptPartnerNervous = {
@@ -1508,6 +1652,9 @@ local Lines: { [string]: Category } = {
 			"I-I should go. Good luck, {N}.",
 			"I'm not getting mixed up in this.",
 			"Don't look at me. I'm leaving.",
+			"Sorry, {N}. My five-family group blames me for enough already.",
+			"{N}, bow low and say nothing. I'm off.",
+			"I hear my mother calling. Later, {N}.",
 		},
 	},
 	InterruptCold = {
@@ -1518,6 +1665,9 @@ local Lines: { [string]: Category } = {
 			"What do you want?",
 			"Oh. It's you.",
 			"We were having a nice talk. Until now.",
+			"You again, swordsman. What is it?",
+			"Say your piece and go.",
+			"Hmph. Whatever it is, the answer is no.",
 		},
 	},
 	InterruptGuard = {
@@ -1525,9 +1675,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Something to report, citizen?",
-			"Hm? Need the watch?",
+			"Something to report, sir?",
+			"Hm? Need the Shinsengumi?",
 			"Make it quick. We're on duty.",
+			"Speak, swordsman. What's the matter?",
+			"Sir? Is there trouble?",
+			"State your business with the Shinsengumi.",
 		},
 	},
 	InterruptGuardPartner = {
@@ -1538,6 +1691,9 @@ local Lines: { [string]: Category } = {
 			"I'll keep an eye on this one.",
 			"Go on. We're listening.",
 			"Hm. Let's hear it.",
+			"Careful. Watch the hands.",
+			"I'll check the road while you deal with it.",
+			"Hmph. Another wandering swordsman.",
 		},
 	},
 
@@ -1578,7 +1734,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hm. Must be mistaken. Move along.",
+			"Hm. I must be mistaken. Move along.",
 			"...Maybe not. My mistake.",
 			"Could've sworn... Never mind. Go on.",
 		},
@@ -1589,8 +1745,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"No... it IS you. You ran from me! Why?",
-			"Don't play dumb. I chased you through the streets. Explain.",
-			"Oh, I remember now. You've got some explaining to do.",
+			"Don't play the fool. I chased you through the streets. Explain.",
+			"Oh, I remember now. You have some explaining to do.",
 		},
 	},
 	GuardRecogAdmit = {
@@ -1600,6 +1756,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"At least you're honest. You still owe {V} an apology. Come.",
 			"Good. Now come with me and make it right with {V}.",
+			"Honest, at least. Follow me. {V} is still owed an apology.",
 		},
 	},
 	GuardRecogAdmitNoVictim = {
@@ -1607,8 +1764,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hmph. At least you own it. Don't run from the watch again.",
+			"Hmph. At least you own it. Don't run from the Shinsengumi again.",
 			"Honest, at least. Next time, stand your ground.",
+			"Fall seven times, rise eight. Just don't run again.",
 		},
 	},
 
@@ -1620,7 +1778,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Threaten me, will you? Take that!",
 			"Here's what I think of your threats!",
-			"You picked the wrong one!",
+			"You picked the wrong farmer!",
 		},
 	},
 	VillagerUnfreezes = {
@@ -1629,8 +1787,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"...They're gone. I have to tell someone.",
-			"Th-the guards. I need the guards...",
-			"Gods... I need to find a guard.",
+			"Th-the Shinsengumi. I need the Shinsengumi...",
+			"Kami... I need to find a guard.",
 		},
 	},
 	VillagerSpreadsWord = {
@@ -1640,7 +1798,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Everyone! That stranger just threatened me!",
 			"Did you all see that? Remember that face!",
-			"Mark my words, everyone will know what you did!",
+			"Mark my words, the whole village will know what you did!",
 		},
 	},
 	VillagerAppeases = {
@@ -1649,8 +1807,9 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Please, no trouble. I'm going, I'm going...",
-			"Sorry, sorry! I'll stay out of your way!",
-			"Forget I said anything. Good day!",
+			"Sorry, sorry! I'll stay out of your way, my lord!",
+			"Forget I said anything. Good day, sir!",
+			"A thousand pardons, sir! A mere farmer meant nothing by it!",
 		},
 	},
 	VillagerDefends = {
@@ -1658,9 +1817,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 4,
 		Radius = 50,
 		Lines = {
-			"Hey! Leave him alone!",
+			"Oi! Leave them alone!",
 			"Pick on someone your own size!",
-			"That's enough out of you, stranger!",
+			"That's enough out of you, swordsman!",
+			"Two swords, and you bully farmers? Shameful!",
+			"We may be humble folk, but we have our pride!",
+			"Go on, swordsman. The whole street is watching.",
 		},
 	},
 	VillagerOverhearsScared = {
@@ -1669,8 +1831,11 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"I don't want any part of this...",
-			"Gods, let's get away from here.",
-			"Don't look at him, just keep walking...",
+			"Kami, let's get away from here.",
+			"Don't look at that one, just keep walking...",
+			"Eyes down. A samurai's temper is no joke.",
+			"Namu Amida Butsu... let it pass us by.",
+			"My cousin was cut down for less. Walk.",
 		},
 	},
 
@@ -1681,9 +1846,12 @@ local Lines: { [string]: Category } = {
 		Radius = 70,
 		Urgent = true,
 		Lines = {
-			"He's drawn a sword! Guards!",
-			"A blade! Someone get the watch!",
-			"Gods, he's armed! Run!",
+			"A sword's drawn! Guards!",
+			"A blade! Someone get the Shinsengumi!",
+			"Kami save us, he's armed! Run!",
+			"Steel in the street! Run!",
+			"The swordsman drew! Get inside!",
+			"Hide! Someone's going to be cut down!",
 		},
 	},
 	VillagerReportSword = {
@@ -1693,8 +1861,8 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"Guard! Someone's waving a sword around back there!",
-			"Officer, a stranger drew his blade, over there!",
-			"Please, hurry! There's a man with a sword!",
+			"Watchman, a stranger drew a blade, over there!",
+			"Please, hurry! A swordsman has steel drawn!",
 		},
 	},
 	GuardSwordAlert = {
@@ -1717,6 +1885,7 @@ local Lines: { [string]: Category } = {
 			"Lower your weapon. Now.",
 			"Sheathe that blade, or I'll make you.",
 			"Put the sword away. I won't ask twice.",
+			"Swordsman! Steel back in the scabbard. Now.",
 		},
 	},
 	GuardWeaponLowered = {
@@ -1737,7 +1906,8 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"Someone said you were waving a blade around. Keep it sheathed.",
-			"Heard you drew a sword. Not in this village, understand?",
+			"I hear you drew a sword. Not in this village, understand?",
+			"Sir, word is your blade was out. Keep it in its scabbard here.",
 		},
 	},
 	GuardDrawsOnYou = {
@@ -1760,8 +1930,9 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"W-what are you?! Stay away!",
-			"Gods preserve me... RUN!",
-			"D-don't kill me! Please!",
+			"Kami preserve me... RUN!",
+			"D-don't kill me! Please, my lord!",
+			"A d-demon! An oni in a man's skin!",
 		},
 	},
 	VillagerEgoFreeze = {
@@ -1782,8 +1953,9 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"F-forgive me! I meant no offense!",
-			"Please, I beg your pardon! I'll go!",
-			"M-my apologies, honored one!",
+			"Please, I beg your pardon, my lord! I'll go!",
+			"M-my deepest apologies, honored sir!",
+			"My forehead to the dirt, my lord! Forgive me!",
 		},
 	},
 	VillagerEgoGossip = {
@@ -1794,7 +1966,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"W-what kind of monster are you?!",
 			"N-nobody will believe this...",
-			"Gods... I have to get away!",
+			"Kami... I have to get away!",
 		},
 	},
 	VillagerEgoStoic = {
@@ -1836,8 +2008,9 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"What... what is that feeling?",
-			"Gods, the air's gone heavy...",
-			"Don't look at him. Don't look at him.",
+			"Kami, the air's gone heavy...",
+			"Don't look at them. Don't look at them.",
+			"Like standing before a tiger...",
 		},
 	},
 	GuardEgoTerrified = {
@@ -1848,7 +2021,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"I-I didn't see anything! Forget it, all of it!",
 			"Stay back! I-it's nothing, you're free to go!",
-			"Gods... no, no, I'm not paid enough for this!",
+			"Kami... no, no, not for three bales of rice a year!",
 		},
 	},
 	GuardEgoShaken = {
@@ -1870,7 +2043,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Huh. Impressive. Now, where were we?",
 			"Quite the presence. Doesn't change a thing, though.",
-			"Not bad. Still the law here.",
+			"Not bad. Still, the law is the law here.",
 		},
 	},
 	GuardEgoUnmoved = {
@@ -1893,6 +2066,7 @@ local Lines: { [string]: Category } = {
 			"Ha! Is that all? I've seen children glare harder.",
 			"You call that killing intent? Pathetic.",
 			"Puffing yourself up won't save you.",
+			"A frog in a well thinks it's a dragon.",
 		},
 	},
 	GuardEgoChallenge = {
@@ -1914,7 +2088,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"So you do have a spine. Come on!",
 			"Finally. Let's see what you've got!",
-			"You asked for it. En garde!",
+			"You asked for it. Draw and come!",
 		},
 	},
 
@@ -1927,7 +2101,9 @@ local Lines: { [string]: Category } = {
 			"A fight! Look, over there!",
 			"Stand back, stand back! They're going at it!",
 			"My coin's on the tall one.",
-			"Gods, someone's going to get hurt...",
+			"Kami, someone's going to get hurt...",
+			"Better than the Bon dances!",
+			"Not so close, you'll lose an ear!",
 		},
 	},
 	GuardWatchesFight = {
@@ -1949,7 +2125,7 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"Ow! What was that for?!",
-			"Hey! You kicked me!",
+			"Oi! You kicked me!",
 			"Ugh! Are you mad?!",
 		},
 	},
@@ -1970,7 +2146,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Urgent = true,
 		Lines = {
-			"You just kicked an officer of the watch.",
+			"You just kicked a man of the Shinsengumi.",
 			"That was a mistake.",
 			"Did you just... kick me?",
 		},
@@ -1991,10 +2167,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 2,
 		Radius = 50,
 		Lines = {
-			"Hey! Why'd you kick {V}?!",
+			"Oi! Why'd you kick {V}?!",
 			"What's wrong with you?!",
 			"Leave {V} alone, you brute!",
-			"Did you see that? He just kicked {V}!",
+			"Did you see that? {V} just got kicked!",
+			"Kicking {V} like a stray dog? Shameful!",
+			"Someone fetch the Shinsengumi! {V} was kicked!",
 		},
 	},
 	VillagerAccuseKick = {
@@ -2002,9 +2180,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"He kicked me! Out of nowhere!",
-			"This one kicked me, officer. For nothing!",
-			"He kicked me like a stray dog!",
+			"Kicked me! Out of nowhere!",
+			"This one kicked me, watchman. For nothing!",
+			"Kicked me like a stray dog!",
 		},
 	},
 	VillagerCallsGuardKick = {
@@ -2013,8 +2191,9 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Urgent = true,
 		Lines = {
-			"Guard! He just kicked me!",
-			"Officer! You saw that, he kicked me!",
+			"Guard! I was just kicked!",
+			"Watchman! You saw that, I was kicked!",
+			"Guard! That swordsman kicked me!",
 		},
 	},
 	VillagerReportKick = {
@@ -2022,9 +2201,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Officer! A stranger kicked me, back there!",
+			"Watchman! A stranger kicked me, back there!",
 			"Guard, someone just kicked me for no reason!",
-			"Please, sir, a man kicked me! He's over there!",
+			"Please, sir, a swordsman kicked me! Over there!",
 		},
 	},
 	GuardReportKick = {
@@ -2034,7 +2213,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Word is you kicked one of the villagers. Explain yourself.",
 			"Someone says you kicked them. Well?",
-			"Kicking folk in the street now? What's your story?",
+			"Kicking folk in the street now? What's your story, swordsman?",
 		},
 	},
 	GuardHeardKick = {
@@ -2055,7 +2234,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"You kicked {V}. Apologize. Now.",
-			"No excuses. Say you're sorry to {V}, right now.",
+			"No excuses. Apologize to {V}, right now.",
 			"I saw it with my own eyes. Apologize to {V}.",
 		},
 	},
@@ -2065,7 +2244,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"You kicked {V}. Follow me, you're going to apologize.",
-			"{V} told me what you did. Come with me and make it right.",
+			"{V} told me what you did. Follow me and make it right.",
 			"Kicking people, are we? Follow me. You owe {V} an apology.",
 		},
 	},
@@ -2077,8 +2256,20 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"Well, I should get back to work.",
-			"Look at the time. I have things to do.",
-			"Anyway. Take care of yourself.",
+			"Look at the sun. I have things to do.",
+			"Anyway. Take care of yourself, sir.",
+			"The headman wants the ditches dug by dusk. I must go.",
+			"Forgive me, sir. My rice is calling.",
+			"A farmer's work never ends. Good day, sir.",
+			"I mustn't keep you, sir. Safe travels.",
+			{ Text = "The morning won't last. Back to the paddies.", When = { Time = { "Morning" } } },
+			{ Text = "Supper's waiting. Good evening, sir.", When = { Time = { "Evening" } } },
+			{ Text = "It's late. Off to bed with me. Mind the dark, sir.", When = { Time = { "Night" } } },
+			{ Text = "I'd best get out of this rain. Good day, sir.", When = { Weather = { "Rain" } } },
+			{ Text = "My toes are freezing. Back to the hearth for me.", When = { Weather = { "Snow" } } },
+			{ Text = "Planting waits for no one. Good day, sir.", When = { Season = { "Spring" } } },
+			{ Text = "Bon is coming and nothing's ready. Excuse me, sir!", When = { Season = { "Summer" } } },
+			{ Text = "The harvest won't bring itself in. Excuse me, sir.", When = { Season = { "Autumn" } } },
 		},
 	},
 	GuardWrapUp = {
@@ -2088,6 +2279,12 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"That's enough chatter. I'm on duty.",
 			"Move along now. I have a village to watch.",
+			"My round isn't done. Good day, sir.",
+			"Enough talk. Keep out of trouble, swordsman.",
+			"The magistrate doesn't pay me to gossip. Move along.",
+			"I must get back to my post. Mind yourself.",
+			{ Text = "The night watch calls. Keep to the lit streets.", When = { Time = { "Night" } } },
+			{ Text = "A wet patrol awaits. Mind yourself, sir.", When = { Weather = { "Rain" } } },
 		},
 	},
 
@@ -2099,11 +2296,16 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"{P}! Good to see you again.",
 			"Ah, {P}! How have you been?",
-			"Morning, {P}!",
+			"{P}! You look well.",
+			"{P}! Come by the teahouse later?",
+			"{P}! Stay out of trouble, eh?",
+			"We made too much rice again, {P}. Come eat with us.",
 			{ Text = "Morning, {P}! Sleep well?", When = { Time = { "Morning" } } },
 			{ Text = "Evening, {P}. Heading home?", When = { Time = { "Evening" } } },
-			"Hey, {P}! Come by the teahouse later?",
-			"{P}! Stay out of trouble, eh?",
+			{ Text = "{P}! Out late again? Mind the foxes.", When = { Time = { "Night" } } },
+			{ Text = "{P}! Come under the eaves, you'll catch cold.", When = { Weather = { "Rain" } } },
+			{ Text = "{P}! Brr, come warm your hands at our hearth.", When = { Weather = { "Snow" } } },
+			{ Text = "{P}! Will you dance with us at Bon?", When = { Season = { "Summer" } } },
 		},
 	},
 	VillagerGreetKnown = {
@@ -2114,6 +2316,11 @@ local Lines: { [string]: Category } = {
 			"Oh, {P}. Hello.",
 			"{P}. Good day.",
 			"Ah, it's you, {P}.",
+			"Good day to you, {P}.",
+			"Back again, {P}? Welcome.",
+			"Ah, {P}. The road treated you kindly, I hope.",
+			{ Text = "Morning, {P}.", When = { Time = { "Morning" } } },
+			{ Text = "Evening, {P}.", When = { Time = { "Evening" } } },
 		},
 	},
 	VillagerGreetCold = {
@@ -2124,18 +2331,592 @@ local Lines: { [string]: Category } = {
 			"Hmph.",
 			"You again.",
 			"...",
-			"Keep walking.",
+			"Keep walking, swordsman.",
 			"Don't bother me today.",
+			"I've nothing to say to you.",
+			"Hmph. Go on, then.",
 		},
 	},
+	-- What happens in the street now and then (VillageEventService)
+	HelpHail = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Calm",
+		Lines = {
+			"Wait! Wait, please!",
+			"You there! A moment!",
+			"Hello? Swordsman? Over here!",
+			"Oh, good, someone with two free hands!",
+		},
+	},
+	HelpAsk = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 50,
+		Tone = "Calm",
+		Lines = {
+			"Forgive me for stopping you. Could you help me with something?",
+			"I've asked three people already. Would you help me?",
+			"I hate to ask, but I can't manage this alone. Can you help?",
+			"You look like someone who gets things done. Would you hear me out?",
+			"Please, I don't know who else to turn to. Do you have a moment?",
+		},
+	},
+	HelpIgnored = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 40,
+		Tone = "Calm",
+		Lines = {
+			"...Never mind. I'll find someone else.",
+			"Busy. Of course. Everyone's busy.",
+			"I'll manage. Somehow.",
+		},
+	},
+	QuarrelKick = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"That's it! Take this!",
+			"I've had enough of your mouth!",
+			"Say that again! Go on! No? Then here!",
+			"My foot has an answer for you, {B}!",
+		},
+	},
+	QuarrelKickBack = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"You kicked me?! Me?!",
+			"Two can play at that, {A}!",
+			"Here! Have it back!",
+		},
+	},
+	QuarrelBeaten = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Angry",
+		Lines = {
+			"Ow... The whole village will hear of this, {A}.",
+			"You'll be sorry when you need something from me!",
+			"My back... I'm not speaking to you until spring.",
+		},
+	},
+	QuarrelGloat = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Angry",
+		Lines = {
+			"Good! The quiet will do me good!",
+			"And there's more where that came from!",
+			"Hmph. Next time, watch your tongue.",
+		},
+	},
+	GuardStopsQuarrel = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 90,
+		Tone = "Shout",
+		Lines = {
+			"Hey! You two! Enough!",
+			"Break it up! Now!",
+			"What's all this? Hands off each other!",
+		},
+	},
+	GuardAsksQuarrel = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Calm",
+		Lines = {
+			"Kicking each other in the road like mules. Well? Who started it?",
+			"I leave this street for one moment. Explain yourselves.",
+		},
+	},
+	QuarrelExcuse = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Angry",
+		Lines = {
+			"{B.HeCap} was asking for it!",
+			"It was hardly a kick. More of a push. With the foot.",
+			"Ask {B} what {B.he} said first!",
+		},
+	},
+	QuarrelComplaint = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Angry",
+		Lines = {
+			"Look at my clothes! Look at them!",
+			"I only told the truth, and {A} kicked me for it!",
+			"I want it written down. The kick. Write it down.",
+		},
+	},
+	GuardEndsQuarrel = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Calm",
+		Lines = {
+			"I don't care. Go home, both of you. Next time you share a cell.",
+			"Demons on the road at night, and I'm here for this. Go. Both of you.",
+			"{A}, that way. {B}, the other way. Start walking.",
+		},
+	},
+	RobberyDemand = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"Quiet. Your purse. Now.",
+			"That purse looks heavy. Let me carry it for you.",
+			"Your coins or your fingers. I'm in no hurry.",
+			"Not a word. Hand over what you've got.",
+		},
+	},
+	RobberyPlead = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Scared",
+		Lines = {
+			"Please! That's the rice tax money!",
+			"H-help! Someone! Anyone!",
+			"Don't hurt me! I have a family!",
+			"I've barely anything, I swear it!",
+		},
+	},
+	RobberyRefuse = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"I worked a month for this! No!",
+			"Get a trade, you hungry dog!",
+			"Take it from me, then! Try!",
+		},
+	},
+	RobberyKick = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"Wrong answer.",
+			"Brave. And stupid.",
+		},
+	},
+	RobberyPress = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"The purse. I won't say it a third time.",
+			"I've cut men for less than what's in there.",
+			"Hurry up, before someone gets hurt over a few coins.",
+		},
+	},
+	RobberyPay = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Scared",
+		Lines = {
+			"Here... take it. Just go.",
+			"That's all of it. I swear that's all of it.",
+			"Take it. May it buy you nothing good.",
+		},
+	},
+	RobberyLeave = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Calm",
+		Lines = {
+			"Pleasure. You never saw me.",
+			"Count to a hundred before you scream.",
+			"Winter's long. Nothing personal.",
+		},
+	},
+	RobberyStandsAside = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Scared",
+		Lines = {
+			"Careful! He has a blade!",
+			"He's a robber! Don't let him go!",
+			"Oh kami, oh kami, oh kami...",
+		},
+	},
+	RobberyThanks = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Awe",
+		Lines = {
+			"You stood up for me... Nobody ever does. Thank you. Please, take this.",
+			"I'd have lost everything today. Take this, please. I insist.",
+			"Did you see his face when you stepped in? Hah! Here, you've earned it.",
+		},
+	},
+	-- With no reward to go with it (NpcRewardLimitService)
+	RobberyThanksOnly = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Awe",
+		Lines = {
+			"You stood up for me when nobody else would. I won't forget it.",
+			"Thank you! I've nothing to give you, but thank you!",
+			"You again! Mibu is lucky to have you around. Thank you.",
+		},
+	},
+	RobberyThanksPurse = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Awe",
+		Lines = {
+			"My purse! You got it back! Here, part of it is yours.",
+			"I thought it was gone for good. Thank you. Please, take some of it.",
+		},
+	},
+	RobberWarnsPlayer = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Angry",
+		Lines = {
+			"This isn't your purse, swordsman. Walk on.",
+			"Put that away and keep walking. There's no reward in it.",
+			"One more step and you're next.",
+		},
+	},
+	RobberFacesGuard = {
+		Urgent = true,
+		Cooldown = 10,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"The Shinsengumi! Good. I was getting bored.",
+			"One guard? Send for more. I'll wait.",
+			"Come on, then! I've nothing to lose!",
+		},
+	},
+	RobberBeatsPlayer = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Tone = "Angry",
+		Lines = {
+			"Heroes always carry good coin. Stay down.",
+			"You should have walked on.",
+		},
+	},
+	RobberBanished = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Tone = "Calm",
+		Lines = {
+			"I'm going, I'm going. This town was poor anyway.",
+			"...You won't see me here again.",
+			"Beaten and still hungry. What a day.",
+		},
+	},
+	GuardStopsRobber = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 110,
+		Tone = "Shout",
+		Lines = {
+			"Robber! Drop that and get on your knees!",
+			"You! Step away from {Victim.Him}!",
+			"In broad view of the Shinsengumi?! Seize him!",
+		},
+	},
+	GuardKilledRobber = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Calm",
+		Lines = {
+			"He had his chance to kneel. Somebody fetch a cart.",
+			"It's over. Go back to your homes. There's nothing to see.",
+		},
+	},
+	GuardCaughtRobber = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"Stay down. When you can walk, you walk out of Mibu.",
+			"You'll live. Show your face here again and you won't.",
+		},
+	},
+	VillagerWitnessRobbery = {
+		Urgent = true,
+		Cooldown = 6,
+		CrowdGap = 0.8,
+		Radius = 150,
+		Tone = "Shout",
+		Lines = {
+			"Thief! Thief! Somebody stop him!",
+			"Guards! There's a robbery!",
+			"He's robbing people! The ronin! Help!",
+			"Shinsengumi! Over here! Quick!",
+		},
+	},
+	VillagerRumorRobbery = {
+		Cooldown = 6,
+		CrowdGap = 0.8,
+		Radius = 150,
+		Tone = "Shout",
+		Lines = {
+			"There's a robber about! Hold on to your purses!",
+			"A ronin robbed someone! Fetch the guards!",
+		},
+	},
+
+	-- Ronin living in the village (NpcRoninService)
+	RoninHurt = {
+		Cooldown = 4,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"You strike without a word?!",
+			"Coward! Face me properly!",
+			"Tch. A scratch.",
+		},
+	},
+	RoninGiveUp = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Gone. All that noise and he runs.",
+			"Run, then. The road is long.",
+		},
+	},
+	RoninGreeting = {
+		Cooldown = 45,
+		CrowdGap = 3,
+		Radius = 40,
+		Lines = {
+			"*tilts his hat*",
+			"Swordsman.",
+			"Another one with a blade and nowhere to be.",
+			"Good steel you carry.",
+			"Mind the road north. Bad company on it.",
+		},
+	},
+	RoninGreetFriend = {
+		Cooldown = 40,
+		CrowdGap = 2,
+		Radius = 40,
+		Lines = {
+			"{P}. Still breathing. Good.",
+			"Ah, {P}. The first cup is yours today.",
+			"{P}! Has anyone given you a decent fight lately?",
+		},
+	},
+	RoninGreetCold = {
+		Cooldown = 40,
+		CrowdGap = 2,
+		Radius = 40,
+		Lines = {
+			"*rests a hand on the hilt and watches you pass*",
+			"Keep walking.",
+			"You again. Don't test me.",
+		},
+	},
+	RoninRunning = {
+		Cooldown = 60,
+		CrowdGap = 6,
+		Radius = 40,
+		Lines = {
+			"Running from someone, or to someone?",
+			"A man who runs in the street arrives tired.",
+		},
+	},
+	RoninStare = {
+		Cooldown = 12,
+		CrowdGap = 0,
+		Radius = 40,
+		Lines = {
+			"Something on my face, swordsman?",
+			"You look at me like a man choosing a target.",
+		},
+	},
+	RoninStareWarn = {
+		Cooldown = 12,
+		CrowdGap = 0,
+		Radius = 40,
+		Lines = {
+			"Men have drawn on me for less than that look. They're buried.",
+			"Look away, or put your hand on your sword. Choose.",
+		},
+	},
+	RoninKicked = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"You kick a swordsman?!",
+			"...You'll answer for that foot.",
+		},
+	},
+	RoninChallenge = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"Enough. Draw, and we'll settle this like swordsmen.",
+			"I've swallowed enough from you. Draw your sword.",
+			"You've a big mouth. Let's see your blade speak. Draw.",
+		},
+	},
+	RoninDrawn = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"Good. Come!",
+			"At last. Don't hold back!",
+			"Steel drawn. No more words.",
+		},
+	},
+	RoninAttacks = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"You've said your last word to me!",
+			"Defend yourself!",
+			"I warned you. Draw or bleed!",
+		},
+	},
+	RoninCoward = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Hmph. All that steel and no spine.",
+			"Keep it sheathed, then. And keep your mouth shut with it.",
+			"Thought so. Go home.",
+		},
+	},
+	RoninDuelWon = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Stay down. It's over, and you're alive. Learn from both.",
+			"You had one good strike in you. Find the second one.",
+			"Enough. I don't kill for pride.",
+		},
+	},
+	RoninConcede = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"...I yield. Whatever was between us is settled.",
+			"Clean strikes. I've no quarrel left with you.",
+			"Ha... it's been years since anyone put me down.",
+		},
+	},
+	RoninGrudgeRise = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"You mock a man on the ground? Get your sword!",
+			"I could forgive the loss. Not the laughing!",
+		},
+	},
+	RoninEgoImpressed = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 50,
+		Lines = {
+			"...I felt that. You've killed more than bandits.",
+			"Hm. That's no farm boy's spirit.",
+		},
+	},
+	RoninEgoUnmoved = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 50,
+		Lines = {
+			"I've stood closer to death than you, swordsman.",
+			"*doesn't blink*",
+		},
+	},
+	RoninWatchesFight = {
+		Cooldown = 20,
+		CrowdGap = 4,
+		Radius = 50,
+		Lines = {
+			"Too much shoulder. He'll tire.",
+			"Watch the feet, not the blade.",
+			"Now that's a stance.",
+		},
+	},
+	RoninWrapUp = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 40,
+		Lines = {
+			"Enough talk. My throat's dry.",
+			"I've used up a month of words on you. Go well.",
+		},
+	},
+
 	GuardGreetFriend = {
 		Cooldown = 40,
 		CrowdGap = 2,
 		Radius = 40,
 		Lines = {
 			"{P}. Keeping out of trouble?",
-			"Ah, {P}. Quiet day, thankfully.",
+			"Ah, {P}. A quiet day, thankfully.",
 			"{P}! Good to see a familiar face.",
+			"{P}. If you see anything odd, tell the Shinsengumi.",
+			"Ah, {P}. {Village} is safer with you around.",
+			{ Text = "{P}. Late patrol for me. Mind the dark.", When = { Time = { "Night" } } },
+			{ Text = "{P}. Miserable weather for a patrol, eh?", When = { Weather = { "Rain" } } },
 		},
 	},
 	GuardGreetCold = {
@@ -2143,9 +2924,12 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 2,
 		Radius = 40,
 		Lines = {
-			"I've got my eye on you.",
+			"I have my eye on you, swordsman.",
 			"Behave.",
 			"Move along.",
+			"One step out of line, and you're in the stocks.",
+			"Hmph. You again.",
+			"Keep your blade sheathed and your mouth shut.",
 		},
 	},
 }

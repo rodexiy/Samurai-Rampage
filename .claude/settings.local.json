@@ -1,7 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "PowerShell(Get-ChildItem -Path \"c:\\\\Users\\\\danie\\\\OneDrive\\\\Documentos\\\\Projetos\\\\SHURA\" -Recurse -File | Select-Object -Property FullName | ForEach-Object { $_.FullName } | Select-Object -First 100)"
-    ]
-  }
-}

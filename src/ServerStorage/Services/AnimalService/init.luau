@@ -13,6 +13,11 @@ local AnimalService = Knit.CreateService({
 	Client = { WildlifeNoise = Knit.CreateSignal() },
 })
 
+-- Hook for NpcFavorService: fired with (Species: string, Attacker: Model, Position: Vector3) when an
+-- animal is killed.
+local Killed = Instance.new("BindableEvent")
+AnimalService.Killed = Killed.Event
+
 type Animal = {
 	Id: number,
 	Root: BasePart,
@@ -788,6 +793,8 @@ function AnimalService:ApplyDamage(Root: BasePart, Damage: number, Attacker: Mod
 		return true
 	end
 
+	-- Hook for NpcFavorService (fox hunts): tells listeners which animal died and who killed it.
+	Killed:Fire(Root:GetAttribute("AnimalSpecies"), Attacker, Animal.Position)
 	RemoveFromPopulation(Animal)
 	Animal.Zone.NextSpawn = Now + Animal.Zone.RespawnSeconds
 	Animal.Zone.PendingGroup = nil

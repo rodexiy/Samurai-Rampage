@@ -10,13 +10,22 @@ export type VillageGuards = {
 	Runner: string,
 }
 
-export type Village = {
-	-- How the villagers call their village when they talk.
-	DisplayName: string,
+-- Villagers and the like: they spawn anywhere on the streets.
+export type Folk = {
 	MaxNpcs: number,
 	Mobs: { string },
 	Config: string,
 	Runner: string,
+	-- Only men, instead of the usual mix.
+	MenOnly: boolean?,
+}
+
+export type Village = {
+	-- How the villagers call their village when they talk.
+	DisplayName: string,
+	Villagers: Folk,
+	-- Masterless swordsmen, who take offence sword in hand (NpcRoninService).
+	Ronins: Folk?,
 	Guards: VillageGuards?,
 }
 
@@ -24,10 +33,19 @@ export type Village = {
 local Villages: { [string]: Village } = {
 	MibuVillage = {
 		DisplayName = "Mibu",
-		MaxNpcs = 30,
-		Mobs = { "KaisoraVillager" },
-		Config = "KaisoraVillager",
-		Runner = "Villager",
+		Villagers = {
+			MaxNpcs = 24,
+			Mobs = { "KaisoraVillager" },
+			Config = "KaisoraVillager",
+			Runner = "Villager",
+		},
+		Ronins = {
+			MaxNpcs = 6,
+			Mobs = { "KaisoraVillager" },
+			Config = "VillageRonin",
+			Runner = "Guard",
+			MenOnly = true,
+		},
 		Guards = {
 			PostsFolder = "GuardsPosts",
 			EmptyPosts = 3,

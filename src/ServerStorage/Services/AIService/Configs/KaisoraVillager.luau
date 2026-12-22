@@ -31,8 +31,8 @@ return {
 
 	Equipment = {
 		Weapon = {"None"},
-		Head = { "None", "None", "None", "SantaHat" },
-		Torso = { "VillagerShirt" },
+		Head = { "None", "None", "None", "None", "StrawHat", "SantaHat" },
+		Torso = { "VillagerShirt", "VillagerShirt", "NobleShirt" },
 		Legs = { "VillagerPants", "NoblePants" },
 	},
 }

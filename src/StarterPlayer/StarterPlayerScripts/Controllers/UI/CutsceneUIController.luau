@@ -6,6 +6,8 @@ local TweenService = game:GetService("TweenService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local CutsceneUIController = Knit.CreateController({ Name = "CutsceneUIController" })
 
+local LocalizationController
+
 local Player = Players.LocalPlayer
 local Gui: ScreenGui?
 local Fade: Frame?
@@ -130,11 +132,13 @@ function CutsceneUIController:Say(Name: string, Text: string, Duration: number)
 	end
 	local Label = assert(Dialogue, "Cutscene dialogue label is missing")
 	assert(Speaker, "Cutscene speaker label is missing").Text = Name
-	Label.Text = Text
+	local Shown = LocalizationController:Translate(Text)
+	local Length = utf8.len(Shown) or #Shown
+	Label.Text = Shown
 	Label.MaxVisibleGraphemes = 0
 	RevealTween =
-		TweenService:Create(Label, TweenInfo.new(math.min(#Text / 38, Duration * 0.65), Enum.EasingStyle.Linear), {
-			MaxVisibleGraphemes = #Text,
+		TweenService:Create(Label, TweenInfo.new(math.min(Length / 38, Duration * 0.65), Enum.EasingStyle.Linear), {
+			MaxVisibleGraphemes = Length,
 		})
 	RevealTween:Play()
 end
@@ -231,6 +235,10 @@ function CutsceneUIController:Finish()
 		end
 	end
 	table.clear(HiddenGuis)
+end
+
+function CutsceneUIController.KnitInit()
+	LocalizationController = Knit.GetController("LocalizationController")
 end
 
 return CutsceneUIController

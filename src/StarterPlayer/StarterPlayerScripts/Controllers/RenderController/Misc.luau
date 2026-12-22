@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local AnimationController = Knit.GetController("AnimationController")
+local LocalizationController = Knit.GetController("LocalizationController")
 local NpcBubbleController = Knit.GetController("NpcBubbleController")
 local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
@@ -69,7 +70,7 @@ local function PlayEatingEffect(Character: Model, Track: AnimationTrack)
 end
 
 function Misc.SpeechBubble(RenderData: { Character: Model, Text: string })
-	NpcBubbleController:Show(RenderData.Character, RenderData.Text)
+	NpcBubbleController:Show(RenderData.Character, LocalizationController:Translate(RenderData.Text))
 end
 
 function Misc.Eat(RenderData: { Character: Model })

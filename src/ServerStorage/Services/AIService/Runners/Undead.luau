@@ -223,7 +223,7 @@ function Undead.Start(_Config: { Lifes: { [string]: any } })
 	Character:SetAttribute("Stunless", true)
 	Character:SetAttribute("DefaultWalkSpeed", 10)
 	local function Configure()
-		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
+		local ActionsFolder = game.ServerStorage.Services.MobActions
 
 		local ActionsList = Config.Actions or {}
 		for actionName, instance in Actions do

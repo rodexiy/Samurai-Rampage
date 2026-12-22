@@ -4,15 +4,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 -- A crime in a village is never known at once. A village NPC has to see the attack (or hear it up
--- close), and the news then spreads by word of mouth: villagers who know shout to anyone around
--- them while they flee, and guards who know whistle to the guards around them. A guard only goes
--- after the attackers it has heard about.
+-- close), and only those who saw it raise the alarm: villagers shout to anyone around them while
+-- they flee, and guards whistle to the guards around them. Someone who only heard the alarm runs or
+-- comes, but a villager then warns no one but the guards it meets. A guard only goes after the attackers
+-- it has heard about. The rest of the village hears of it later, in conversation (NpcNewsService).
 local CrimeService = Knit.CreateService({
 	Name = "CrimeService",
 	Client = {},
 })
 
-export type Kind = "Villager" | "Guard"
+-- A ronin minds its own business: crimes against others are none of its concern, it warns nobody, and
+-- whoever strikes it has a fight on their hands (see Challenge).
+export type Kind = "Villager" | "Guard" | "Ronin"
 
 export type Alarm = {
 	Attacker: Model,
@@ -42,7 +45,6 @@ type Relay = {
 	-- NpcSpeechService line categories, for an NPC that saw the crime and one that only heard of it.
 	WitnessLines: string,
 	RumorLines: string,
-	HurtLines: string,
 }
 
 local WitnessRadius = 70
@@ -62,7 +64,6 @@ local Relays: { [Kind]: Relay } = {
 		GuardsOnly = false,
 		WitnessLines = "VillagerWitness",
 		RumorLines = "VillagerRumor",
-		HurtLines = "VillagerHurt",
 	},
 	Guard = {
 		Radius = 110,
@@ -71,7 +72,6 @@ local Relays: { [Kind]: Relay } = {
 		GuardsOnly = true,
 		WitnessLines = "GuardAlarm",
 		RumorLines = "GuardAlarm",
-		HurtLines = "GuardHurt",
 	},
 }
 
@@ -81,15 +81,21 @@ local TrackedAttackers: { [Model]: boolean } = {}
 local WantedChecks: { [Model]: boolean } = {}
 -- The last village NPC each attacker struck, for a guard who wants the attacker to make amends.
 local LastVictims: { [Model]: Model } = {}
+-- Village NPCs caught breaking the law themselves (a ronin robbing someone, VillageEventService): they
+-- are gone after like any criminal, and striking them is no crime.
+local Outlaws: { [Model]: boolean } = {}
 local ChallengeCallbacks: { (Model, Model) -> () } = {}
 -- Bounty a player earns for killing a village NPC: a guard far more than a villager.
 local MurderBounty: { [string]: number } = { Guard = 50, Villager = 25 }
 local Reactions = Random.new()
 
 local BountyService
+local NpcChatterService
+local VillageStandingService
 local ExecutionService
 local LayerService
 local NpcMemoryService
+local NpcNewsService
 local NpcSpeechService
 
 local function IsAlive(Character: Model): boolean
@@ -197,15 +203,24 @@ local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: nu
 	end
 
 	local Relay = Relays[Member.Kind]
-	NpcSpeechService:SayLine(Npc, if Witnessed then Relay.WitnessLines else Relay.RumorLines)
+	local Lines = if Witnessed then Relay.WitnessLines else Relay.RumorLines
+	if Outlaws[Attacker] and Member.Kind == "Villager" then
+		Lines ..= "Robbery"
+	end
+	NpcSpeechService:SayLine(Npc, Lines)
 
+	local GuardsOnly = Relay.GuardsOnly or not Witnessed
+	local Criminal = Players:GetPlayerFromCharacter(Attacker)
 	for Listener, Other in Members do
-		if Listener == Npc or (Relay.GuardsOnly and Other.Kind ~= "Guard") or IsFresh(Other.Knowledge[Attacker]) then
+		if Listener == Npc or (GuardsOnly and Other.Kind ~= "Guard") or IsFresh(Other.Knowledge[Attacker]) then
 			continue
 		end
 
 		if IsWithin(Listener, Root.Position, Relay.Radius) then
 			Learn(Listener, Attacker, Report.Position, false)
+			if Criminal then
+				NpcNewsService:Alert(Npc, Listener, Criminal)
+			end
 		end
 	end
 
@@ -215,7 +230,7 @@ end
 -- Single entry point of every piece of news, so a crime never reaches an NPC of another Layer.
 function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolean)
 	local Member = Members[Npc]
-	if not Member or not IsAlive(Npc) or not LayerService:CanSee(Npc, Attacker) then
+	if not Member or Member.Kind == "Ronin" or not IsAlive(Npc) or not LayerService:CanSee(Npc, Attacker) then
 		return
 	end
 
@@ -239,6 +254,11 @@ function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolea
 	end
 
 	task.spawn(Member.OnAlarm, { Attacker = Attacker, Position = Position, Witnessed = Witnessed })
+
+	-- A guard called by a whistle whistles only once it sees the attacker itself (Spot).
+	if Member.Kind == "Guard" and not Witnessed then
+		return
+	end
 
 	-- Each NPC takes a moment to react, so the news travels hop by hop instead of all at once.
 	local Relay = Relays[Member.Kind]
@@ -276,14 +296,28 @@ function CrimeService:Register(Npc: Model, Kind: Kind, OnAlarm: (Alarm) -> ())
 
 	Npc.Destroying:Connect(function()
 		Members[Npc] = nil
+		Outlaws[Npc] = nil
 	end)
 end
 
+-- An outlaw is struck: it fights back, and nobody holds it against whoever did it.
+local function StrikeOutlaw(Outlaw: Model, Attacker: Model)
+	local Member = Members[Attacker]
+	if not Member or Member.Kind ~= "Villager" then
+		CrimeService:Challenge(Outlaw, Attacker)
+	end
+end
+
 -- Called when a village NPC is attacked. False when it is not a crime: the attacker is a village
--- NPC itself, or not a living character.
+-- NPC itself (and no outlaw), or not a living character.
 function CrimeService:Report(Victim: Model, Attacker: Model): boolean
+	if Members[Victim] and Outlaws[Victim] and IsAlive(Attacker) then
+		StrikeOutlaw(Victim, Attacker)
+		return true
+	end
+
 	local AttackerRoot = Attacker.PrimaryPart
-	if not Members[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker)
+	if not Members[Victim] or (Members[Attacker] and not Outlaws[Attacker]) or not AttackerRoot or not IsAlive(Attacker)
 		or not LayerService:CanSee(Victim, Attacker) then
 		return false
 	end
@@ -291,9 +325,10 @@ function CrimeService:Report(Victim: Model, Attacker: Model): boolean
 	local Position = AttackerRoot.Position
 	local Member = Members[Victim]
 	LastVictims[Attacker] = Victim
-	NpcSpeechService:SayLine(Victim, Relays[Member.Kind].HurtLines)
+	NpcSpeechService:SayLine(Victim, Member.Kind .. "Hurt")
 	local Culprit = Players:GetPlayerFromCharacter(Attacker)
-	if Culprit then
+	-- A ronin holds no blow of a fair fight against its opponent.
+	if Culprit and not (Member.Kind == "Ronin" and InDuel(Member, Attacker)) then
 		NpcMemoryService:Hurt(Victim, Culprit)
 	end
 
@@ -303,7 +338,19 @@ function CrimeService:Report(Victim: Model, Attacker: Model): boolean
 		return true
 	end
 
-	Learn(Victim, Attacker, Position, true)
+	if Culprit then
+		VillageStandingService:RecordAt("Assault", Victim, Culprit, {
+			Culprit = VillageStandingService:GetName(Culprit),
+			Victim = NpcChatterService:GetName(Victim) or "a villager",
+			["Victim.Gender"] = NpcChatterService:GetGender(Victim),
+		})
+	end
+
+	if Member.Kind == "Ronin" then
+		CrimeService:Challenge(Victim, Attacker)
+	else
+		Learn(Victim, Attacker, Position, true)
+	end
 
 	local Now = os.clock()
 	local LastScan = LastScans[Attacker]
@@ -364,14 +411,14 @@ end
 -- word spreads as for any other crime.
 function CrimeService:ReportMurder(Victim: Model, Attacker: Model)
 	local AttackerRoot = Attacker.PrimaryPart
-	if not Members[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker) then
+	if not Members[Victim] or Outlaws[Victim] or Members[Attacker] or not AttackerRoot or not IsAlive(Attacker) then
 		return
 	end
 
 	local Kind = Members[Victim].Kind
 	local Position = AttackerRoot.Position
 	for Witness, Member in Members do
-		if Member.Duel == Attacker then
+		if Member.Duel == Attacker and Member.Kind ~= "Ronin" then
 			Member.Duel = nil
 		end
 		if Witness ~= Victim and IsAlive(Witness) and LayerService:CanSee(Witness, Attacker)
@@ -382,6 +429,12 @@ function CrimeService:ReportMurder(Victim: Model, Attacker: Model)
 
 	local Murderer = Players:GetPlayerFromCharacter(Attacker)
 	if Murderer then
+		VillageStandingService:RecordAt("Murder", Victim, Murderer, {
+			Culprit = VillageStandingService:GetName(Murderer),
+			Victim = NpcChatterService:GetName(Victim) or "a villager",
+			["Victim.Gender"] = NpcChatterService:GetGender(Victim),
+			Place = NpcSpeechService:Fill(Victim, "{Village}"),
+		})
 		BountyService:AddBounty(Murderer, MurderBounty[Kind] or MurderBounty.Villager)
 	end
 end
@@ -398,7 +451,7 @@ function CrimeService:Spot(Npc: Model, Attacker: Model)
 
 	local Dueling = InDuel(Member, Attacker)
 	Member.Knowledge[Attacker] = { Position = AttackerRoot.Position, Time = os.clock() }
-	if Dueling then
+	if Dueling or Member.Kind == "Ronin" then
 		return
 	end
 	if Member.Kind == "Guard" then
@@ -428,6 +481,60 @@ function CrimeService:Accuse(Npc: Model, Attacker: Model)
 	if AttackerRoot and IsAlive(Attacker) then
 		Learn(Npc, Attacker, AttackerRoot.Position, true)
 	end
+end
+
+-- The NPC alone forgets the attacker, whatever was between them.
+function CrimeService:Forget(Npc: Model, Attacker: Model)
+	local Member = Members[Npc]
+	if Member then
+		Member.Knowledge[Attacker] = nil
+		Member.Duel = if Member.Duel == Attacker then nil else Member.Duel
+	end
+end
+
+-- The NPC drops whatever it had against anyone: it stops hunting and fighting.
+function CrimeService:Calm(Npc: Model)
+	local Member = Members[Npc]
+	if Member then
+		table.clear(Member.Knowledge)
+		Member.Duel = nil
+	end
+end
+
+-- Marks a village NPC as an outlaw, or makes everyone forget that it was one, and it whoever it fought.
+function CrimeService:SetOutlaw(Npc: Model, Outlaw: boolean)
+	if Outlaw and Members[Npc] then
+		Outlaws[Npc] = true
+	elseif Outlaws[Npc] then
+		Outlaws[Npc] = nil
+		CrimeService:Pardon(Npc)
+		CrimeService:Calm(Npc)
+	end
+end
+
+function CrimeService:IsOutlaw(Npc: Model): boolean
+	return Outlaws[Npc] == true
+end
+
+function CrimeService:IsOutlawNear(Position: Vector3, Radius: number): boolean
+	for Npc in Outlaws do
+		if IsAlive(Npc) and IsWithin(Npc, Position, Radius) then
+			return true
+		end
+	end
+	return false
+end
+
+-- NPCs never hurt each other, except an outlaw and those fighting it.
+function CrimeService:AreFoes(First: Model, Second: Model): boolean
+	local Outlaw, Other = First, Second
+	if not Outlaws[Outlaw] then
+		Outlaw, Other = Second, First
+	end
+
+	local Member = Members[Other]
+	return Outlaws[Outlaw] == true and Member ~= nil and Member.Kind ~= "Villager"
+		and (CrimeService:Knows(Other, Outlaw) or CrimeService:Knows(Outlaw, Other))
 end
 
 -- Every village NPC forgets the attacker's crimes, and the wanted mark goes with them.
@@ -476,6 +583,18 @@ function CrimeService:GetLastKnown(Npc: Model, Attacker: Model): Vector3?
 	return if Report and IsFresh(Report) then Report.Position else nil
 end
 
+-- The living attackers the NPC knows of.
+function CrimeService:GetAttackers(Npc: Model): { Model }
+	local Attackers: { Model } = {}
+	local Member = Members[Npc]
+	for Attacker, Report in if Member then Member.Knowledge else {} do
+		if IsFresh(Report) and IsAlive(Attacker) then
+			table.insert(Attackers, Attacker)
+		end
+	end
+	return Attackers
+end
+
 -- The living attacker the NPC heard about most recently, other than Except.
 function CrimeService:GetFreshestAttacker(Npc: Model, Except: Model?): Model?
 	local Member = Members[Npc]
@@ -498,9 +617,12 @@ function CrimeService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
 	LayerService:OnLayerChanged(ForgetLayerSubject)
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	ExecutionService = Knit.GetService("ExecutionService")
 	BountyService = Knit.GetService("BountyService")
+	NpcChatterService = Knit.GetService("NpcChatterService")
+	VillageStandingService = Knit.GetService("VillageStandingService")
 end
 
 function CrimeService.KnitStart()

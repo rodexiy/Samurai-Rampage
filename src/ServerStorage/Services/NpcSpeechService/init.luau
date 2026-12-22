@@ -3,12 +3,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
+local Localization = require(ReplicatedStorage.Shared.Localization)
 local Lines = require(ServerStorage.Services.Services.NpcSpeechService.Lines)
 local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Villages)
 
 -- The single place NPC speech bubbles come from. Every NPC keeps a short gap between any two
 -- things it says and a cooldown per category. A line is drawn among those that fit the weather,
--- season and time of day, leaving out the ones the category used most recently.
+-- season and time of day, leaving out the ones the category used most recently. People in a
+-- conversation take turns: see WaitTurn and the To of Say.
 local NpcSpeechService = Knit.CreateService({
 	Name = "NpcSpeechService",
 	Client = { Speak = Knit.CreateSignal() },
@@ -26,16 +29,21 @@ local MinimumGap = 2.5
 local DefaultRadius = 80
 
 local LastSpoken: { [Model]: number } = {}
+-- When the line each speaker is on will be written to the end.
+local WrittenAt: { [Model]: number } = {}
 local CategoryTimes: { [Model]: { [string]: number } } = {}
 local CrowdTimes: { [string]: number } = {}
 local RecentPicks: { [string]: { number } } = {}
 local Picker = Random.new()
 
 local LayerService
+local LocalizationService
+local NpcMemoryService
 local WeatherService
 
 local function Forget(Npc: Model)
 	LastSpoken[Npc] = nil
+	WrittenAt[Npc] = nil
 	CategoryTimes[Npc] = nil
 end
 
@@ -131,22 +139,118 @@ function NpcSpeechService:Fits(When: Condition?, Context: Context): boolean
 		and Allows(When.Time, Context.Time)
 end
 
--- Replaces every {Key} of Text with its value; {Village} defaults to the NPC's own village.
-function NpcSpeechService:Fill(Npc: Model, Text: string, Values: Values?): string
-	return (Text:gsub("{([%w%.]+)}", function(Key: string): string?
-		if Values and Values[Key] then
-			return Values[Key]
-		end
-		if Key == "Village" then
-			return GetVillageName(Npc)
-		end
+-- The words that stand for a person of each gender, asked for as {Person.He}, {Person.His} and so on.
+local Pronouns: { [string]: { [string]: string } } = {
+	Male = { He = "he", Him = "him", His = "his", HeCap = "He", HisCap = "His", Man = "man" },
+	Female = { He = "she", Him = "her", His = "her", HeCap = "She", HisCap = "Her", Man = "woman" },
+}
+
+-- {Person.He} and the like: the gender comes from {Person.Gender}, and anyone of unknown gender is a man.
+local function GetPronoun(Key: string, Values: Values?): string?
+	local Person, Word = Key:match("^(.+)%.(%a+)$")
+	if not Person or not Pronouns.Male[Word] then
 		return nil
-	end))
+	end
+
+	local Gender = Values and Values[Person .. ".Gender"]
+	return (Pronouns[Gender or "Male"] or Pronouns.Male)[Word]
 end
 
--- Shows Text above the NPC to every player near enough who can see it. False when the NPC spoke
+function NpcSpeechService:GetPronouns(Gender: string?): { [string]: string }
+	return Pronouns[Gender or "Male"] or Pronouns.Male
+end
+
+local function GetValue(Npc: Model, Key: string, Values: Values?): string?
+	if Values and Values[Key] then
+		return Values[Key]
+	end
+	if Key == "Village" then
+		return GetVillageName(Npc)
+	end
+	return GetPronoun(Key, Values)
+end
+
+-- Adds who is speaking, for the words that change with their gender in other languages ({Me?...}).
+local function WithSpeaker(Speaker: Model, Values: Values?): Values
+	local Copy = if Values then table.clone(Values) else {}
+	local Gender = Speaker:GetAttribute("Gender")
+	Copy["Me.Gender"] = if typeof(Gender) == "string" then Gender else "Male"
+	return Copy
+end
+
+-- Text in Language (English by default) with every {Key} replaced by its value; {Village} defaults to
+-- the NPC's own village, and {Sir} takes a capital at the start of a sentence.
+function NpcSpeechService:Fill(Npc: Model, Text: string, Values: Values?, Language: string?): string
+	local Spoken = Language or Localization.Source
+	local Template = LocalizationService:Template(Spoken, Text, Values)
+	local Marked = Template:gsub("^{Sir}", "{SirCap}"):gsub("([%.!%?]%s+){Sir}", "%1{SirCap}")
+
+	local function Say(Key: string): string?
+		if Key == "SirCap" then
+			local Sir = GetValue(Npc, "Sir", Values)
+			return if Sir then Localization.Capitalize(LocalizationService:Word(Spoken, Sir)) else nil
+		end
+
+		local Value = GetValue(Npc, Key, Values)
+		local Person = Key:match("^(.+)%.%a+$")
+		local Gender = if Values and Person then Values[Person .. ".Gender"] else nil
+		return if Value then LocalizationService:Word(Spoken, Value, Gender) else nil
+	end
+
+	local Joined = Marked:gsub("(%a+) {([%w%.]+)}", function(Preposition: string, Key: string): string?
+		local Value = Say(Key)
+		return if Value then LocalizationService:Join(Spoken, Preposition, Value) else nil
+	end)
+	return (Joined:gsub("{([%w%.]+)}", Say))
+end
+
+-- The tone a category's bubble takes when it names none: guessed from what the category is about.
+local ToneGuesses: { { Tone: string, Patterns: { string } } } = {
+	{ Tone = "Scared", Patterns = { "Cower", "Freeze", "Terrified", "Shaken", "Scared", "Overhears", "Flee", "Plead" } },
+	{ Tone = "Shout", Patterns = { "Hurt", "Alarm", "Witness", "Kicked$", "Help", "Murder" } },
+	{
+		Tone = "Angry",
+		Patterns = {
+			"Angry", "Mock", "KickBack", "Challenge", "DrawsOnYou", "LowerWeapon", "FinalWarning", "Insult",
+			"Threat", "Accuse", "Defiance", "Stop$", "Caught", "Punish",
+		},
+	},
+	{ Tone = "Whisper", Patterns = { "Gossip", "SpreadsWord", "Whisper", "Rumor" } },
+	{ Tone = "Awe", Patterns = { "Impressed", "Awe", "Bow" } },
+}
+local ToneCache: { [string]: string } = {}
+
+local function GetTone(Name: string, Category: Lines.Category): string
+	if Category.Tone then
+		return Category.Tone
+	end
+	if ToneCache[Name] then
+		return ToneCache[Name]
+	end
+
+	local Tone = if Category.Urgent then "Shout" else "Calm"
+	for _, Guess in ToneGuesses do
+		for _, Pattern in Guess.Patterns do
+			if string.find(Name, Pattern) then
+				Tone = Guess.Tone
+				break
+			end
+		end
+		if Tone == Guess.Tone then
+			break
+		end
+	end
+	ToneCache[Name] = Tone
+	return Tone
+end
+
+-- Shows Text above the NPC to every player near enough who can see it, each in their own language and
+-- with its {Keys} replaced by Values. False when the NPC spoke
 -- less than MinimumGap ago, unless Urgent (a cry of pain or alarm cuts whatever it was saying).
-function NpcSpeechService:Say(Npc: Model, Text: string, Radius: number?, Urgent: boolean?): boolean
+-- Tone is how the bubble shows it (BubbleConfig.Tones); the bubble guesses one when it is left out.
+-- To is who else is in the conversation: their bubbles give way to this one, and MinimumGap does not
+-- apply, since whoever drives the conversation waits for its turn (WaitTurn).
+function NpcSpeechService:Say(Npc: Model, Text: string, Radius: number?, Urgent: boolean?, Tone: string?, Values: Values?, To: { Model }?): boolean
 	local Root = Npc.PrimaryPart
 	if not Root or not Npc:IsDescendantOf(workspace) or Npc:GetAttribute("Died") then
 		return false
@@ -154,38 +258,72 @@ function NpcSpeechService:Say(Npc: Model, Text: string, Radius: number?, Urgent:
 
 	Track(Npc)
 	local Now = os.clock()
-	if not Urgent and Now - LastSpoken[Npc] < MinimumGap then
+	if not Urgent and not To and Now - LastSpoken[Npc] < MinimumGap then
 		return false
 	end
 	LastSpoken[Npc] = Now
 
 	local Range = Radius or DefaultRadius
+	local Spoken = WithSpeaker(Npc, Values)
+	local Written: { [string]: string } = {}
+	local WriteSeconds = BubbleConfig.GetWriteSeconds(Text, Tone)
 	for _, Player in LayerService:GetObservers(Npc) do
 		local Character = Player.Character
 		if Character and (Character:GetPivot().Position - Root.Position).Magnitude <= Range then
-			self.Client.Speak:Fire(Player, Npc, Text)
+			local Language = LocalizationService:GetLanguage(Player)
+			Written[Language] = Written[Language] or self:Fill(Npc, Text, Spoken, Language)
+			WriteSeconds = math.max(WriteSeconds, BubbleConfig.GetWriteSeconds(Written[Language], Tone))
+			-- A villager whose name the player never learned speaks as "???".
+			local Unknown = Npc:GetAttribute("NpcName") ~= nil and not NpcMemoryService:KnowsName(Npc, Player)
+			self.Client.Speak:Fire(Player, Npc, Written[Language], Tone, Unknown, To)
 		end
 	end
 
+	for _, Other in To or {} do
+		WrittenAt[Other] = nil
+	end
+	WrittenAt[Npc] = Now + WriteSeconds
 	return true
 end
 
--- Seconds until the NPC may speak again (see MinimumGap).
-function NpcSpeechService:GetWait(Npc: Model): number
-	local Last = LastSpoken[Npc]
-	return if Last then math.max(0, MinimumGap - (os.clock() - Last)) else 0
+-- Seconds until what everyone in Group is saying is written to the end.
+function NpcSpeechService:GetWriteWait(Group: { Model }): number
+	local Last = 0
+	for _, Speaker in Group do
+		Last = math.max(Last, WrittenAt[Speaker] or 0)
+	end
+	return math.max(0, Last - os.clock())
 end
 
--- Says a line of the category unless the NPC, or anyone on the server, said one too recently.
--- A line of the category, filled in for the NPC but not said, for callers that say it themselves.
--- Ignores the category's cooldowns.
-function NpcSpeechService:DrawLine(Npc: Model, Name: string, Values: Values?): string?
+-- Seconds until someone in Group may take their turn: the last line is written, plus a short pause.
+function NpcSpeechService:GetTurnWait(Group: { Model }): number
+	local Last = 0
+	for _, Speaker in Group do
+		Last = math.max(Last, WrittenAt[Speaker] or 0)
+	end
+	return math.max(0, Last + BubbleConfig.TurnGap - os.clock())
+end
+
+-- Yields until it is someone else's turn to speak in Group.
+function NpcSpeechService:WaitTurn(Group: { Model })
+	local Wait = self:GetTurnWait(Group)
+	while Wait > 0 do
+		task.wait(Wait)
+		-- Someone may have spoken meanwhile.
+		Wait = self:GetTurnWait(Group)
+	end
+end
+
+-- A line of the category, not filled in nor said, for callers that say it themselves. Ignores the
+-- category's cooldowns.
+function NpcSpeechService:DrawLine(Name: string): string?
 	local Category = Lines[Name]
-	local Text = Category and Draw(Name, Category, self:GetContext())
-	return if Text then self:Fill(Npc, Text, Values) else nil
+	return if Category then Draw(Name, Category, self:GetContext()) else nil
 end
 
-function NpcSpeechService:SayLine(Npc: Model, Name: string, Values: Values?): boolean
+-- Says a line of the category unless the NPC, or anyone on the server, said one too recently. To is
+-- who else is in the conversation (see Say).
+function NpcSpeechService:SayLine(Npc: Model, Name: string, Values: Values?, To: { Model }?): boolean
 	local Category = Lines[Name]
 	if not Category then
 		warn(string.format("[NpcSpeechService] Unknown line category %s", Name))
@@ -201,7 +339,7 @@ function NpcSpeechService:SayLine(Npc: Model, Name: string, Values: Values?): bo
 	end
 
 	local Text = Draw(Name, Category, self:GetContext())
-	if not Text or not self:Say(Npc, self:Fill(Npc, Text, Values), Category.Radius, Category.Urgent) then
+	if not Text or not self:Say(Npc, Text, Category.Radius, Category.Urgent, GetTone(Name, Category), Values, To) then
 		return false
 	end
 
@@ -212,6 +350,8 @@ end
 
 function NpcSpeechService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
+	LocalizationService = Knit.GetService("LocalizationService")
+	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	WeatherService = Knit.GetService("WeatherService")
 end
 
