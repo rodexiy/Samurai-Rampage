@@ -1,6 +1,9 @@
 -- The words the game puts in the lines of NPCs: trades, places of work, forms of address.
 -- {?a|b} changes with the gender of the person it speaks of.
 return {
+	["Good morning"] = "Bom dia",
+	["Good day"] = "Boa tarde",
+	["Good evening"] = "Boa noite",
 	["rice farmer"] = "{?plantador|plantadora} de arroz",
 	["carpenter"] = "carpinteiro",
 	["fisherman"] = "pescador",

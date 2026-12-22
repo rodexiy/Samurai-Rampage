@@ -1121,6 +1121,7 @@ local Conversations: { Conversation } = {
 	-- A villager and a guard
 	{
 		Roles = { "Villager", "Guard" },
+		When = { Time = { "Morning" } },
 		Lines = {
 			{ "A", "Good day, watchman. Quiet morning?" },
 			{ "B", "So far, {A}. Let us keep it so." },

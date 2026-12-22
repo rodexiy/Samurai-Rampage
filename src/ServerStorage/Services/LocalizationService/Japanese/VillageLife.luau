@@ -451,7 +451,7 @@ return {
 	["You have the wrong person."] = "人違いだ。",
 	["Oh. Oh, of course. The Crane's taller, I think. Forgive me, {Sir}."] = "あ。ああ、そうですよね。鶴はもっと背が高いはず。お許しを、{Sir}。",
 	["Ha! So humble! Just like the songs. 'The Crane denies the Crane.'"] = "はは！なんて謙虚な！歌の通りだ。「鶴は鶴にあらずと言う」",
-	["Oh thank the kami. I mean... forgive me. I mean... good day!"] = "ああ、よかった。いえ、その……失礼しました。あの……ご機嫌よう！",
+	["Oh thank the kami. I mean... forgive me. I mean... {GoodDay}!"] = "ああ、よかった。いえ、その……失礼しました。あの……ご機嫌よう！",
 	["Modest! That's exactly what the Crane would say! I must tell everyone!"] = "謙遜！いかにも鶴の言いそうなことだ！みんなに知らせなきゃ！",
 	["Hmph. I thought not. The Crane wouldn't wear such worn sandals."] = "ふん。だと思った。鶴がそんなすり減った草鞋を履くものか。",
 	["You can't fool me. That's a sword hand if ever I saw one."] = "ごまかせんぞ。それは紛れもなく剣を握る手だ。",

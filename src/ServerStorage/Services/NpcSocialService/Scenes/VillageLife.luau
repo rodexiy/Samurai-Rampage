@@ -1582,7 +1582,7 @@ Options.VL_FameDeny = {
 	Replies = {
 		{ Text = "Oh. Oh, of course. The Crane's taller, I think. Forgive me, {Sir}.", Next = "Chat" },
 		{ Text = "Ha! So humble! Just like the songs. 'The Crane denies the Crane.'", Next = "VL_FameInsist" },
-		{ Text = "Oh thank the kami. I mean... forgive me. I mean... good day!", When = { Nature = Coward } },
+		{ Text = "Oh thank the kami. I mean... forgive me. I mean... {GoodDay}!", When = { Nature = Coward } },
 		{ Text = "Modest! That's exactly what the Crane would say! I must tell everyone!", When = { Nature = Gossip }, Next = "VL_FameInsist" },
 		{ Text = "Hmph. I thought not. The Crane wouldn't wear such worn sandals.", When = { Nature = Proud } },
 		{ Text = "You can't fool me. That's a sword hand if ever I saw one.", When = { Nature = Brave }, Next = "VL_FameInsist" },

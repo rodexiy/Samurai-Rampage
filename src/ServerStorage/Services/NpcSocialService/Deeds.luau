@@ -134,12 +134,12 @@ local Deeds: Deeds = {
 			{ Text = "Welcome, {Sir}. If ever you need anything, you have only to ask.", Nature = { "Stoic", "Timid" }, Answers = { "AnswerMightAsk", "AnswerNeedNothing", "AnswerTooKind" } },
 		},
 		Respected = {
-			{ Text = "Good day, {Sir}. People here speak well of you.", Role = Villager, Answers = { "ReactRespectedHumble", "ReactRespectedProud", "ReactRespectedSource" } },
+			{ Text = "{GoodDay}, {Sir}. People here speak well of you.", Role = Villager, Answers = { "ReactRespectedHumble", "ReactRespectedProud", "ReactRespectedSource" } },
 			{ Text = "Ah, {Sir}. How may I help you today?", Nature = { "Meek", "Stoic" }, Answers = {} },
 			{ Text = "You are the one they talk about, {Sir}. Good things, mostly!", Nature = { "Gossip" }, Answers = { "AnswerMostly", "ReactRespectedHumble", "ReactRespectedSource" } },
 			{ Text = "{Sir}. The Shinsengumi has heard good reports of you. Carry on.", Role = Guard, Answers = { "AnswerThanks", "ReactRespectedHumble", "ReactRespectedProud" } },
 			{ Text = "Welcome back, {Sir}. Not many swords are welcome in {Village}. Yours is.", Nature = Bold, Answers = { "ReactRespectedHumble", "ReactRespectedProud", "AnswerThanks" } },
-			{ Text = "Oh, {Sir}! Good day. I hope the village treats you well.", Nature = { "Timid", "Coward" }, Answers = { "AnswerTreatsWell", "AnswerCouldBetter" } },
+			{ Text = "Oh, {Sir}! {GoodDay}. I hope the village treats you well.", Nature = { "Timid", "Coward" }, Answers = { "AnswerTreatsWell", "AnswerCouldBetter" } },
 		},
 		Distrusted = {
 			{ Text = "What do you want, {Sir}? I have work to do.", Role = Villager, Answers = {} },

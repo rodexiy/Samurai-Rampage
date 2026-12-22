@@ -877,7 +877,7 @@ local Options: { [string]: Dialogue.Option } = {
 		Next = "Chat",
 		Player = { "The flood moved it, not {Neighbor}. Let it lie.", "Honestly? I think {Neighbor} is in the right." },
 		Replies = {
-			{ Text = "Then you're a fool with a sword. Good day.", When = { Nature = Proud }, Next = "End" },
+			{ Text = "Then you're a fool with a sword. {GoodDay}.", When = { Nature = Proud }, Next = "End" },
 			{ Text = "Hah. You say that to my face? ...You've a spine, at least.", When = { Nature = Brave } },
 			{ Text = "Oh. I see. I'm sorry I troubled you, {Sir}.", When = { Nature = Shy } },
 			{ Text = "{Neighbor.HisCap} side? Did {Neighbor.He} pay you? I ask because people will.", When = { Nature = Gossip } },
@@ -1117,7 +1117,7 @@ local Options: { [string]: Dialogue.Option } = {
 		Mood = -4,
 		Next = "Chat",
 		Player = { "Then live with the lie. Alone. I want no part of it.", "Lie if you like. Just don't use my name." },
-		Replies = { "Hmph. Moralizing ronin. Good day.", "Fine. Keep your clean hands." },
+		Replies = { "Hmph. Moralizing ronin. {GoodDay}.", "Fine. Keep your clean hands." },
 	},
 	DL_SpouseCover = {
 		Label = "Cover the loss",
@@ -1926,7 +1926,7 @@ local Options: { [string]: Dialogue.Option } = {
 		Mood = -5,
 		Next = "Chat",
 		Player = { "You paid me. That's all I know.", "Test me with coin, lose coin." },
-		Replies = { "So I did. I won't make that mistake twice.", "Hm. Good day, {Sir}." },
+		Replies = { "So I did. I won't make that mistake twice.", "Hm. {GoodDay}, {Sir}." },
 	},
 	DL_CbBribeAgain = {
 		Label = "Same price",

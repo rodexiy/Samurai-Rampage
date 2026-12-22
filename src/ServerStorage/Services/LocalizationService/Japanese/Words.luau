@@ -1,6 +1,9 @@
 -- The words the game puts in the lines of NPCs: trades, places of work, forms of address.
 -- {?a|b} changes with the gender of the person it speaks of.
 return {
+	["Good morning"] = "おはようございます",
+	["Good day"] = "こんにちは",
+	["Good evening"] = "こんばんは",
 	["rice farmer"] = "米農家",
 	["carpenter"] = "大工",
 	["fisherman"] = "漁師",

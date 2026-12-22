@@ -36,6 +36,7 @@ local CrowdTimes: { [string]: number } = {}
 local RecentPicks: { [string]: { number } } = {}
 local Picker = Random.new()
 
+local DayNightCycleService
 local LayerService
 local LocalizationService
 local NpcMemoryService
@@ -59,8 +60,14 @@ local function Track(Npc: Model)
 	end)
 end
 
+-- The hour of the game's clock. Lighting only moves on the clients.
+local function GetHour(): number
+	local Minutes = DayNightCycleService:GetMinutesAfterMidnight()
+	return if Minutes then Minutes / 60 else Lighting.ClockTime
+end
+
 local function GetTimeOfDay(): string
-	local Hour = Lighting.ClockTime
+	local Hour = GetHour()
 	if Hour >= 5 and Hour < 11 then
 		return "Morning"
 	elseif Hour >= 11 and Hour < 17 then
@@ -69,6 +76,15 @@ local function GetTimeOfDay(): string
 		return "Evening"
 	end
 	return "Night"
+end
+
+-- What {GoodDay} stands for: the greeting of the hour.
+local function GetGreeting(): string
+	local Hour = GetHour()
+	if Hour >= 5 and Hour < 12 then
+		return "Good morning"
+	end
+	return if Hour >= 12 and Hour < 18 then "Good day" else "Good evening"
 end
 
 local function Allows(Options: { string }?, Value: string): boolean
@@ -166,6 +182,8 @@ local function GetValue(Npc: Model, Key: string, Values: Values?): string?
 	end
 	if Key == "Village" then
 		return GetVillageName(Npc)
+	elseif Key == "GoodDay" then
+		return GetGreeting()
 	end
 	return GetPronoun(Key, Values)
 end
@@ -179,7 +197,7 @@ local function WithSpeaker(Speaker: Model, Values: Values?): Values
 end
 
 -- Text in Language (English by default) with every {Key} replaced by its value; {Village} defaults to
--- the NPC's own village, and {Sir} takes a capital at the start of a sentence.
+-- the NPC's own village, {GoodDay} is the greeting of the hour, and {Sir} takes a capital at the start of a sentence.
 function NpcSpeechService:Fill(Npc: Model, Text: string, Values: Values?, Language: string?): string
 	local Spoken = Language or Localization.Source
 	local Template = LocalizationService:Template(Spoken, Text, Values)
@@ -349,6 +367,7 @@ function NpcSpeechService:SayLine(Npc: Model, Name: string, Values: Values?, To:
 end
 
 function NpcSpeechService.KnitInit()
+	DayNightCycleService = Knit.GetService("DayNightCycleService")
 	LayerService = Knit.GetService("LayerService")
 	LocalizationService = Knit.GetService("LocalizationService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")

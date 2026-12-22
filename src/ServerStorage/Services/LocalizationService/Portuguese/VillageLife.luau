@@ -451,7 +451,7 @@ return {
 	["You have the wrong person."] = "Está me confundindo.",
 	["Oh. Oh, of course. The Crane's taller, I think. Forgive me, {Sir}."] = "Ah. Ah, claro. O Grou é mais alto, eu acho. Me perdoe, {Sir}.",
 	["Ha! So humble! Just like the songs. 'The Crane denies the Crane.'"] = "Ha! Que humildade! Igualzinho nas canções. 'O Grou nega o Grou.'",
-	["Oh thank the kami. I mean... forgive me. I mean... good day!"] = "Ah, graças aos kami. Quer dizer... me perdoe. Quer dizer... bom dia!",
+	["Oh thank the kami. I mean... forgive me. I mean... {GoodDay}!"] = "Ah, graças aos kami. Quer dizer... me perdoe. Quer dizer... {GoodDay}!",
 	["Modest! That's exactly what the Crane would say! I must tell everyone!"] = "Modesto! É exatamente o que o Grou diria! Preciso contar a todos!",
 	["Hmph. I thought not. The Crane wouldn't wear such worn sandals."] = "Hmpf. Bem que achei. O Grou não usaria sandálias tão gastas.",
 	["You can't fool me. That's a sword hand if ever I saw one."] = "Não me engana. Se já vi mão de espada, é essa.",

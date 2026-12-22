@@ -391,7 +391,7 @@ local Pack: Dialogue.Pack = {
 			NextWhenUpset = "Tense",
 			Player = { "And who are you to ask?", "Name yours first." },
 			Replies = {
-				"My family was here when yours was mud. Good day.",
+				"My family was here when yours was mud. {GoodDay}.",
 				"Insolent. Exactly what I'd expect of a nobody with a borrowed sword.",
 			},
 		},
@@ -681,7 +681,7 @@ local Pack: Dialogue.Pack = {
 			Label = "Be well",
 			Next = "Chat",
 			Player = { "Be well.", "Mind your sandals." },
-			Replies = { "Y-yes! You too! Please keep walking that way, {Sir}!", "*nods very fast* Good day! Good day!" },
+			Replies = { "Y-yes! You too! Please keep walking that way, {Sir}!", "*nods very fast* {GoodDay}! {GoodDay}!" },
 		},
 
 		-- A mother asking after her son
@@ -944,7 +944,7 @@ local Pack: Dialogue.Pack = {
 			Mood = 5,
 			Sets = { "SG_FirstGood", "SG_HelpedCart", "SG_Mem" },
 			Next = "Chat",
-			Player = { "It was nothing. Good day.", "Pay me in good words to the neighbours." },
+			Player = { "It was nothing. {GoodDay}.", "Pay me in good words to the neighbours." },
 			Replies = {
 				"Nothing! It was everything, {Sir}. I'm {N}. You'll be welcome at my door.",
 				"Then good words you'll get. The whole village will hear of the stranger who pushed my cart.",
@@ -1676,7 +1676,7 @@ local Pack: Dialogue.Pack = {
 			When = Fresh({ Recall = { "None" }, Role = Villager, Nature = { "Coward" } }),
 			Lines = {
 				"*clutches purse to chest* I-I've nothing! A few Tetsu, that's all, {Sir}!",
-				"*hides something behind back* Good day! Nothing here! Just... my hands!",
+				"*hides something behind back* {GoodDay}! Nothing here! Just... my hands!",
 				"P-please, I've children! ...Well, I will have. Someday. Please!",
 			},
 			Node = "SG_PurseStart",
