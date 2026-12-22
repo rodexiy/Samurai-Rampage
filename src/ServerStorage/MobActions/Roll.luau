@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local MovementService = Knit.GetService("MovementService")
+local Validate = require(game.ReplicatedStorage.Shared.Validate)
 local CameraController
 local Block
 
@@ -28,13 +29,12 @@ local RollDirectionsAnimations = {
 local Roll = {}
 
 function Roll:Roll(Direction)
+	-- MovementService marks the character as rolling and clears it when the roll is over.
+	if not Validate:CanRoll(Character) or not MovementService:Roll(Character, Direction, RootPart.CFrame) then
+		return
+	end
+
 	task.spawn(function()
-
-		MovementService:Roll(Character, Direction)
-
-		
-		Character:SetAttribute("Rolling", true)
-
 		local BodyVelocity = Instance.new("BodyVelocity")
 		BodyVelocity.Name = "Roll_BodyVelocity"
 		BodyVelocity.MaxForce = Vector3.new(1,0,1) * 10000

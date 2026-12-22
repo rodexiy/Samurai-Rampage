@@ -93,6 +93,8 @@ local GossipRadius = 30
 -- How far villagers and guards notice a player drawing a blade, and how soon another draw alarms them.
 local SwordSeeRadius = 40
 local SwordAlertCooldown = 20
+-- With a robber this close, the player has every reason to draw.
+local OutlawRadius = 60
 -- With other players this close, a drawn blade is their business (sparring, a duel): nobody minds.
 local CompanyRadius = 35
 -- So many kicks at village NPCs this soon is no scuffle any more: a crime, like any other attack.
@@ -130,6 +132,11 @@ local Natures: { [string]: { { Nature: Nature, Weight: number } } } = {
 		{ Nature = "Proud", Weight = 35 },
 		{ Nature = "Brave", Weight = 30 },
 	},
+	Ronin = {
+		{ Nature = "Stoic", Weight = 30 },
+		{ Nature = "Proud", Weight = 35 },
+		{ Nature = "Brave", Weight = 35 },
+	},
 }
 local NatureTempers: { [Nature]: Temper } = {
 	Coward = "Patient",
@@ -157,10 +164,12 @@ local StageLines = {
 	Stare = {
 		Villager = { "VillagerStare", "VillagerStareWarn" },
 		Guard = { "GuardStare", "GuardStareWarn" },
+		Ronin = { "RoninStare", "RoninStareWarn" },
 	},
 	Follow = {
 		Villager = { "VillagerFollowed", "VillagerStareWarn" },
 		Guard = { "GuardStare", "GuardStareWarn" },
+		Ronin = { "RoninStare", "RoninStareWarn" },
 	},
 }
 
@@ -178,8 +187,11 @@ local LayerService
 local NpcChatterService
 local NpcJusticeService
 local NpcMemoryService
+local NpcNewsService
 local NpcPathService
+local NpcRoninService
 local NpcSpeechService
+local VillageStandingService
 
 local function Flat(Vector: Vector3): Vector3
 	return Vector3.new(Vector.X, 0, Vector.Z)
@@ -440,6 +452,7 @@ local function Report(Villager: Model, Guard: Model, Player: Player, Near: boole
 	if Reached then
 		NpcChatterService:SetFocus(Villager, Guard)
 		NpcSpeechService:SayLine(Villager, (if Near then "VillagerCallsGuard" else "VillagerReport") .. Reason)
+		NpcNewsService:Alert(Villager, Guard, Player)
 		task.wait(if Near then 1 else 1.5)
 	end
 
@@ -490,7 +503,10 @@ local function WitnessKick(Victim: Model, Character: Model, Player: Player)
 		NpcMemoryService:AddTrust(Other, Player, -3)
 		local Role = NpcChatterService:GetRole(Other) or "Villager"
 		if Role == "Villager" then
-			NpcSpeechService:SayLine(Other, "VillagerWitnessKick", { V = NpcChatterService:GetName(Victim) or "him" })
+			NpcSpeechService:SayLine(Other, "VillagerWitnessKick", {
+				V = NpcChatterService:GetName(Victim) or "him",
+				["V.Gender"] = NpcChatterService:GetGender(Victim),
+			})
 		end
 	end
 end
@@ -525,6 +541,7 @@ local function Gossip(Npc: Model, Player: Player, Run: boolean)
 	for _, Other in NpcChatterService:GetMembers(NpcChatterService:GetVillage(Npc), "Villager") do
 		if Other ~= Npc and IsAlive(Other) and Distance(Npc, Other) <= GossipRadius then
 			NpcMemoryService:AddTrust(Other, Player, -5)
+			NpcNewsService:Alert(Npc, Other, Player)
 		end
 	end
 	-- Threatened, it shouts as it runs; merely offended, it takes a moment to make a scene first.
@@ -538,6 +555,11 @@ end
 -- it runs to the nearest guard and tells. A brave one may kick back first.
 local function KickedVillager(Npc: Model, Record: Record, Player: Player)
 	NpcSpeechService:SayLine(Npc, "VillagerKicked")
+	VillageStandingService:RecordAt("Kick", Npc, Player, {
+		Culprit = VillageStandingService:GetName(Player),
+		Victim = NpcChatterService:GetName(Npc) or "a villager",
+		["Victim.Gender"] = NpcChatterService:GetGender(Npc),
+	})
 	task.wait(0.8)
 	if Record.Nature == "Brave" and Rolls:NextNumber() < KickBackChance then
 		-- KickPlayer opens a dispute with any guard who saw it; with none, it still goes to tell one.
@@ -593,6 +615,8 @@ local function OnKicked(Npc: Model, Player: Player)
 	if WaitUntilStanding(Npc, KickRecoverSeconds) then
 		if Record.Role == "Guard" then
 			KickedGuard(Npc, Record, Player)
+		elseif Record.Role == "Ronin" then
+			NpcRoninService:Attack(Npc, Player, "RoninKicked")
 		else
 			KickedVillager(Npc, Record, Player)
 		end
@@ -671,6 +695,8 @@ local function Act(Npc: Model, Record: Record, Player: Player, Relation: Relatio
 
 	if Record.Role == "Guard" then
 		KickPlayer(Npc, Record, Player, "GuardKick")
+	elseif Record.Role == "Ronin" then
+		NpcRoninService:Settle(Npc, Player, Relation.LastReason)
 	else
 		React(Npc, Record, Player, Relation)
 	end
@@ -738,7 +764,7 @@ end
 -- runs, or kicks, see Act) right away, however much stress it had built up.
 function NpcTemperService:Threatened(Npc: Model, Player: Player)
 	local Record = GetRecord(Npc)
-	if not Record or Record.Acting or Record.Role ~= "Villager" then
+	if not Record or Record.Acting or Record.Role == "Guard" then
 		return
 	end
 
@@ -749,7 +775,8 @@ end
 
 -- Whoever stands near Npc hears the player insult or threaten it: a villager mutters about it and
 -- likes the player less, a guard warns the player off and starts losing patience with them. A guard
--- near a threatened villager is left out, since it takes the matter up itself (see Act).
+-- near a threatened villager is left out, since it takes the matter up itself (see Act), and near a
+-- threatened ronin too: the two of them settle that.
 function NpcTemperService:Overhear(Npc: Model, Player: Player, Reason: Reason)
 	local Character = Player.Character
 	local Role = NpcChatterService:GetRole(Npc)
@@ -764,7 +791,7 @@ function NpcTemperService:Overhear(Npc: Model, Player: Player, Reason: Reason)
 		if Other == Npc or not OtherRole or Heard[OtherRole] ~= false or not IsAlive(Other)
 			or NpcChatterService:IsEngaged(Other) or (OtherRecord and OtherRecord.Acting)
 			or Other:GetAttribute("InCombat") or Distance(Npc, Other) > OverhearRadius
-			or (OtherRole == "Guard" and Role == "Villager" and Reason == "Threaten") then
+			or (OtherRole == "Guard" and Role ~= "Guard" and Reason == "Threaten") then
 			continue
 		end
 
@@ -778,7 +805,10 @@ function NpcTemperService:Overhear(Npc: Model, Player: Player, Reason: Reason)
 		elseif OtherRole == "Villager" and Nature == "Coward" then
 			Line = "VillagerOverhearsScared"
 		end
-		NpcSpeechService:SayLine(Other, Line, { V = NpcChatterService:GetName(Npc) or "him" })
+		NpcSpeechService:SayLine(Other, Line, {
+			V = NpcChatterService:GetName(Npc) or "him",
+			["V.Gender"] = NpcChatterService:GetGender(Npc),
+		})
 		NpcMemoryService:AddTrust(Other, Player, -2)
 		if Stress > 0 then
 			NpcTemperService:Provoke(Other, Player, Stress, "Insult")
@@ -809,6 +839,20 @@ function NpcTemperService:AddMood(Npc: Model, Player: Player, Amount: number)
 	end
 end
 
+-- The NPC accepted the player's apology: it is no longer upset with them (see GetAttitude).
+function NpcTemperService:Forgive(Npc: Model, Player: Player)
+	NpcMemoryService:Forgive(Npc, Player)
+
+	local Record = GetRecord(Npc)
+	if Record then
+		local Relation = GetRelation(Record, Player)
+		Relation.Stress = 0
+		Relation.Stage = 0
+		Relation.Mood = math.max(Relation.Mood, 0)
+		Relation.DaredAt = nil
+	end
+end
+
 -- How the NPC feels about the player right now: what they just did weighs in, and so does how much it
 -- trusts them.
 function NpcTemperService:GetAttitude(Npc: Model, Player: Player): Attitude
@@ -836,6 +880,20 @@ function NpcTemperService:Dare(Npc: Model, Player: Player)
 	end
 end
 
+-- Whether the NPC is still waiting for the player to draw (see Dare).
+function NpcTemperService:IsDared(Npc: Model, Player: Player): boolean
+	local Record = Records[Npc]
+	local Relation = Record and Record.Relations[Player]
+	return Relation ~= nil and Relation.DaredAt ~= nil and os.clock() - Relation.DaredAt <= DareSeconds
+end
+
+function NpcTemperService:ClearDare(Npc: Model, Player: Player)
+	local Record = Records[Npc]
+	if Record and Record.Relations[Player] then
+		Record.Relations[Player].DaredAt = nil
+	end
+end
+
 -- Backs the NPC away from the player (running if Run), saying Line first.
 function NpcTemperService:Retreat(Npc: Model, Player: Player, Line: string?, Run: boolean?)
 	local Record = GetRecord(Npc)
@@ -853,6 +911,13 @@ end
 -- apology), not a crime: the NPC isn't fighting, isn't dueling the player and doesn't already hold
 -- them for a criminal.
 function NpcTemperService:IsScuffle(Npc: Model, Attacker: Model): boolean
+	-- One villager kicking another (WarningKick) never goes further than that.
+	if Attacker:GetAttribute("WarningKick") and NpcChatterService:IsMember(Attacker) then
+		return true
+	elseif CrimeService:IsOutlaw(Npc) then
+		return false
+	end
+
 	return Players:GetPlayerFromCharacter(Attacker) ~= nil and NpcChatterService:GetRole(Npc) ~= nil
 		and not Npc:GetAttribute("InCombat") and not CrimeService:Knows(Npc, Attacker)
 		and not CrimeService:IsDueling(Npc, Attacker)
@@ -897,7 +962,8 @@ function NpcTemperService:SetTalking(Player: Player, Npc: Model?)
 end
 
 local function IsStaring(Player: Player, Character: Model, Root: BasePart, Npc: Model, Gap: number, Speed: number): boolean
-	if Talking[Player] == Npc then
+	-- One that is asking the player for help wants to be looked at.
+	if Talking[Player] == Npc or NpcMemoryService:HasFlag(Npc, Player, "HelpRequest") then
 		return false
 	end
 	if Focused[Player] == Npc then
@@ -985,7 +1051,7 @@ local function Observe(Player: Player, Character: Model, Root: BasePart)
 		end
 
 		local Record = GetRecord(Npc)
-		if not Record or Record.Acting then
+		if not Record or Record.Acting or CrimeService:IsDueling(Npc, Character) then
 			continue
 		end
 
@@ -1079,13 +1145,15 @@ end
 local function AlarmSword(Player: Player, Character: Model)
 	local Now = os.clock()
 	if Character:GetAttribute("InCombat") or HasCompany(Player, Character)
+		or CrimeService:IsOutlawNear(Character:GetPivot().Position, OutlawRadius)
 		or Now - (SwordAlerts[Player] or -math.huge) < SwordAlertCooldown then
 		return
 	end
 
 	for _, Npc in NpcChatterService:GetMembers() do
 		local Record = GetRecord(Npc)
-		if not Record or Record.Acting or not IsAlive(Npc) or Npc:GetAttribute("Downed") or Npc:GetAttribute("InCombat")
+		-- A drawn sword is nothing to a ronin.
+		if not Record or Record.Role == "Ronin" or Record.Acting or not IsAlive(Npc) or Npc:GetAttribute("Downed") or Npc:GetAttribute("InCombat")
 			or CrimeService:Knows(Npc, Character)
 			or Distance(Npc, Character) > SwordSeeRadius or not CrimeService:CanSee(Npc, Character, SwordSeeRadius) then
 			continue
@@ -1111,8 +1179,8 @@ local function OnSwordDrawn(Player: Player, Character: Model)
 		end
 
 		local RecentlyKicked = Relation.KickedAt ~= nil and Now - Relation.KickedAt <= ChallengeSeconds
-		local Dared = Record.Role == "Guard" and Relation.DaredAt ~= nil and Now - Relation.DaredAt <= DareSeconds
-		if not RecentlyKicked and not Dared and not (Record.Role == "Guard" and Relation.Stress >= AngryStress) then
+		local Dared = Record.Role ~= "Villager" and Relation.DaredAt ~= nil and Now - Relation.DaredAt <= DareSeconds
+		if not RecentlyKicked and not Dared and not (Record.Role ~= "Villager" and Relation.Stress >= AngryStress) then
 			continue
 		end
 
@@ -1121,7 +1189,7 @@ local function OnSwordDrawn(Player: Player, Character: Model)
 		Relation.Stress = 0
 		Relation.Stage = 0
 		NpcChatterService:Leave(Npc)
-		local Line = if Dared then "GuardDareAccepted" elseif Record.Role == "Guard" then "GuardChallenge" else "VillagerScared"
+		local Line = if Record.Role == "Ronin" then "RoninDrawn" elseif Dared then "GuardDareAccepted" elseif Record.Role == "Guard" then "GuardChallenge" else "VillagerScared"
 		NpcSpeechService:SayLine(Npc, Line)
 		CrimeService:Challenge(Npc, Character)
 		Challenged = true
@@ -1157,8 +1225,11 @@ function NpcTemperService.KnitInit()
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	NpcRoninService = Knit.GetService("NpcRoninService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
+	VillageStandingService = Knit.GetService("VillageStandingService")
 end
 
 function NpcTemperService.KnitStart()

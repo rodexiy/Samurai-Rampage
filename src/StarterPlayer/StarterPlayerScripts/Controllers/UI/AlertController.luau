@@ -17,6 +17,7 @@ local Player = game.Players.LocalPlayer
 local Alerts
 local AlertTemplate
 local AlertService
+local LocalizationController
 
 local MAX_VISIBLE_ALERTS = 5
 local DEFAULT_DURATION = 4
@@ -98,6 +99,7 @@ function AlertController:Alert(Message: string, MessageType: string?, Options: A
 	local Color = Options and Options.Color or Style.Color
 	local Duration = math.clamp(Options and Options.Duration or DEFAULT_DURATION, 1, 15)
 	local Title = Options and Options.Title or Style.Title
+	local Shown = LocalizationController:Translate(Message)
 	Knit.GetController("HapticsController"):Play("Alert")
 
 	NextLayoutOrder += 1
@@ -108,9 +110,9 @@ function AlertController:Alert(Message: string, MessageType: string?, Options: A
 	local Card = Root.Card
 	Card.Content.Title.Text = Title
 	Card.Content.Title.TextColor3 = Color
-	Card.Content.Message.Text = Message
+	Card.Content.Message.Text = Shown
 	Card.Content.Message.AutomaticSize = Enum.AutomaticSize.None
-	Card.Content.Message.Size = UDim2.new(1, 0, 0, GetMessageHeight(Card.Content.Message, Message))
+	Card.Content.Message.Size = UDim2.new(1, 0, 0, GetMessageHeight(Card.Content.Message, Shown))
 	Card.Position = HIDDEN_POSITION
 
 	Root.Visible = true
@@ -137,6 +139,7 @@ end
 
 function AlertController.KnitInit()
 	AlertService = Knit.GetService("AlertService")
+	LocalizationController = Knit.GetController("LocalizationController")
 end
 
 function AlertController.KnitStart()

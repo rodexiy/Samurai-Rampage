@@ -15,6 +15,7 @@ local WeaponService
 local DebounceService
 local AnimalService
 local LayerService
+local CrimeService
 
 -- Layer rule of an attack. Layer is the one captured when the attack started: the attacker must still
 -- be in it and the target must exist for it, so a delayed hit never follows its caster to another Layer.
@@ -549,7 +550,8 @@ function HitboxService:CharacterRaycastHitbox(
 			return
 		end
 
-		if Character:GetAttribute("IsAI") and CharacterHitted:GetAttribute("IsAI") then
+		if Character:GetAttribute("IsAI") and CharacterHitted:GetAttribute("IsAI")
+			and not CrimeService:AreFoes(Character, CharacterHitted) then
 			return
 		end
 
@@ -584,6 +586,7 @@ function HitboxService.KnitInit()
 	DebounceService = Knit.GetService("DebounceService")
 	AnimalService = Knit.GetService("AnimalService")
 	LayerService = Knit.GetService("LayerService")
+	CrimeService = Knit.GetService("CrimeService")
 end
 
 function HitboxService.KnitStart() end

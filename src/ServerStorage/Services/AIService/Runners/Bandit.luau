@@ -14,6 +14,7 @@ local Actions = {}
 local CombatAnimations
 
 local FinderService
+local ThreatService
 local WeaponService
 local MovementService
 local PostureService
@@ -167,6 +168,10 @@ function Bandit:Block(Attacker: Model)
 
 	if Target then
 		if Character:GetAttribute("Rolling") then
+			return
+		end
+
+		if EnemyReactionService:Defend(Character) then
 			return
 		end
 
@@ -414,6 +419,9 @@ function Bandit:Run()
 		return
 	end
 
+	Target = ThreatService:Pick(Character, Target, function(): { Model }
+		return FinderService:GetPlayerTargets(Character, Config.MaintainDistance)
+	end)
 	self:BindTarget()
 
 	if not Character:GetAttribute("WeaponEquipped") then
@@ -437,6 +445,7 @@ end
 function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
+	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
 	AnimationService = Knit.GetService("AnimationService")
@@ -451,7 +460,7 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	AssignedTarget = Character:FindFirstChild("RoninTarget") :: ObjectValue?
 
 	local function Configure()
-		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
+		local ActionsFolder = game.ServerStorage.Services.MobActions
 
 		local ActionsList = Config.Actions or {}
 		for actionName, instance in Actions do
@@ -481,6 +490,9 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	end)
 
 	Configure()
+	if Config.Defense then
+		EnemyReactionService:DrawDefense(Character, Config.Defense)
+	end
 
 	Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	RootPart = Character.PrimaryPart

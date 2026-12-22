@@ -39,6 +39,19 @@ SettingsConfig.Tabs = {
 		Label = "Gameplay",
 		Settings = {
 			{
+				Key = "Language",
+				Label = "Language",
+				Description = "The language the game is shown in. Automatic follows your Roblox language.",
+				Kind = "Dropdown",
+				Default = "Auto",
+				Options = {
+					{ Value = "Auto", Label = "Automatic" },
+					{ Value = "English", Label = "English" },
+					{ Value = "Portuguese", Label = "Português" },
+					{ Value = "Japanese", Label = "日本語" },
+				},
+			},
+			{
 				Key = "FollowCamera",
 				Label = "Follow Camera",
 				Description = "Your character turns to face where the camera looks.",
@@ -138,6 +151,30 @@ SettingsConfig.Tabs = {
 				Min = 1,
 				Max = 10,
 				Step = 1,
+				Devices = { "Gamepad" },
+			},
+			{
+				Key = "TalkModeKeyboard",
+				Label = "Talk Focus",
+				Description = "Press once to start and end a conversation, or hold the key while you talk.",
+				Kind = "Carousel",
+				Default = "Toggle",
+				Options = {
+					{ Value = "Toggle", Label = "Toggle" },
+					{ Value = "Hold", Label = "Hold" },
+				},
+				Devices = { "Keyboard" },
+			},
+			{
+				Key = "TalkModeGamepad",
+				Label = "Talk Focus",
+				Description = "Press once to start and end a conversation, or hold the button while you talk.",
+				Kind = "Carousel",
+				Default = "Hold",
+				Options = {
+					{ Value = "Toggle", Label = "Toggle" },
+					{ Value = "Hold", Label = "Hold" },
+				},
 				Devices = { "Gamepad" },
 			},
 		},

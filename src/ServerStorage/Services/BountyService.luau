@@ -8,6 +8,7 @@ local BountyService = Knit.CreateService({
 
 local DataService
 local PlaceService
+local VillageStandingService
 
 local BountyPanel
 
@@ -72,11 +73,21 @@ function BountyService:AddBounty(Player: Player, Amount: number)
 
 	PlayerData.Bounty += Amount
 	Player:SetAttribute("Bounty", PlayerData.Bounty)
+
+	-- Villagers gossip about the price on a head.
+	local Character = Player.Character
+	if Character then
+		VillageStandingService:RecordAt("Bounty", Character, Player, {
+			Name = VillageStandingService:GetName(Player),
+			Amount = tostring(PlayerData.Bounty),
+		})
+	end
 end
 
 function BountyService.KnitInit()
 	PlaceService = Knit.GetService("PlaceService")
 	DataService = Knit.GetService("DataService")
+	VillageStandingService = Knit.GetService("VillageStandingService")
 	if workspace:FindFirstChild("Map") then
 		if workspace.Map:FindFirstChild("Important") then
 			if workspace.Map.Important:FindFirstChild("BountyPanel") then

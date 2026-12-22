@@ -14,6 +14,7 @@ local Actions = {}
 local CombatAnimations
 
 local FinderService
+local ThreatService
 local WeaponService
 local MovementService
 local PostureService
@@ -298,6 +299,9 @@ function Yamarashi:Run()
 		return
 	end
 
+	Target = ThreatService:Pick(Character, Target, function(): { Model }
+		return FinderService:GetPlayerTargets(Character, Config.MaintainDistance)
+	end)
 	self:BindTarget()
 
 	if not Character:GetAttribute("WeaponEquipped") then
@@ -326,6 +330,7 @@ end
 function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
+	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
 	AnimationService = Knit.GetService("AnimationService")
@@ -338,7 +343,7 @@ function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 	Character = script.Parent
 
 	local function Configure()
-		local ActionsFolder = game.ServerStorage.ServerAssets.MobActions
+		local ActionsFolder = game.ServerStorage.Services.MobActions
 
 		local ActionsList = Config.Actions or {}
 		for actionName, instance in Actions do

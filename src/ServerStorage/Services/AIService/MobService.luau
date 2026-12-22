@@ -56,10 +56,12 @@ function MobService:CreateAssetsFolder(Mob: Model)
 end
 
 local Hairs = game.ReplicatedStorage.Assets.Hairs
-function MobService:LoadRandomHair(Character: Model, Gender: string)
+function MobService:LoadRandomHair(Character: Model, Gender: string): Instance
 	local RandomHair = Hairs[Gender]:GetChildren()[math.random(1, #Hairs[Gender]:GetChildren())]
 	local Hair = RandomHair:Clone()
 	Hair.Parent = Character
+
+	return Hair
 end
 
 function MobService:LoadRandomFace(Character: Model, Gender: string)

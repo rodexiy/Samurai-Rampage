@@ -49,6 +49,38 @@ function FinderService:IsValidTarget(Character: Model, Target: Model?): boolean
 	return Target ~= nil and LayerService:CanInteract(Character, Target)
 end
 
+-- Whether the mob may pick a fight with the entity: alive, unprotected, perceived, and its owner's when
+-- the mob belongs to one player.
+local function CanTarget(Character: Model, Entity: Model?): boolean
+	local WisdomWorldOwnerId = Character:GetAttribute("WisdomWorldOwnerId")
+	if not Entity or Entity == Character or Entity:GetAttribute("Died")
+		or (Entity:GetAttribute("ForceField") and not WisdomWorldOwnerId)
+		or not FinderService:IsValidTarget(Character, Entity) then
+		return false
+	end
+
+	local OwnerId = WisdomWorldOwnerId or Character:GetAttribute("IntroOwnerUserId")
+	if not OwnerId then
+		return true
+	end
+
+	local Player = Players:GetPlayerFromCharacter(Entity)
+	return Player ~= nil and Player.UserId == OwnerId
+end
+
+-- The players' characters the mob may fight within MaxDistance of it.
+function FinderService:GetPlayerTargets(Character: Model, MaxDistance: number): { Model }
+	local Targets: { Model } = {}
+	local Position = Character:GetPivot().Position
+	for _, Player in Players:GetPlayers() do
+		local Entity = Player.Character
+		if Entity and CanTarget(Character, Entity) and (Entity:GetPivot().Position - Position).Magnitude <= MaxDistance then
+			table.insert(Targets, Entity)
+		end
+	end
+	return Targets
+end
+
 function FinderService:GetClosestTarget(
 	Character: Model,
 	MaxDistance: number?,
@@ -59,30 +91,10 @@ function FinderService:GetClosestTarget(
 	local DetectionCFrame = DetectionCFrame or Character:GetPivot()
 	local Target
 	local ClosestDistance
-	local WisdomWorldOwnerId = Character:GetAttribute("WisdomWorldOwnerId")
-	local OwnerId = WisdomWorldOwnerId or Character:GetAttribute("IntroOwnerUserId")
 
 	local function CheckCandidate(Entity: Model)
-		if not Entity then
+		if not CanTarget(Character, Entity) then
 			return
-		end
-		if Entity == Character then
-			return
-		end
-		if Entity:GetAttribute("Died") then
-			return
-		end
-		if Entity:GetAttribute("ForceField") and not WisdomWorldOwnerId then
-			return
-		end
-		if not FinderService:IsValidTarget(Character, Entity) then
-			return
-		end
-		if OwnerId then
-			local CandidatePlayer = Players:GetPlayerFromCharacter(Entity)
-			if not CandidatePlayer or CandidatePlayer.UserId ~= OwnerId then
-				return
-			end
 		end
 
 		local Distance = (Entity:GetPivot().Position - DetectionCFrame.Position).Magnitude

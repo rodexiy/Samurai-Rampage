@@ -11,6 +11,11 @@ return {
 			ActionChance = 55,
 			DeflectChance = 70,
 			RollChance = 30,
+			-- Each ronin draws its own skill (see EnemyReactionService): some are clumsy, some are masters.
+			Defense = {
+				Parry = NumberRange.new(20, 43),
+				BlockMargin = NumberRange.new(5, 14),
+			},
 			Actions = { "Roll" },
 		},
 	},

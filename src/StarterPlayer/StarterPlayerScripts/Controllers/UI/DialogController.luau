@@ -58,6 +58,7 @@ local LOWER_ANSWERS_EXIT = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.Easin
 
 local DialogService
 local HotbarController
+local LocalizationController
 local CameraController
 local MenuController
 
@@ -301,7 +302,7 @@ local function TypeDialogText(State: DialogState, Body: DialogBody)
 		return
 	end
 
-	local Text = Body.npcText or ""
+	local Text = DialogText.Text
 	local Graphemes = 0
 	for FirstByte, LastByte in utf8.graphemes(Text) do
 		if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
@@ -426,7 +427,7 @@ local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tw
 
 	NPCNameLabel.Text = Body.npcName or ""
 	DialogText.MaxVisibleGraphemes = 0
-	DialogText.Text = Body.npcText or ""
+	DialogText.Text = LocalizationController:Translate(Body.npcText or "")
 	task.spawn(function()
 		if Entrance then
 			Entrance.Completed:Wait()
@@ -548,6 +549,7 @@ function DialogController.KnitStart()
 
 	DialogService = Knit.GetService("DialogService")
 	HotbarController = Knit.GetController("HotbarController")
+	LocalizationController = Knit.GetController("LocalizationController")
 	CameraController = Knit.GetController("CameraController")
 	MenuController = Knit.GetController("MenuController")
 

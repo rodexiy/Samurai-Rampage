@@ -10,7 +10,9 @@ local Folk = require(ServerStorage.Services.Services.NpcChatterService.Folk)
 -- around, a villager may stop another villager or a guard nearby, resting or walking past, and start
 -- a conversation: it walks up to the other, they face each other and take turns speaking. Guards
 -- standing near each other chat too. When one of them has a strong opinion of a player close by,
--- they may gossip about them instead, and the other believes some of it (NpcMemoryService). Village
+-- they may gossip about them instead, and the other believes some of it (NpcMemoryService). And when
+-- one knows of something that happened in the village and the other doesn't, it may tell: that is how
+-- news gets around (NpcNewsService), also out of the players' hearing. Village
 -- NPCs also greet players who pass close by, by name once they know them. A runner marks its NPC as resting, waits while it is Chatting, and calls Leave when
 -- something more important happens. Other services hold an NPC the same way with Engage, to have
 -- it talk to a player or react to one.
@@ -19,9 +21,12 @@ local NpcChatterService = Knit.CreateService({
 	Client = {},
 })
 
-export type Role = "Villager" | "Guard"
+export type Role = "Villager" | "Guard" | "Ronin"
 
 type Identity = { [string]: string }
+
+-- See NpcNewsService.
+type Deed = { Kind: string, Npc: Model?, Values: { [string]: string } }
 
 type Member = {
 	Role: Role,
@@ -42,6 +47,26 @@ local PairRadius = 30
 local GuardPairRadius = 14
 local GuardChatChance = 0.12
 local GossipChance = 0.6
+-- How long a chat nobody hears takes.
+local UnheardChatSeconds = 15
+-- The News conversations each kind of deed is told with.
+local NewsKinds: { [string]: string } = {
+	Murder = "Murder",
+	Assault = "Assault",
+	Kick = "Kick",
+	DuelWon = "Duel",
+	DuelLost = "Duel",
+	Arrest = "Arrest",
+	Bounty = "Bounty",
+	Favor = "Favor",
+	Deliver = "Favor",
+	Gift = "Gift",
+	Brawl = "Brawl",
+	Robbery = "Robbery",
+	RobberKilled = "RobberKilled",
+	RobberCaught = "RobberCaught",
+	Rescue = "Rescue",
+}
 local GossipRadius = 70
 local TalkDistance = 4.5
 local ListenRadius = 90
@@ -50,8 +75,6 @@ local ChatCooldown = NumberRange.new(30, 70)
 local FirstChatDelay = NumberRange.new(5, 30)
 local RecentMemory = 8
 local LineRadius = 60
-local LineSeconds = NumberRange.new(2.8, 6)
-local SecondsPerCharacter = 0.05
 local GreetRadius = 12
 local GreetChance = 0.3
 local FaceSeconds = 0.2
@@ -67,11 +90,13 @@ local Rolls = Random.new()
 local NpcLevels: { [string]: NumberRange } = {
 	Villager = NumberRange.new(0, 8),
 	Guard = NumberRange.new(12, 54),
+	Ronin = NumberRange.new(16, 50),
 }
 
 local LayerService
 local NpcCrowdService
 local NpcMemoryService
+local NpcNewsService
 local NpcPathService
 local NpcSpeechService
 
@@ -83,21 +108,85 @@ local function Flat(Vector: Vector3): Vector3
 	return Vector3.new(Vector.X, 0, Vector.Z)
 end
 
-local function CreateIdentity(Role: Role): Identity
-	local Job = if Role == "Guard" then Folk.GuardJob else Pick(Folk.Jobs)
+local NameAttempts = 12
 
-	return {
-		Name = NameGenerator:Male(false),
+local function RollName(Gender: string): string
+	return if Gender == "Female" then NameGenerator:Female(false) else NameGenerator:Male(false)
+end
+
+-- A name no one living in the village answers to, so a player can tell who asked them a favor.
+local function PickUniqueName(Village: string, Gender: string): string
+	local Taken: { [string]: boolean } = {}
+	for _, Member in Members do
+		if Member.Village == Village then
+			Taken[Member.Identity.Name] = true
+		end
+	end
+
+	local Name = RollName(Gender)
+	for _ = 1, NameAttempts do
+		if not Taken[Name] then
+			break
+		end
+		Name = RollName(Gender)
+	end
+
+	return Name
+end
+
+-- The spawner marks women with the Gender attribute; everyone else is a man.
+local function GetGender(Npc: Model): string
+	return if Npc:GetAttribute("Gender") == "Female" then "Female" else "Male"
+end
+
+local function PickJob(Role: Role, Gender: string): Folk.Job
+	if Role == "Guard" then
+		return Folk.GuardJob
+	elseif Role == "Ronin" then
+		return Folk.RoninJob
+	end
+
+	local Open: { Folk.Job } = {}
+	for _, Job in Folk.Jobs do
+		if Job.Gender == nil or Job.Gender == Gender then
+			table.insert(Open, Job)
+		end
+	end
+	return Pick(Open)
+end
+
+-- Gender is "Male" or "Female". The pronouns and the spouse's go along, so lines can say
+-- {N.He}, {N.Spouse} or {N.Spouse.His} (see NpcSpeechService:Fill).
+local function CreateIdentity(Role: Role, Village: string, Gender: string): Identity
+	local Job = PickJob(Role, Gender)
+	local SpouseGender = if Gender == "Female" then "Male" else "Female"
+	local Spouse = RollName(SpouseGender)
+
+	local Identity: Identity = {
+		Name = PickUniqueName(Village, Gender),
+		Gender = Gender,
 		Job = Job.Title,
 		Workplace = Job.Workplace,
 		Father = NameGenerator:Male(false),
 		Mother = NameGenerator:Female(false),
-		Wife = NameGenerator:Female(false),
+		Spouse = Spouse,
+		["Spouse.Gender"] = SpouseGender,
+		SpouseWord = if Gender == "Female" then "husband" else "wife",
+		-- Older lines still say {N.Wife}; it means the spouse, whichever it is.
+		Wife = Spouse,
 		Son = NameGenerator:Male(false),
 		Daughter = NameGenerator:Female(false),
 		Brother = NameGenerator:Male(false),
 		Sister = NameGenerator:Female(false),
+		-- The neighbours it talks about to players, the same ones every time.
+		Neighbour = NameGenerator:Male(false),
+		NeighbourWoman = NameGenerator:Female(false),
 	}
+
+	for Word, Text in NpcSpeechService:GetPronouns(Gender) do
+		Identity[Word] = Text
+	end
+	return Identity
 end
 
 -- The people the whole village knows, rolled once per village so every conversation agrees.
@@ -151,20 +240,37 @@ end
 
 local DefaultRoles = { "Villager", "Villager" }
 
--- Whether the conversation is written for these two speakers, and about a player when Gossip asks.
-local function IsFor(Conversation: Conversations.Conversation, First: Member, Second: Member, Gossip: string?): boolean
+-- What a conversation has to be about: a player (Gossip), or a piece of news of that kind, which
+-- happened to the teller itself (Own) or which it saw (Seen).
+type Subject = { Gossip: string?, News: string?, Own: boolean?, Seen: boolean? }
+
+local function IsAbout(Conversation: Conversations.Conversation, Subject: Subject): boolean
+	return Conversation.Gossip == Subject.Gossip and Conversation.News == Subject.News
+		and (Conversation.Own == true) == (Subject.Own == true)
+		and (Conversation.Seen == nil or Conversation.Seen == Subject.Seen)
+end
+
+-- Whether the conversation is written for these two speakers and about Subject.
+local function IsFor(Conversation: Conversations.Conversation, First: Member, Second: Member, Subject: Subject): boolean
+	if not IsAbout(Conversation, Subject) then
+		return false
+	elseif Conversation.News and not Conversation.Roles then
+		return true
+	end
+
 	local Roles = Conversation.Roles or DefaultRoles
-	return Roles[1] == First.Role and Roles[2] == Second.Role and Conversation.Gossip == Gossip
+	return Roles[1] == First.Role and Roles[2] == Second.Role
 end
 
 -- A conversation that fits the speakers, the weather, season and time of day, preferring one neither
--- speaker has had recently. Gossip ("Good" or "Bad") asks for one about a player.
-local function PickConversation(First: Member, Second: Member, Gossip: string?): number?
+-- speaker has had recently. Subject asks for one about a player or some news.
+local function PickConversation(First: Member, Second: Member, Subject: Subject?): number?
+	local About: Subject = Subject or {}
 	local Context = NpcSpeechService:GetContext()
 	local Fitting: { number } = {}
 	local Fresh: { number } = {}
 	for Index, Conversation in Conversations do
-		if IsFor(Conversation, First, Second, Gossip) and NpcSpeechService:Fits(Conversation.When, Context) then
+		if IsFor(Conversation, First, Second, About) and NpcSpeechService:Fits(Conversation.When, Context) then
 			table.insert(Fitting, Index)
 			if not table.find(First.Recent, Index) and not table.find(Second.Recent, Index) then
 				table.insert(Fresh, Index)
@@ -271,10 +377,6 @@ local function EndConversation(First: Model, Second: Model)
 	Release(Second)
 end
 
-local function GetLineSeconds(Text: string): number
-	return math.clamp(1.6 + #Text * SecondsPerCharacter, LineSeconds.Min, LineSeconds.Max)
-end
-
 -- First walks up to Second, unless it is already close.
 local function Approach(First: Model, Second: Model): boolean
 	local FirstRoot = First.PrimaryPart :: BasePart
@@ -291,21 +393,63 @@ local function Approach(First: Model, Second: Model): boolean
 	end)
 end
 
-local function Converse(First: Model, Second: Model)
+-- Something one of the two knows and the other doesn't, with who tells it to whom.
+local function FindNews(First: Model, Second: Model): (Deed?, Model, Model)
+	local Deed = NpcNewsService:PickNews(First, Second)
+	if Deed then
+		return Deed, First, Second
+	end
+
+	Deed = NpcNewsService:PickNews(Second, First)
+	if Deed then
+		return Deed, Second, First
+	end
+	return nil, First, Second
+end
+
+-- The conversation Teller tells the news with. Nil for news there are no words for (it slips in
+-- between other small talk).
+local function PickNewsConversation(Teller: Model, Listener: Model, Deed: Deed): number?
+	local Kind = NewsKinds[Deed.Kind]
+	if not Kind then
+		return nil
+	end
+
+	local News = NpcNewsService:FindByValues(Teller, Deed.Values)
+	return PickConversation(Members[Teller], Members[Listener], {
+		News = Kind,
+		Own = Deed.Npc == Teller,
+		Seen = News ~= nil and News.Witnessed,
+	})
+end
+
+local function Converse(Starter: Model, Other: Model)
+	local First, Second = Starter, Other
 	if not Approach(First, Second) or not IsPaired(First, Second) then
 		EndConversation(First, Second)
 		return
 	end
 
+	-- Whoever has news speaks first.
+	local Deed: Deed?
+	Deed, First, Second = FindNews(First, Second)
 	local FirstMember = Members[First]
 	local SecondMember = Members[Second]
 	local Values = BuildValues(FirstMember, SecondMember)
+	local Index: number? = nil
+	if Deed then
+		Index = PickNewsConversation(First, Second, Deed)
+		for Key, Value in Deed.Values do
+			Values[Key] = Value
+		end
+	end
 
 	-- Gossip about a player close by that the first speaker has strong feelings about.
 	local Subject, Opinion = NpcMemoryService:FindGossip(First, GossipRadius)
-	local Index: number? = nil
-	if Subject and Rolls:NextNumber() < GossipChance then
-		Index = PickConversation(FirstMember, SecondMember, if Opinion > 0 then "Good" else "Bad")
+	if Index then
+		Subject = nil
+	elseif Subject and Rolls:NextNumber() < GossipChance then
+		Index = PickConversation(FirstMember, SecondMember, { Gossip = if Opinion > 0 then "Good" else "Bad" })
 		local Memory = NpcMemoryService:Peek(First, Subject)
 		Values.P = if Memory and Memory.Met then Subject.DisplayName else "that stranger"
 	end
@@ -318,7 +462,10 @@ local function Converse(First: Model, Second: Model)
 		return
 	end
 
+	-- One at a time: each waits for the other to finish.
+	local Pair = { First, Second }
 	for _, Line in Conversations[Index].Lines do
+		NpcSpeechService:WaitTurn(Pair)
 		if not IsPaired(First, Second) then
 			break
 		end
@@ -327,13 +474,15 @@ local function Converse(First: Model, Second: Model)
 		Face(First, Second:GetPivot().Position)
 		Face(Second, First:GetPivot().Position)
 
-		local Text = NpcSpeechService:Fill(Speaker, Line[2], Values)
-		NpcSpeechService:Say(Speaker, Text, LineRadius)
-		task.wait(GetLineSeconds(Text))
+		NpcSpeechService:Say(Speaker, Line[2], LineRadius, nil, nil, Values, Pair)
 	end
+	NpcSpeechService:WaitTurn(Pair)
 
 	if Subject and IsPaired(First, Second) then
 		NpcMemoryService:Tell(First, Second, Subject)
+	end
+	if Deed and IsPaired(First, Second) then
+		NpcNewsService:Tell(First, Second, Deed)
 	end
 	EndConversation(First, Second)
 end
@@ -380,13 +529,17 @@ end
 local function GetGreetingCategory(Role: Role): string
 	if Role == "Guard" then
 		return "GuardGreeting"
+	elseif Role == "Ronin" then
+		return "RoninGreeting"
 	end
 
 	return "Villager" .. NpcSpeechService:GetContext().Time
 end
 
 local function TryGreet(Npc: Model, Member: Member)
-	if Member.Partner or Member.Engaged or not IsFree(Npc) or Rolls:NextNumber() > GreetChance then
+	-- Sword in hand, it has other things on its mind.
+	if Member.Partner or Member.Engaged or Npc:GetAttribute("WeaponEquipped") or not IsFree(Npc)
+		or Rolls:NextNumber() > GreetChance then
 		return
 	end
 
@@ -412,15 +565,27 @@ local function TryGreet(Npc: Model, Member: Member)
 	end
 end
 
+-- With no player around to hear them, they only trade news, and nothing is shown.
+local function ChatUnheard(Npc: Model, Partner: Model)
+	NpcNewsService:ChatUnheard(Npc, Partner)
+	for _, Speaker in { Npc, Partner } do
+		Members[Speaker].NextChat = os.clock() + UnheardChatSeconds + Rolls:NextNumber(ChatCooldown.Min, ChatCooldown.Max)
+	end
+end
+
 local function TryChat(Npc: Model, Member: Member, Now: number)
 	local Chance = if Member.Role == "Guard" then GuardChatChance else ChatChance
-	if not CanChat(Npc, Member, Now) or Rolls:NextNumber() > Chance or not HasListener(Npc, ListenRadius) then
+	if not CanChat(Npc, Member, Now) or Rolls:NextNumber() > Chance then
 		return
 	end
 
 	local Partner = FindPartner(Npc, Member, Now)
-	if Partner then
+	if not Partner then
+		return
+	elseif HasListener(Npc, ListenRadius) then
 		StartConversation(Npc, Partner)
+	else
+		ChatUnheard(Npc, Partner)
 	end
 end
 
@@ -463,7 +628,7 @@ function NpcChatterService:Register(Npc: Model, Village: string, Role: Role)
 	Members[Npc] = {
 		Role = Role,
 		Village = Village,
-		Identity = CreateIdentity(Role),
+		Identity = CreateIdentity(Role, Village, GetGender(Npc)),
 		Resting = false,
 		Partner = nil,
 		Engaged = false,
@@ -472,6 +637,9 @@ function NpcChatterService:Register(Npc: Model, Village: string, Role: Role)
 		NextChat = os.clock() + Rolls:NextNumber(FirstChatDelay.Min, FirstChatDelay.Max),
 		Recent = {},
 	}
+	-- Speech bubbles color the names of the village's people.
+	Npc:SetAttribute("NpcName", Members[Npc].Identity.Name)
+	NpcNewsService:Register(Npc, Village)
 
 	Npc.Destroying:Connect(function()
 		NpcChatterService:Leave(Npc)
@@ -621,7 +789,7 @@ function NpcChatterService:GetJob(Npc: Model): string?
 end
 
 -- Everything a line about the NPC can mention: its identity as N, N.Job, N.Father and so on, the
--- people of its village, and a neighbour (Someone, Woman) that is not the NPC.
+-- people of its village, and its neighbours (Someone, Woman), always the same for the same NPC.
 function NpcChatterService:GetValues(Npc: Model): { [string]: string }
 	local Member = Members[Npc]
 	if not Member then
@@ -630,8 +798,8 @@ function NpcChatterService:GetValues(Npc: Model): { [string]: string }
 
 	local Values = table.clone(GetFigures(Member.Village))
 	AddIdentity(Values, "N", Member)
-	Values.Someone = PickNeighbour({ Values.N })
-	Values.Woman = NameGenerator:Female(false)
+	Values.Someone = Member.Identity.Neighbour
+	Values.Woman = Member.Identity.NeighbourWoman
 
 	return Values
 end
@@ -647,6 +815,11 @@ function NpcChatterService:GetMembers(Village: string?, Role: Role?): { Model }
 	return Found
 end
 
+function NpcChatterService:GetGender(Npc: Model): string
+	local Member = Members[Npc]
+	return if Member then Member.Identity.Gender else GetGender(Npc)
+end
+
 function NpcChatterService:GetVillage(Npc: Model): string?
 	local Member = Members[Npc]
 	return if Member then Member.Village else nil
@@ -656,6 +829,7 @@ function NpcChatterService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
 	NpcCrowdService = Knit.GetService("NpcCrowdService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcPathService = Knit.GetService("NpcPathService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 end

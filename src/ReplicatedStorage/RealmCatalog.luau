@@ -1,4 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Localization = require(ReplicatedStorage.Shared.Localization)
 local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 
 local RealmCatalog = {}
@@ -15,8 +16,10 @@ function RealmCatalog.Matches(Query: string, Fields: { string }): boolean
 	return true
 end
 
-function RealmCatalog.GetObjects(Tab: Instance, CategoryName: string?, Query: string): { Entry }
+-- Query can be written in English or in Language.
+function RealmCatalog.GetObjects(Tab: Instance, CategoryName: string?, Query: string, Language: string?): { Entry }
 	local Entries = {}
+	local Shown = Language or Localization.Source
 	for _, Category in Tab:GetChildren() do
 		if not Category:IsA("Folder") or (CategoryName and Category.Name ~= CategoryName) then
 			continue
@@ -26,8 +29,11 @@ function RealmCatalog.GetObjects(Tab: Instance, CategoryName: string?, Query: st
 				continue
 			end
 			local DisplayCategory = Category:GetAttribute("DisplayName") or Category.Name
-			if RealmCatalog.Matches(Query, { Asset.Name, Asset:GetAttribute("DisplayName") or Asset.Name,
-				DisplayCategory, Category.Name, Asset:GetAttribute("Description") or "" }) then
+			local DisplayName = Asset:GetAttribute("DisplayName") or Asset.Name
+			local Description = Asset:GetAttribute("Description") or ""
+			if RealmCatalog.Matches(Query, { Asset.Name, DisplayName, DisplayCategory, Category.Name, Description,
+				Localization.Translate(DisplayName, Shown), Localization.Translate(DisplayCategory, Shown),
+				Localization.Translate(Description, Shown) }) then
 				table.insert(Entries, {
 					Asset = Asset,
 					Key = { Tab = Tab.Name, Category = Category.Name, Name = Asset.Name },

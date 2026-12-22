@@ -49,6 +49,7 @@ local EgoService
 local NpcChatterService
 local NpcJusticeService
 local NpcMemoryService
+local NpcRoninService
 local NpcSocialService
 local NpcSpeechService
 local NpcTemperService
@@ -149,6 +150,21 @@ local function ReactGuard(Guard: Model, Player: Player, PlayerLevel: number, Tal
 	end
 end
 
+-- A ronin backs down from nobody: it respects a stronger spirit, and may answer a weaker one with a duel.
+local function ReactRonin(Ronin: Model, Player: Player, PlayerLevel: number, Talking: boolean)
+	if NpcIntimidationService:GetTier(Ronin, PlayerLevel) ~= "Unmoved" then
+		NpcMemoryService:AddTrust(Ronin, Player, 2)
+		NpcSpeechService:SayLine(Ronin, "RoninEgoImpressed")
+	elseif NpcTemperService:GetNature(Ronin) == "Stoic" then
+		NpcSpeechService:SayLine(Ronin, "RoninEgoUnmoved")
+	else
+		if Talking then
+			NpcSocialService:EndTalk(Player)
+		end
+		NpcRoninService:Challenge(Ronin, Player, "RoninChallenge", false)
+	end
+end
+
 local function React(Npc: Model, Player: Player, PlayerLevel: number, Talking: boolean)
 	if not CanReact(Npc, Player) then
 		return
@@ -158,8 +174,11 @@ local function React(Npc: Model, Player: Player, PlayerLevel: number, Talking: b
 	if not IsAlive(Npc) then
 		return
 	end
-	if NpcChatterService:GetRole(Npc) == "Guard" then
+	local Role = NpcChatterService:GetRole(Npc)
+	if Role == "Guard" then
 		ReactGuard(Npc, Player, PlayerLevel, Talking)
+	elseif Role == "Ronin" then
+		ReactRonin(Npc, Player, PlayerLevel, Talking)
 	else
 		CowVillager(Npc, Player, Talking)
 	end
@@ -225,6 +244,7 @@ function NpcIntimidationService.KnitInit()
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
+	NpcRoninService = Knit.GetService("NpcRoninService")
 	NpcSocialService = Knit.GetService("NpcSocialService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")

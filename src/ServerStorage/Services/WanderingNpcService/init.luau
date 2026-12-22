@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local OutfitConfig = require(ReplicatedStorage.Shared.OutfitConfig)
 local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Villages)
 
 local WanderingNpcService = Knit.CreateService({
@@ -22,6 +23,8 @@ local GroundProbeDepth = 30
 local SpawnAttempts = 6
 local PlayerClearance = 60
 local RespawnSeconds = NumberRange.new(60, 120)
+-- Share of villagers who are women; the watch is all men.
+local FemaleChance = 0.4
 
 local SkinColors = {
 	Color3.fromRGB(255, 212, 151),
@@ -32,6 +35,8 @@ local SkinColors = {
 }
 
 local RandomSpawns = Random.new()
+-- What brings each NPC's place back to life once it is gone.
+local Respawns: { [Model]: () -> () } = {}
 
 local function ApplySkinColor(Mob: Model)
 	local BodyColors = Mob:FindFirstChildWhichIsA("BodyColors") or Instance.new("BodyColors")
@@ -55,6 +60,22 @@ local function ApplyEyeColor(Mob: Model)
 			RandomSpawns:NextInteger(0, 255)
 		)
 	end
+end
+
+local function ApplyHairColor(Hair: Instance)
+	local Color = OutfitConfig.PickHairColor(RandomSpawns)
+	for _, Part: MeshPart in Hair:QueryDescendants("MeshPart") do
+		-- A baked texture would hide the tint, so a dyed head of hair drops it.
+		if Color ~= OutfitConfig.HairColors[1].Color then
+			Part.TextureID = ""
+		end
+		Part.Color = Color
+	end
+end
+
+-- The clients dye the clothes from this seed, so every villager wears their own colours.
+local function ApplyOutfitSeed(Mob: Model)
+	Mob:SetAttribute(OutfitConfig.SeedAttribute, RandomSpawns:NextInteger(1, 2 ^ 20))
 end
 
 local function IsNearPlayer(Position: Vector3): boolean
@@ -82,15 +103,23 @@ local function FindSpawnPoint(Paths: Folder): Vector3?
 	return Fallback
 end
 
-function WanderingNpcService:CreateNpc(MobName: string, Config: string?): Model?
+-- Women wear hair from Assets.Hairs.Female; until that folder has any, they borrow the men's.
+local function GetHairStyle(Gender: string): string
+	local Styles = ReplicatedStorage.Assets.Hairs:FindFirstChild(Gender)
+	return if Styles and #Styles:GetChildren() > 0 then Gender else "Male"
+end
+
+function WanderingNpcService:CreateNpc(MobName: string, Config: string?, Gender: string?): Model?
 	local Mob = MobService:CreateMob(MobName, Config or MobName)
 	if not Mob then
 		return nil
 	end
 
+	local Sex = Gender or "Male"
+	Mob:SetAttribute("Gender", Sex)
 	ApplySkinColor(Mob)
 	ApplyEyeColor(Mob)
-	MobService:LoadRandomHair(Mob, "Male")
+	ApplyHairColor(MobService:LoadRandomHair(Mob, GetHairStyle(Sex)))
 
 	Mob:SetAttribute("HideName", true)
 	CharacterService:SetNpcCollisionGroup(Mob)
@@ -108,9 +137,9 @@ local function FindGroundBelow(Position: Vector3): Vector3
 	return if Hit then Hit.Position else Position
 end
 
-local function CreateVillageNpc(VillageName: string, Mobs: { string }, Config: string): Model?
+local function CreateVillageNpc(VillageName: string, Mobs: { string }, Config: string, Gender: string?): Model?
 	local MobName = Mobs[RandomSpawns:NextInteger(1, #Mobs)]
-	local Npc = WanderingNpcService:CreateNpc(MobName, Config)
+	local Npc = WanderingNpcService:CreateNpc(MobName, Config, Gender)
 	if not Npc then
 		warn(string.format("[WanderingNpcService] Could not create %s for %s", MobName, VillageName))
 		return nil
@@ -129,6 +158,11 @@ local function PlaceNpc(Npc: Model, Point: Vector3, Facing: CFrame)
 end
 
 local function RespawnOnDeath(Npc: Model, Respawn: () -> ())
+	Respawns[Npc] = Respawn
+	Npc.Destroying:Connect(function()
+		Respawns[Npc] = nil
+	end)
+
 	local Died: RBXScriptConnection
 	Died = Npc:GetAttributeChangedSignal("Died"):Connect(function()
 		if not Npc:GetAttribute("Died") then
@@ -140,28 +174,39 @@ local function RespawnOnDeath(Npc: Model, Respawn: () -> ())
 	end)
 end
 
+-- The NPC leaves the village for good, and someone new takes its place in time. Call it out of sight.
+function WanderingNpcService:Retire(Npc: Model)
+	local Respawn = Respawns[Npc]
+	Npc:Destroy()
+	if Respawn then
+		task.delay(RandomSpawns:NextNumber(RespawnSeconds.Min, RespawnSeconds.Max), Respawn)
+	end
+end
+
 local function RandomFacing(): CFrame
 	return CFrame.Angles(0, RandomSpawns:NextNumber(0, 2 * math.pi), 0)
 end
 
-function WanderingNpcService:SpawnVillager(VillageName: string, Village: Villages.Village, Paths: Folder): Model?
+function WanderingNpcService:SpawnVillager(VillageName: string, Folk: Villages.Folk, Paths: Folder): Model?
 	local Point = FindSpawnPoint(Paths)
 	if not Point then
 		warn(string.format("[WanderingNpcService] No walkable ground found in NPCPaths/%s", VillageName))
 		return nil
 	end
 
-	local Npc = CreateVillageNpc(VillageName, Village.Mobs, Village.Config)
+	local Gender = if not Folk.MenOnly and RandomSpawns:NextNumber() < FemaleChance then "Female" else "Male"
+	local Npc = CreateVillageNpc(VillageName, Folk.Mobs, Folk.Config, Gender)
 	if not Npc then
 		return nil
 	end
 
+	ApplyOutfitSeed(Npc)
 	PlaceNpc(Npc, Point, RandomFacing())
 	RespawnOnDeath(Npc, function()
-		WanderingNpcService:SpawnVillager(VillageName, Village, Paths)
+		WanderingNpcService:SpawnVillager(VillageName, Folk, Paths)
 	end)
 
-	AIService:AddAI(Npc, Village.Runner, Village.Config)
+	AIService:AddAI(Npc, Folk.Runner, Folk.Config)
 
 	return Npc
 end
@@ -234,8 +279,10 @@ function WanderingNpcService.KnitStart()
 			continue
 		end
 
-		for _ = 1, Village.MaxNpcs do
-			WanderingNpcService:SpawnVillager(VillageName, Village, Paths)
+		for _, Folk in { Village.Villagers, Village.Ronins } do
+			for _ = 1, Folk.MaxNpcs do
+				WanderingNpcService:SpawnVillager(VillageName, Folk, Paths)
+			end
 		end
 
 		if Village.Guards then

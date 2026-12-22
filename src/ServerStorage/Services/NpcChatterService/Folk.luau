@@ -6,11 +6,14 @@ export type Job = {
 	Title: string,
 	-- "the temple roof": where the work is, as in "how is it at the temple roof?".
 	Workplace: string,
+	-- Only villagers of this gender take up the trade; nil for trades anyone works.
+	Gender: string?,
 }
 
 export type Folk = {
 	Jobs: { Job },
 	GuardJob: Job,
+	RoninJob: Job,
 	Headmen: { string },
 	Priests: { string },
 	Doctors: { string },
@@ -21,26 +24,31 @@ export type Folk = {
 local Folk: Folk = {
 	Jobs = {
 		{ Title = "rice farmer", Workplace = "the paddies" },
-		{ Title = "carpenter", Workplace = "the temple roof" },
-		{ Title = "fisherman", Workplace = "the river" },
-		{ Title = "blacksmith", Workplace = "the forge" },
+		{ Title = "carpenter", Workplace = "the temple roof", Gender = "Male" },
+		{ Title = "fisherman", Workplace = "the river", Gender = "Male" },
+		{ Title = "blacksmith", Workplace = "the forge", Gender = "Male" },
 		{ Title = "tofu maker", Workplace = "the tofu shop" },
 		{ Title = "silk farmer", Workplace = "the silkworm sheds" },
-		{ Title = "sake brewer", Workplace = "the brewery" },
-		{ Title = "charcoal burner", Workplace = "the kilns up the hill" },
+		{ Title = "sake brewer", Workplace = "the brewery", Gender = "Male" },
+		{ Title = "charcoal burner", Workplace = "the kilns up the hill", Gender = "Male" },
 		{ Title = "peddler", Workplace = "the market road" },
-		{ Title = "cooper", Workplace = "the barrel shop" },
+		{ Title = "cooper", Workplace = "the barrel shop", Gender = "Male" },
 		{ Title = "sandal maker", Workplace = "the straw workshop" },
-		{ Title = "ferryman", Workplace = "the crossing" },
-		{ Title = "porter", Workplace = "the highway" },
-		{ Title = "woodcutter", Workplace = "the cedar grove" },
+		{ Title = "ferryman", Workplace = "the crossing", Gender = "Male" },
+		{ Title = "porter", Workplace = "the highway", Gender = "Male" },
+		{ Title = "woodcutter", Workplace = "the cedar grove", Gender = "Male" },
 		{ Title = "potter", Workplace = "the kiln" },
 		{ Title = "umbrella maker", Workplace = "the paper shop" },
 		{ Title = "lantern maker", Workplace = "the paper shop" },
 		{ Title = "cook", Workplace = "the teahouse kitchen" },
+		{ Title = "weaver", Workplace = "the loom house", Gender = "Female" },
+		{ Title = "seamstress", Workplace = "the sewing room", Gender = "Female" },
+		{ Title = "teahouse maid", Workplace = "the teahouse", Gender = "Female" },
+		{ Title = "herb seller", Workplace = "the herb stall", Gender = "Female" },
 	},
 
 	GuardJob = { Title = "guard", Workplace = "the guard post" },
+	RoninJob = { Title = "ronin", Workplace = "the highway" },
 
 	-- The village headman (nanushi), always from the richest family.
 	Headmen = { "Gonzaemon", "Tokuemon", "Jinbei", "Kyūbei", "Sōbei", "Rokuemon" },

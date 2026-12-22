@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local LightLoader = require(ReplicatedStorage.Shared.LightLoader)
+local Localization = require(ReplicatedStorage.Shared.Localization)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 local Toggle = require(ReplicatedStorage.Shared.UIComponents.Toggle)
@@ -51,6 +52,7 @@ local Player = Players.LocalPlayer
 local SettingsService
 local MenuController
 local InputGlyphController
+local LocalizationController
 
 local Layout: SettingsLayout.Layout
 local Pages: { Page.Page } = {}
@@ -122,7 +124,7 @@ local function CreateControl(Setting: SettingsConfig.Setting): Theme.Control
 
 	local Options: { SettingsConfig.Option } = {}
 	for Index, Option in Setting.Options or {} do
-		Options[Index] = { Value = Option.Value, Label = string.upper(Option.Label) }
+		Options[Index] = { Value = Option.Value, Label = Localization.Upper(Option.Label) }
 	end
 
 	local Props = { Value = Value :: string, Options = Options }
@@ -589,6 +591,7 @@ function SettingsController.KnitInit()
 	SettingsService = Knit.GetService("SettingsService")
 	MenuController = Knit.GetController("MenuController")
 	InputGlyphController = Knit.GetController("InputGlyphController")
+	LocalizationController = Knit.GetController("LocalizationController")
 end
 
 function SettingsController.KnitStart()
@@ -608,6 +611,9 @@ function SettingsController.KnitStart()
 	Layout.Gui:GetPropertyChangedSignal("Enabled"):Connect(OnEnabledChanged)
 	Layout.Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		SettingsLayout.MoveIndicator(Layout, TabButtons[TabIndex], false)
+	end)
+	LocalizationController.Changed:Connect(function()
+		task.defer(SettingsLayout.MoveIndicator, Layout, TabButtons[TabIndex], true)
 	end)
 	KeybindPage.CaptureChanged:Connect(BuildHints)
 	InputGlyphController.Changed:Connect(function()

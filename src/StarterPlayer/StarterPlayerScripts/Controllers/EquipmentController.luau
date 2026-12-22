@@ -8,6 +8,7 @@ local EquipmentController = Knit.CreateController({
 
 local Items = require(ReplicatedStorage.Shared.Index.Items)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local OutfitConfig = require(ReplicatedStorage.Shared.OutfitConfig)
 local Equipables = ReplicatedStorage.Assets.Equipables
 
 local EquipmentTypes = {
@@ -230,6 +231,10 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 	local Assets = Character:FindFirstChild("Assets")
 	local Race = Assets and Assets:FindFirstChild("Race")
 
+	-- Villagers carry a seed that dyes their clothes, so each one can be told apart.
+	local OutfitSeed = Character:GetAttribute(OutfitConfig.SeedAttribute)
+	local DyeMap = if typeof(OutfitSeed) == "number" then OutfitConfig.GetDyeMap(EquipmentModel, OutfitSeed, Type) else nil
+
 	for _, Part in EquipmentModel:GetChildren() do
 		local Replacement = Replacements[Part.Name]
 		if Part.Name == "Parts" or (Replacement and Replacement ~= Part) then
@@ -244,6 +249,9 @@ local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel:
 
 		local PartClone = Part:Clone()
 		ScaleEquipmentClone(PartClone, GetCharacterModelScale(Character))
+		if DyeMap then
+			OutfitConfig.Dye(PartClone, DyeMap)
+		end
 
 		if PartClone:IsA("BasePart") then
 			PartClone.CanCollide = false

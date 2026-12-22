@@ -17,10 +17,11 @@ local QuestService
 local SkillTreeService
 local KillStreakService
 local LayerService
+local CrimeService
 
 function ExecutionService:Execute(Attacker: Model, Character: Model, Ranged: boolean?): boolean
 	if Attacker == Character or not Attacker.Parent or not Character.Parent
-		or (Attacker:GetAttribute("IsAI") and Character:GetAttribute("IsAI"))
+		or (Attacker:GetAttribute("IsAI") and Character:GetAttribute("IsAI") and not CrimeService:AreFoes(Attacker, Character))
 		or Attacker:GetAttribute("RoninDueling") or Attacker:GetAttribute("RoninDuelFinished")
 		or Character:GetAttribute("RoninDueling") or Character:GetAttribute("RoninYielding")
 		or Character:GetAttribute("Died") or not Character:GetAttribute("Downed")
@@ -97,6 +98,7 @@ function ExecutionService.KnitInit()
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	KillStreakService = Knit.GetService("KillStreakService")
 	LayerService = Knit.GetService("LayerService")
+	CrimeService = Knit.GetService("CrimeService")
 end
 
 function ExecutionService.KnitStart() end
