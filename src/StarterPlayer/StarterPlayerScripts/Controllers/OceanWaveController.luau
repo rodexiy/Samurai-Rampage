@@ -37,14 +37,17 @@ local QUALITY_LEVELS: { [string]: { FullRateDistance: number, NearInterval: numb
 }
 -- Spread occlusion raycasts over frames instead of producing a periodic spike.
 local TILES_PER_STEP = 4
--- A tile counts as seen only when at least MIN_SEEN_SAMPLES of its SAMPLES_PER_SIDE x SAMPLES_PER_SIDE sample points
--- are on screen with nothing in front of them: a sliver peeking past the scenery does not count
-local SAMPLES_PER_SIDE = 3
-local MIN_SEEN_SAMPLES = 2
+-- A tile is tested on the part of it that is on screen, so a corner in sight is enough. The points tested go from
+-- the middle of that part to its outline, at these fractions of the way: the tile is seen when any is unobstructed
+local SAMPLE_RINGS = { 0.95, 0.65, 0.35 }
 -- The sample points sit this far above the water at rest, so the waves do not hide them from the rays
 local SAMPLE_HEIGHT = 2
--- How far the waves can move a tile's surface from rest, added to its bounds for the view test
-local WAVE_BOUNDS = Vector3.new(8, 16, 8)
+-- How far the waves can move a tile's surface from rest: the view is padded by it
+local WAVE_PADDING = 16
+-- The view is tested a little wider than the screen, so a tile already moves when a camera turn brings it in
+local VIEW_SCALE = 1.25
+-- Turning the camera by more than this scans again at once. Must stay inside the margin VIEW_SCALE gives
+local TURN_THRESHOLD = math.cos(math.rad(5))
 
 type BoneData = { Bone: Bone, Tile: Tile, Worker: number, WorkerIndex: number, Attached: boolean }
 type Tile = { Part: BasePart, Min: Vector3, Max: Vector3, Indices: { number }, LastSeen: number, Hidden: boolean }
@@ -88,37 +91,37 @@ local function GetGridCenter(Position: Vector3): Vector3
 		math.round(Position.Z / GRID_SIZE) * GRID_SIZE)
 end
 
--- Seen when enough of the tile's sample points are on screen and not behind terrain or buildings
-local function IsTileVisible(Tile: Tile, Camera: Camera, Params: RaycastParams, Excluded: { Instance }): boolean
+-- The part of the tile's surface that is on screen, empty when there is none
+local function GetTileOnScreen(Tile: Tile, Camera: Camera): { Vector3 }
 	local Frame = Tile.Part.CFrame
-	if not Visibility.IsBoxInView(Camera, Frame, Tile.Min - WAVE_BOUNDS, Tile.Max + WAVE_BOUNDS) then
-		return false
+	local Height = Tile.Min.Y + SAMPLE_HEIGHT
+
+	return Visibility.ClipPolygonToView(Camera, {
+		Frame:PointToWorldSpace(Vector3.new(Tile.Min.X, Height, Tile.Min.Z)),
+		Frame:PointToWorldSpace(Vector3.new(Tile.Max.X, Height, Tile.Min.Z)),
+		Frame:PointToWorldSpace(Vector3.new(Tile.Max.X, Height, Tile.Max.Z)),
+		Frame:PointToWorldSpace(Vector3.new(Tile.Min.X, Height, Tile.Max.Z)),
+	}, VIEW_SCALE, WAVE_PADDING)
+end
+
+-- True when any sampled point of the polygon has no terrain or building in front of it
+local function IsPolygonUnobstructed(Polygon: { Vector3 }, Origin: Vector3, Params: RaycastParams, Excluded: { Instance }): boolean
+	local Middle = Vector3.zero
+	for _, Point in Polygon do
+		Middle += Point / #Polygon
 	end
 
-	local Origin = Camera.CFrame.Position
-	local Size = Tile.Max - Tile.Min
-	local Remaining = SAMPLES_PER_SIDE * SAMPLES_PER_SIDE
-	local Seen = 0
+	if Visibility.IsUnobstructed(Origin, Middle, Params, Excluded) then
+		return true
+	end
 
-	for Row = 1, SAMPLES_PER_SIDE do
-		for Column = 1, SAMPLES_PER_SIDE do
-			local Point = Frame:PointToWorldSpace(Vector3.new(
-				Tile.Min.X + Size.X * (Column - 0.5) / SAMPLES_PER_SIDE,
-				Tile.Min.Y + SAMPLE_HEIGHT,
-				Tile.Min.Z + Size.Z * (Row - 0.5) / SAMPLES_PER_SIDE
-			))
-
-			if Visibility.IsPointInView(Camera, Point) and Visibility.IsUnobstructed(Origin, Point, Params, Excluded) then
-				Seen += 1
-				if Seen >= MIN_SEEN_SAMPLES then
-					return true
-				end
-			end
-
-			-- Not enough points left to reach the minimum
-			Remaining -= 1
-			if Seen + Remaining < MIN_SEEN_SAMPLES then
-				return false
+	for _, Ring in SAMPLE_RINGS do
+		for Index, Corner in Polygon do
+			local EdgeMiddle = Corner:Lerp(Polygon[Index % #Polygon + 1], 0.5)
+			if Visibility.IsUnobstructed(Origin, Middle:Lerp(Corner, Ring), Params, Excluded)
+				or Visibility.IsUnobstructed(Origin, Middle:Lerp(EdgeMiddle, Ring), Params, Excluded)
+			then
+				return true
 			end
 		end
 	end
@@ -345,8 +348,17 @@ function OceanWaveController.Start(Character: Model): () -> ()
 			local LastIndex = math.min(ScanIndex + TILES_PER_STEP - 1, #Tiles)
 			for TileIndex = ScanIndex, LastIndex do
 				local Tile = Tiles[TileIndex]
-				if IsTileVisible(Tile, Camera, Params, Excluded) then
+				local OnScreen = GetTileOnScreen(Tile, Camera)
+				if #OnScreen == 0 then
+					continue
+				end
+
+				if IsPolygonUnobstructed(OnScreen, Eye, Params, Excluded) then
 					Tile.LastSeen = os.clock()
+				end
+
+				-- A tile on screen keeps moving until its bones are taken out, so one missed scan does not freeze it
+				if os.clock() - Tile.LastSeen < HIDE_DELAY then
 					for _, Index in Tile.Indices do
 						local Data = Bones[Index]
 						local Near = (GetBonePosition(Data) - Eye).Magnitude <= FullRateDistance
@@ -415,7 +427,7 @@ function OceanWaveController.Start(Character: Model): () -> ()
 
 		Elapsed += DeltaTime
 		local Camera = workspace.CurrentCamera
-		local Turned = Enabled and Camera and LastView and Camera.CFrame.LookVector:Dot(LastView.LookVector) < math.cos(math.rad(12))
+		local Turned = Enabled and Camera and LastView and Camera.CFrame.LookVector:Dot(LastView.LookVector) < TURN_THRESHOLD
 		if Elapsed >= VISIBILITY_INTERVAL or Turned then
 			Elapsed = 0
 			local NextCenter = GetGridCenter(Root.Position)

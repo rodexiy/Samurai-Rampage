@@ -10,13 +10,49 @@ local function GetViewSlopes(Camera: Camera): (number, number)
 	return Horizontal, Vertical
 end
 
--- True when the point is on screen
-function Visibility.IsPointInView(Camera: Camera, Point: Vector3): boolean
+-- The part of a flat convex polygon (world points, in order) that the camera can see, empty when none of it is on
+-- screen. SlopeScale widens the view in proportion to the distance, Padding moves its sides out by that many studs.
+function Visibility.ClipPolygonToView(Camera: Camera, Polygon: { Vector3 }, SlopeScale: number, Padding: number): { Vector3 }
 	local Horizontal, Vertical = GetViewSlopes(Camera)
-	local Local = Camera.CFrame:PointToObjectSpace(Point)
-	local Depth = -Local.Z
+	Horizontal *= SlopeScale
+	Vertical *= SlopeScale
 
-	return Depth > 0 and math.abs(Local.X) <= Depth * Horizontal and math.abs(Local.Y) <= Depth * Vertical
+	local View = Camera.CFrame
+	local Points: { Vector3 } = {}
+	for Index, Point in Polygon do
+		Points[Index] = View:PointToObjectSpace(Point)
+	end
+
+	-- Inward normals of the sides of the view, which all pass through the camera
+	local Normals = {
+		Vector3.new(1, 0, -Horizontal).Unit,
+		Vector3.new(-1, 0, -Horizontal).Unit,
+		Vector3.new(0, 1, -Vertical).Unit,
+		Vector3.new(0, -1, -Vertical).Unit,
+	}
+
+	for _, Normal in Normals do
+		local Clipped: { Vector3 } = {}
+		for Index, Point in Points do
+			local Next = Points[Index % #Points + 1]
+			local Distance = Normal:Dot(Point) + Padding
+			local NextDistance = Normal:Dot(Next) + Padding
+
+			if Distance >= 0 then
+				table.insert(Clipped, Point)
+			end
+			if (Distance >= 0) ~= (NextDistance >= 0) then
+				table.insert(Clipped, Point:Lerp(Next, Distance / (Distance - NextDistance)))
+			end
+		end
+		Points = Clipped
+	end
+
+	for Index, Point in Points do
+		Points[Index] = View:PointToWorldSpace(Point)
+	end
+
+	return Points
 end
 
 -- True unless the box (corners in Frame's space) lies wholly outside one side of the camera's view
