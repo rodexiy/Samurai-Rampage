@@ -142,8 +142,8 @@ changes. The moving original is excluded from surface and overlap queries.
 
 ## Mobile editing
 
-`RealmMobileController` clones `ReplicatedStorage.Assets.Billboards.MobileBillboard`
-into PlayerGui and attaches it to a world anchor so its buttons receive touch input.
+`RealmReticleController` clones the buttons of `ReplicatedStorage.Assets.Billboards.MobileBillboard`
+into a ScreenGui bar that stays right below the object on screen, without covering it.
 Touch input is selected through `UserInputService.PreferredInput`; desktop tools and
 mouse hover selection are hidden while touch is preferred.
 
@@ -154,8 +154,11 @@ to red and shows only Apply and Close. Apply uses the same server deletion, hist
 
 Move starts the existing translucent preview. New catalog objects use the same mobile
 placement flow. A cursor marks the center of the camera viewport, and the preview follows
-the ray from that point instead of following the finger. The billboard follows the preview
+the ray from that point instead of following the finger. The button bar follows the preview
 and shows Apply, Rotate and Close. Rotate advances clockwise by 15 degrees; Apply reuses
 server validation, overlap blocking and saving. Applying a new object keeps placing copies;
 applying a move finishes it. Close cancels and restores the original object when moving.
-Leaving the editor removes the billboard, selection and cursor.
+Leaving the editor removes the button bar, selection and cursor.
+
+One finger on the world turns the camera. Two fingers move it without turning: dragging slides it
+over the ground at the same height, and pinching moves it toward or away from what it looks at.

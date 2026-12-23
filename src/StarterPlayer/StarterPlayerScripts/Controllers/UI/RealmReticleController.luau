@@ -12,10 +12,10 @@ local ModeChanged = Instance.new("BindableEvent")
 RealmReticleController.ModeChanged = ModeChanged.Event
 local Player = Players.LocalPlayer
 local Editor, Placement, Deletion, Transform, Pointer, AlertController, Settings
-local Billboard: BillboardGui? = nil
 local Reticle: ScreenGui? = nil
-local TransformGui: ScreenGui? = nil
-local TransformControls: Frame? = nil
+local BarGui: ScreenGui? = nil
+local Bar: Frame? = nil
+local Hint: TextLabel? = nil
 local SelectionGui: ScreenGui? = nil
 local Effects: Folder? = nil
 local Selection: Highlight? = nil
@@ -24,6 +24,15 @@ local TargetConnection: RBXScriptConnection? = nil
 local Mode: string? = nil
 local Buttons: { [string]: GuiButton } = {}
 local Actions: { [string]: () -> () } = {}
+
+local BAR_RENDER = "RealmObjectControls"
+-- Pixels of the button bar under the selected object: small enough for small objects, still easy to tap
+local BUTTON_SIZE = 32
+local BUTTON_GAP = 6
+local OBJECT_GAP = 12
+local HINT_WIDTH = 280
+local HINT_HEIGHT = 24
+local SCREEN_MARGIN = 12
 
 local MODES = {
 	Select = { "Delete", "Color", "Move", "Transform", "Close" },
@@ -35,22 +44,18 @@ local MODES = {
 local function Clear()
 	local Previous = Mode
 	Mode, Target = nil, nil
-	RunService:UnbindFromRenderStep("RealmTransformControls")
+	RunService:UnbindFromRenderStep(BAR_RENDER)
 	if SelectionGui then
 		SelectionGui:Destroy()
 		SelectionGui = nil
 	end
-	if TransformGui then
-		TransformGui:Destroy()
-		TransformGui, TransformControls = nil, nil
+	if BarGui then
+		BarGui:Destroy()
+		BarGui, Bar, Hint = nil, nil, nil
 	end
 	if TargetConnection then
 		TargetConnection:Disconnect()
 		TargetConnection = nil
-	end
-	if Billboard then
-		Billboard:Destroy()
-		Billboard = nil
 	end
 	if Reticle then
 		Reticle:Destroy()
@@ -167,11 +172,8 @@ local function Render(NextMode: string)
 		Button.Visible = Index ~= nil
 		Button.LayoutOrder = Index or 0
 	end
-	if Billboard then
-		Billboard.Size = UDim2.fromOffset(#Names * 56 - 8, 56)
-	end
-	if TransformControls then
-		TransformControls.Size = UDim2.fromOffset(#Names * 56 - 8, 56)
+	if Bar then
+		Bar.Size = UDim2.fromOffset(#Names * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP, BUTTON_SIZE)
 	end
 	if Selection then
 		Selection.FillColor = if NextMode == "Delete" then Color3.fromRGB(235, 55, 55) else Color3.fromRGB(65, 145, 255)
@@ -232,7 +234,73 @@ Actions.Rotate = function()
 	end
 end
 
-local function CreateBillboard(Anchor: BasePart): boolean
+local function GetTransformHint(): string
+	local TransformMode = Transform:GetMode()
+	if TransformMode == "Rotate" then
+		return string.format("Rotate · %d°", Settings:GetRotationStep())
+	elseif TransformMode == "Scale" then
+		return string.format("Scale · %.1fx", Transform:GetScale())
+	end
+
+	return "Move"
+end
+
+-- The lowest pixel of the anchor's box on screen, and the pixel column of its center. Nil when it is behind the camera.
+local function GetBottomOnScreen(Camera: Camera, Anchor: BasePart): Vector2?
+	local Center = Camera:WorldToViewportPoint(Anchor.Position)
+	if Center.Z <= 0 then
+		return nil
+	end
+
+	local Half = Anchor.Size / 2
+	local Bottom = Center.Y
+	for X = -1, 1, 2 do
+		for Y = -1, 1, 2 do
+			for Z = -1, 1, 2 do
+				local Corner = Camera:WorldToViewportPoint(Anchor.CFrame * (Half * Vector3.new(X, Y, Z)))
+				-- A corner behind the camera belongs to an object that goes past the bottom of the screen
+				if Corner.Z <= 0 then
+					return Vector2.new(Center.X, Camera.ViewportSize.Y)
+				end
+				Bottom = math.max(Bottom, Corner.Y)
+			end
+		end
+	end
+
+	return Vector2.new(Center.X, Bottom)
+end
+
+-- Keeps the bar right below the object, inside the screen
+local function StepBar(Anchor: BasePart)
+	local Camera = workspace.CurrentCamera
+	if not Camera or not Bar then
+		return
+	end
+
+	local Point = GetBottomOnScreen(Camera, Anchor)
+	Bar.Visible = Point ~= nil
+	if Hint then
+		Hint.Visible = Bar.Visible
+	end
+	if not Point then
+		return
+	end
+
+	local View = Camera.ViewportSize
+	local HalfWidth = math.max(if Hint then HINT_WIDTH else 0, Bar.AbsoluteSize.X) / 2 + SCREEN_MARGIN
+	local Height = BUTTON_SIZE + (if Hint then BUTTON_GAP + HINT_HEIGHT else 0) + SCREEN_MARGIN
+	Bar.Position = UDim2.fromOffset(
+		math.clamp(Point.X, HalfWidth, math.max(HalfWidth, View.X - HalfWidth)),
+		math.clamp(Point.Y + OBJECT_GAP, SCREEN_MARGIN, math.max(SCREEN_MARGIN, View.Y - Height)))
+	if Hint then
+		Hint.Position = Bar.Position + UDim2.fromOffset(0, BUTTON_SIZE + BUTTON_GAP)
+		Hint.Text = GetTransformHint()
+	end
+end
+
+-- The bar has the buttons of the MobileBillboard, in screen space so they never cover the object, stay easy to tap
+-- and remain reachable at the screen edges. Anchor has the bounds of the object.
+local function CreateBar(Anchor: BasePart): boolean
 	local Assets = ReplicatedStorage:FindFirstChild("Assets")
 	local Billboards = Assets and Assets:FindFirstChild("Billboards")
 	local Template = Billboards and Billboards:FindFirstChild("MobileBillboard")
@@ -241,37 +309,43 @@ local function CreateBillboard(Anchor: BasePart): boolean
 		return false
 	end
 
-	Billboard = Template:Clone()
-	Billboard.Name = "RealmMobileBillboard"
-	Billboard.Adornee = Anchor
-	Billboard.AlwaysOnTop = true
-	Billboard.Active = true
-	Billboard.Enabled = true
-	Billboard.StudsOffset = Vector3.zero
-	Billboard.StudsOffsetWorldSpace = Vector3.zero
-	Billboard.MaxDistance = math.huge
-	local Layout = Billboard:FindFirstChildWhichIsA("UIListLayout")
-	if Layout then
-		Layout.Padding = UDim.new(0, 8)
-		Layout.SortOrder = Enum.SortOrder.LayoutOrder
-	end
-	for _, Button in Billboard:GetChildren() do
-		if Button:IsA("GuiButton") then
-			Button.Size = UDim2.fromOffset(48, 48)
-			Button.Active = true
-			Buttons[Button.Name] = Button
+	local Gui = Instance.new("ScreenGui")
+	Gui.Name = "RealmObjectControls"
+	Gui.IgnoreGuiInset = true
+	Gui.ScreenInsets = Enum.ScreenInsets.None
+	Gui.ResetOnSpawn = false
+	Gui.DisplayOrder = 31
+	local Frame = Instance.new("Frame")
+	Frame.Name = "Buttons"
+	Frame.AnchorPoint = Vector2.new(0.5, 0)
+	Frame.BackgroundTransparency = 1
+	Frame.Parent = Gui
+
+	for _, TemplateChild in Template:GetChildren() do
+		local Child = TemplateChild:Clone()
+		if Child:IsA("UIListLayout") then
+			Child.Padding = UDim.new(0, BUTTON_GAP)
+			Child.SortOrder = Enum.SortOrder.LayoutOrder
+		elseif Child:IsA("GuiButton") then
+			Child.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
+			Child.Active = true
+			Child.Activated:Connect(function()
+				local Action = Actions[Child.Name]
+				if Action then
+					Action()
+				end
+			end)
+			Buttons[Child.Name] = Child
 		end
+		Child.Parent = Frame
 	end
-	for Name, Button in Buttons do
-		Button.Activated:Connect(function()
-			local Action = Actions[Name]
-			if Action then
-				Action()
-			end
-		end)
-	end
-	-- Interactive BillboardGuis must live in PlayerGui; Adornee follows the world anchor.
-	Billboard.Parent = Player:WaitForChild("PlayerGui") :: PlayerGui
+
+	BarGui, Bar = Gui, Frame
+	Gui.Parent = Player:WaitForChild("PlayerGui") :: PlayerGui
+	-- After the camera and the previews moved in this frame
+	RunService:BindToRenderStep(BAR_RENDER, Enum.RenderPriority.Last.Value + 5, function()
+		StepBar(Anchor)
+	end)
 
 	return true
 end
@@ -282,7 +356,7 @@ local function ShowPlacement()
 		return
 	end
 	local Anchor = Placement:GetAnchor()
-	if not Anchor or not CreateBillboard(Anchor) then
+	if not Anchor or not CreateBar(Anchor) then
 		Placement:Cancel()
 		return
 	end
@@ -311,72 +385,26 @@ local function ShowPlacement()
 	Reticle.Parent = Player.PlayerGui
 end
 
-local function GetTransformHint(): string
-	local TransformMode = Transform:GetMode()
-	if TransformMode == "Rotate" then
-		return string.format("Rotate · %d°", Settings:GetRotationStep())
-	elseif TransformMode == "Scale" then
-		return string.format("Scale · %.1fx", Transform:GetScale())
-	end
-
-	return "Move"
-end
-
 local function ShowTransform()
 	Clear()
 	local Anchor = Transform:GetAnchor()
-	if not Anchor or not CreateBillboard(Anchor) then
+	if not Anchor or not CreateBar(Anchor) then
 		Transform:Cancel()
 		return
 	end
-	-- Reuse the MobileBillboard controls in screen space so touch hit areas stay
-	-- predictable and the confirmation buttons remain reachable at screen edges.
-	TransformGui = Instance.new("ScreenGui")
-	TransformGui.Name = "RealmTransformControls"
-	TransformGui.IgnoreGuiInset = true
-	TransformGui.ScreenInsets = Enum.ScreenInsets.None
-	TransformGui.ResetOnSpawn = false
-	TransformGui.DisplayOrder = 31
-	TransformControls = Instance.new("Frame")
-	TransformControls.Name = "Buttons"
-	TransformControls.AnchorPoint = Vector2.new(0.5, 0)
-	TransformControls.BackgroundTransparency = 1
-	TransformControls.Parent = TransformGui
-	if Billboard then
-		for _, Child in Billboard:GetChildren() do
-			Child.Parent = TransformControls
-		end
-		Billboard:Destroy()
-		Billboard = nil
-	end
+
 	Render("Transform")
-	local Hint = Instance.new("TextLabel")
-	Hint.Name = "TransformMode"
-	Hint.BackgroundTransparency = 1
-	Hint.AnchorPoint = Vector2.new(0.5, 0)
-	Hint.Size = UDim2.fromOffset(280, 24)
-	Hint.Font = Enum.Font.GothamBold
-	Hint.TextSize = 16
-	Hint.TextColor3 = Color3.new(1, 1, 1)
-	Hint.TextStrokeTransparency = 0.3
-	Hint.Parent = TransformGui
-	TransformGui.Parent = Player:WaitForChild("PlayerGui") :: PlayerGui
-	RunService:BindToRenderStep("RealmTransformControls", Enum.RenderPriority.Last.Value + 5, function()
-		local Camera = workspace.CurrentCamera
-		if not Camera or not TransformControls then
-			return
-		end
-		local Point = Camera:WorldToViewportPoint(Anchor.Position)
-		local HalfWidth = math.max(140, TransformControls.AbsoluteSize.X / 2) + 12
-		local View = Camera.ViewportSize
-		TransformControls.Visible = Point.Z > 0
-		TransformControls.Position = UDim2.fromOffset(
-			math.clamp(Point.X, HalfWidth, math.max(HalfWidth, View.X - HalfWidth)),
-			math.clamp(Point.Y + 12, 12, math.max(12, View.Y - 96)))
-		Hint.Visible = TransformControls.Visible
-		Hint.Position = TransformControls.Position + UDim2.fromOffset(0, 56)
-		Hint.Text = GetTransformHint()
-	end)
+	local Label = Instance.new("TextLabel")
+	Label.Name = "TransformMode"
+	Label.BackgroundTransparency = 1
+	Label.AnchorPoint = Vector2.new(0.5, 0)
+	Label.Size = UDim2.fromOffset(HINT_WIDTH, HINT_HEIGHT)
+	Label.Font = Enum.Font.GothamBold
+	Label.TextSize = 16
+	Label.TextColor3 = Color3.new(1, 1, 1)
+	Label.TextStrokeTransparency = 0.3
+	Label.Parent = BarGui
+	Hint = Label
 end
 
 function RealmReticleController:Select(Object: PVInstance): boolean
@@ -396,8 +424,7 @@ function RealmReticleController:Select(Object: PVInstance): boolean
 	Anchor.Anchored = true
 	Anchor.Transparency = 1
 	Anchor.CanCollide, Anchor.CanQuery, Anchor.CanTouch = false, false, false
-	Anchor.Size = Vector3.one * 0.1
-	Anchor.Position = (Object:GetPivot() * Bounds.Offset).Position - Vector3.yAxis * (Bounds.Size.Y / 2 + 1)
+	Anchor.Size, Anchor.CFrame = Bounds.Size, Object:GetPivot() * Bounds.Offset
 	Anchor.Parent = Effects
 	Selection = Instance.new("Highlight")
 	Selection.Name = "Selection"
@@ -405,7 +432,7 @@ function RealmReticleController:Select(Object: PVInstance): boolean
 	Selection.DepthMode = Enum.HighlightDepthMode.Occluded
 	Selection.FillTransparency = 0.5
 	Selection.Parent = Effects
-	if not CreateBillboard(Anchor) then
+	if not CreateBar(Anchor) then
 		Clear()
 		return false
 	end

@@ -63,6 +63,7 @@ function RealmPlacementController:IsTouchPlacement(): boolean
 	return Preview ~= nil and TouchPlacement
 end
 
+-- An invisible part with the bounds of the previewed object
 function RealmPlacementController:GetAnchor(): BasePart?
 	return Anchor
 end
@@ -165,7 +166,7 @@ local function Step(DeltaTime: number?)
 			Settings:GetGrid())
 		Display(Frame, DeltaTime)
 		local Box = Frame * Bounds.Offset
-		Anchor.Position = Box.Position - Vector3.yAxis * (Bounds.Size.Y / 2 + 1)
+		Anchor.Size, Anchor.CFrame = Bounds.Size, Box
 		ShowGrid(Realm, Hit, Box.Position)
 
 		local Exclude: { Instance } = { Preview, Anchor }
@@ -179,7 +180,7 @@ local function Step(DeltaTime: number?)
 	else
 		Grid:Hide()
 		Display(CFrame.new(Ray.Origin + Ray.Direction * 32), DeltaTime)
-		Anchor.Position = Preview:GetPivot().Position - Vector3.yAxis * (Bounds.Size.Y / 2 + 1)
+		Anchor.Size, Anchor.CFrame = Bounds.Size, Preview:GetPivot() * Bounds.Offset
 	end
 
 	SetValidity(Valid)

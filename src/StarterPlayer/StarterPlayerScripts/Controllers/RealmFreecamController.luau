@@ -17,8 +17,17 @@ local ACTION = "MentalRealmFreecam"
 local RENDER = "MentalRealmFreecam"
 local NORMAL_SPEED = 64
 local SHIFT_BOOST = 3
+-- Two fingers move the camera as if they held the ground, at the distance of what is in the middle of the screen.
+-- That distance is kept in this range, so the camera neither crawls next to a wall nor flies off facing the sky
+local PAN_DISTANCE = NumberRange.new(16, 160)
+local PINCH_SPEED = 1.5
 local Keys: { [Enum.KeyCode]: boolean } = {}
 local LookTouch: InputObject? = nil
+-- Fingers on the world, not on the UI: one looks around, two move the camera
+local Touches: { InputObject } = {}
+local TouchMiddle, TouchSpread = Vector2.zero, 0
+local PanDelta, PinchDelta = Vector2.zero, 0
+local StudsPerPixel = 0
 local MouseDelta = Vector2.zero
 local MoveStick, LookStick = Vector2.zero, Vector2.zero
 local TriggerUp, TriggerDown = 0, 0
@@ -69,6 +78,8 @@ local function ResetInput()
 	TriggerUp, TriggerDown = 0, 0
 	Looking = false
 	LookTouch = nil
+	table.clear(Touches)
+	PanDelta, PinchDelta = Vector2.zero, 0
 end
 
 function RealmFreecamController:Stop()
@@ -122,6 +133,59 @@ local function Axis(Positive: Enum.KeyCode, Negative: Enum.KeyCode): number
 	return (if Keys[Positive] then 1 else 0) - (if Keys[Negative] then 1 else 0)
 end
 
+local function GetTouchGesture(): (Vector2, number)
+	local First = Vector2.new(Touches[1].Position.X, Touches[1].Position.Y)
+	local Second = Vector2.new(Touches[2].Position.X, Touches[2].Position.Y)
+
+	return (First + Second) / 2, (First - Second).Magnitude
+end
+
+-- How far the world in the middle of the screen moves per pixel
+local function GetStudsPerPixel(Current: CameraState): number
+	local Params = RaycastParams.new()
+	Params.FilterDescendantsInstances = { Current.Character }
+	local View = Current.Camera.CFrame
+	local Hit = workspace:Raycast(View.Position, View.LookVector * PAN_DISTANCE.Max, Params)
+	local Distance = math.max(if Hit then Hit.Distance else PAN_DISTANCE.Max, PAN_DISTANCE.Min)
+
+	return 2 * Distance * math.tan(math.rad(Current.Camera.FieldOfView) / 2) / Current.Camera.ViewportSize.Y
+end
+
+local function TouchBegan(Current: CameraState, Input: InputObject)
+	if #Touches >= 2 then
+		return
+	end
+
+	table.insert(Touches, Input)
+	if #Touches == 2 then
+		LookTouch = nil
+		TouchMiddle, TouchSpread = GetTouchGesture()
+		StudsPerPixel = GetStudsPerPixel(Current)
+	elseif Input.Position.X > Current.Camera.ViewportSize.X * 0.4 then
+		LookTouch = Input
+	end
+end
+
+local function TouchMoved(Input: InputObject)
+	if #Touches < 2 or not table.find(Touches, Input) then
+		return
+	end
+
+	local Middle, Spread = GetTouchGesture()
+	PanDelta += Middle - TouchMiddle
+	PinchDelta += Spread - TouchSpread
+	TouchMiddle, TouchSpread = Middle, Spread
+end
+
+-- Dragging slides the camera over the ground at the same height, pinching moves it along its view
+local function TakeTouchMovement(Yaw: number, Frame: CFrame): Vector3
+	local Pan = CFrame.fromOrientation(0, Yaw, 0):VectorToWorldSpace(Vector3.new(-PanDelta.X, 0, -PanDelta.Y))
+	local Movement = (Pan + Frame.LookVector * PinchDelta * PINCH_SPEED) * StudsPerPixel
+	PanDelta, PinchDelta = Vector2.zero, 0
+
+	return Movement
+end
+
 local function Step(DeltaTime: number)
 	local Current = State
 	if not Current then
@@ -157,7 +221,8 @@ local function Step(DeltaTime: number)
 	end
 	local Boost = if Keys[Enum.KeyCode.LeftShift] or Keys[Enum.KeyCode.RightShift] then SHIFT_BOOST else 1
 	local WorldMovement = Frame:VectorToWorldSpace(Vector3.new(Movement.X, 0, Movement.Z)) + Vector3.yAxis * Movement.Y
-	Current.Position = RealmFreecamController.ClampPosition(Current.Realm, Current.Position + WorldMovement * NORMAL_SPEED * Boost * math.min(DeltaTime, 0.1))
+	Current.Position = RealmFreecamController.ClampPosition(Current.Realm, Current.Position
+		+ WorldMovement * NORMAL_SPEED * Boost * math.min(DeltaTime, 0.1) + TakeTouchMovement(Current.Yaw, Frame))
 	Current.Camera.CameraType = Enum.CameraType.Scriptable
 	Current.Camera.CFrame = CFrame.new(Current.Position) * Frame
 	Current.Camera.Focus = Current.Camera.CFrame * CFrame.new(0, 0, -32)
@@ -234,9 +299,8 @@ end
 
 function RealmFreecamController.KnitStart()
 	UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
-		if State and not Processed and Input.UserInputType == Enum.UserInputType.Touch
-			and Input.Position.X > State.Camera.ViewportSize.X * 0.4 and not LookTouch then
-			LookTouch = Input
+		if State and not Processed and Input.UserInputType == Enum.UserInputType.Touch then
+			TouchBegan(State, Input)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(Input: InputObject)
@@ -245,6 +309,8 @@ function RealmFreecamController.KnitStart()
 		end
 		if (Input.UserInputType == Enum.UserInputType.MouseMovement and Looking) or Input == LookTouch then
 			MouseDelta += Vector2.new(Input.Delta.X, Input.Delta.Y)
+		elseif Input.UserInputType == Enum.UserInputType.Touch then
+			TouchMoved(Input)
 		elseif Input.KeyCode == Enum.KeyCode.Thumbstick1 then
 			MoveStick = if Input.Position.Magnitude > 0.15 then Vector2.new(Input.Position.X, Input.Position.Y) else Vector2.zero
 		elseif Input.KeyCode == Enum.KeyCode.Thumbstick2 then
@@ -258,6 +324,11 @@ function RealmFreecamController.KnitStart()
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
 		if Input == LookTouch then
 			LookTouch = nil
+		end
+
+		local Index = table.find(Touches, Input)
+		if Index then
+			table.remove(Touches, Index)
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(ResetInput)
