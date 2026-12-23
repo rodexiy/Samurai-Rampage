@@ -46,7 +46,6 @@ type DialogState = {
 local Player = Players.LocalPlayer
 local MAX_DIALOG_DISTANCE = 12
 local TYPEWRITER_DELAY = { [","] = 0.1, ["."] = 0.25, ["-"] = 0.1 }
-local TYPEWRITER_SOUND_ID = "rbxassetid://96949444184991"
 local WAVES_ENTRANCE = TweenInfo.new(0.68, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local TEXT_ENTRANCE = TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.08)
 local WAVES_EXIT = TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
@@ -538,9 +537,7 @@ function DialogController.KnitStart()
 	HideAnswers()
 	BindWaveAnimation(WavesFrame)
 
-	TypewriterSound = Instance.new("Sound")
-	TypewriterSound.Name = "DialogTypewriter"
-	TypewriterSound.SoundId = TYPEWRITER_SOUND_ID
+	TypewriterSound = SoundService.SoundServicePackage.UI.Dialog.DialogTypewriter:Clone()
 	TypewriterSound.Volume = 0.25
 	TypewriterSound.Parent = SoundService
 	task.spawn(function()

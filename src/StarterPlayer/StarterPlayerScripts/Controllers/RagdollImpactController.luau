@@ -2,12 +2,14 @@ local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.RagdollConfig)
 
 local RagdollImpactController = Knit.CreateController({ Name = "RagdollImpactController" })
 local Randomizer = Random.new()
+local ImpactSounds = SoundService.SoundServicePackage.Combat.Ragdoll:QueryDescendants("Sound") :: { Sound }
 
 type BodyMotion = { Part: BasePart, Position: Vector3, Velocity: Vector3 }
 type RagdollState = {
@@ -24,17 +26,16 @@ local PreConnection: RBXScriptConnection?
 local PostConnection: RBXScriptConnection?
 
 function RagdollImpactController:PlayImpact(State: RagdollState, Part: BasePart)
-	local Assets = Config.ImpactSounds
-	local Index = Randomizer:NextInteger(1, #Assets)
-	if #Assets > 1 and Assets[Index] == State.LastSoundId then
-		Index = Index % #Assets + 1
+	local Index = Randomizer:NextInteger(1, #ImpactSounds)
+	if #ImpactSounds > 1 and ImpactSounds[Index].SoundId == State.LastSoundId then
+		Index = Index % #ImpactSounds + 1
 	end
-	State.LastSoundId = Assets[Index]
+	local Template = ImpactSounds[Index]
+	State.LastSoundId = Template.SoundId
 	State.LastSound = os.clock()
 
-	local Sound = Instance.new("Sound")
+	local Sound = Template:Clone()
 	Sound.Name = "RagdollGroundImpact"
-	Sound.SoundId = Assets[Index]
 	Sound.Volume = Config.ImpactVolume
 	Sound.RollOffMinDistance = 5
 	Sound.RollOffMaxDistance = Config.ImpactMaxDistance

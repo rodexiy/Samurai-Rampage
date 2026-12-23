@@ -28,6 +28,7 @@ local ActiveQuests: { [Player]: ActiveQuest } = {}
 
 local QuestsData: { [string]: any }?
 local StoryStates: { [Player]: { [string]: any } } = {}
+local LegacyQuestNames: { [string]: string } = { MinokichiWood = "GettingWood" }
 
 function QuestService:PublishStory(Player: Player, State: { [string]: any }?)
 	StoryStates[Player] = State
@@ -74,7 +75,7 @@ function QuestService:RefreshOffers(Player: Player)
 end
 
 function QuestService:GetQuestData(QuestName: string): any
-	return GetQuests()[QuestName]
+	return GetQuests()[LegacyQuestNames[QuestName] or QuestName]
 end
 
 local function NormalizeQuestName(Name: string): string
@@ -244,7 +245,7 @@ function QuestService:CanAbandonQuest(Player: Player)
 	return not QuestData or QuestData.CanAbandon ~= false
 end
 
-function QuestService:GiveQuest(Player: Player, QuestName: string, ...: any): boolean
+function QuestService:GiveQuest(Player: Player, QuestName: string, ...: any): (boolean, string?)
 	local Quest = self:GetQuestData(QuestName)
 	if not Quest or not self:CanAbandonQuest(Player) then
 		return false
@@ -272,10 +273,10 @@ function QuestService:GiveQuest(Player: Player, QuestName: string, ...: any): bo
 		Name = QuestName,
 	}
 
-	local callback = QuestService:CallQuestFunction(Player, "OnStart", ...)
-	if not callback then
+	local Started, Failure = QuestService:CallQuestFunction(Player, "OnStart", ...)
+	if not Started then
 		QuestService:RemoveQuest(Player)
-		return false
+		return false, Failure
 	else
 		Player:SetAttribute("HasQuest", true)
 		self:RefreshOffers(Player)
@@ -292,17 +293,23 @@ function QuestService:RemoveQuest(Player: Player)
 		return
 	end
 
-	if PlayerData.Quest then
-		if PlayerData.Quest.TargetName then
-			QuestService:RemoveTarget(Player, PlayerData.Quest.TargetName)
+	local Previous = PlayerData.Quest
+	local Quest = Previous and Previous.Name and self:GetQuestData(Previous.Name)
+	if Previous then
+		if Previous.TargetName then
+			QuestService:RemoveTarget(Player, Previous.TargetName)
 		end
-		if PlayerData.Quest.Name then
-			QuestService:RemoveTarget(Player, PlayerData.Quest.Name)
+		if Previous.Name then
+			QuestService:RemoveTarget(Player, Previous.Name)
 		end
 	end
 
 	PlayerData.Quest = {}
 	Player:SetAttribute("HasQuest", false)
+	if Quest and Quest.OnRemove then
+		Quest.OnRemove(Player, Previous)
+	end
+
 	-- Completion callbacks finish updating the NPC's state after removing the quest.
 	task.defer(QuestService.RefreshOffers, QuestService, Player)
 end

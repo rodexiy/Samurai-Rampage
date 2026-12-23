@@ -299,9 +299,8 @@ end
 function ScreenParticleController.KnitInit()
 	RenderController = Knit.GetController("RenderController")
 
-	WhisperTemplate = Instance.new("Sound")
+	WhisperTemplate = SoundService.SoundServicePackage.Misc.ScreenParticles.Whisper:Clone()
 	WhisperTemplate.Name = "FearWhisper"
-	WhisperTemplate.SoundId = "rbxassetid://103019858973166"
 	WhisperTemplate.Volume = 0.5
 	WhisperTemplate.Looped = true
 	WhisperTemplate.Parent = SoundService

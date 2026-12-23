@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
@@ -7,6 +8,7 @@ local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local EgoController = Knit.CreateController({ Name = "EgoController" })
+local Sounds = SoundService.SoundServicePackage.Skill.Ego
 local Player = Players.LocalPlayer
 local EgoService
 local CameraController
@@ -36,10 +38,9 @@ local function StopAudio(Character: Model)
 	end
 end
 
-local function PlaySound(Root: BasePart, Id: string, Name: string, Volume: number, Looped: boolean): Sound
-	local Sound = Instance.new("Sound")
+local function PlaySound(Root: BasePart, TemplateName: string, Name: string, Volume: number, Looped: boolean): Sound
+	local Sound = Sounds[TemplateName]:Clone() :: Sound
 	Sound.Name = Name
-	Sound.SoundId = Id
 	Sound.Volume = Volume
 	Sound.Looped = Looped
 	Sound.RollOffMode = Enum.RollOffMode.Linear

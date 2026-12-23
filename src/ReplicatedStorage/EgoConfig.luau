@@ -10,15 +10,15 @@ local EgoConfig = {
 	Definitions = {
 		["1"] = {
 			Aura = "1",
-			ActivationSound = "rbxassetid://9043338526",
-			LoopSound = "rbxassetid://9112840575",
+			ActivationSound = "EgoActivateOne",
+			LoopSound = "EgoLoop",
 			ActivationVolume = 1.5,
 			LoopVolume = 1,
 		},
 		["2"] = {
 			Aura = "2",
-			ActivationSound = "rbxassetid://9043338954",
-			LoopSound = "rbxassetid://9112840575",
+			ActivationSound = "EgoActivateTwo",
+			LoopSound = "EgoLoop",
 			ActivationVolume = 1.5,
 			LoopVolume = 1,
 		},

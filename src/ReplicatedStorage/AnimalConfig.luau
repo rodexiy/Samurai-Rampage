@@ -1,5 +1,9 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Animations = ReplicatedStorage.Assets.Animations.Animals
+
 export type Clip = {
-	Id: string,
+	Animation: Animation,
 	Duration: number?,
 }
 
@@ -48,13 +52,13 @@ local Species: { [string]: Species } = {
 		HitboxSize = Vector3.new(2.6, 5.2, 7),
 		HitboxOffset = Vector3.new(0, 2.9, 0.2),
 		Clips = {
-			Idle = { Id = "85471792312338" },
-			Walk = { Id = "93252896091086" },
-			Run = { Id = "100721323100983" },
-			Hit = { Id = "108548167263510", Duration = 0.58 },
-			Scared = { Id = "86261588553100", Duration = 1.18 },
-			Dying = { Id = "71830769679564", Duration = 41 / 30 },
-			Died = { Id = "93409157478665" },
+			Idle = { Animation = Animations.Doe.Idle },
+			Walk = { Animation = Animations.Doe.Walk },
+			Run = { Animation = Animations.Doe.Run },
+			Hit = { Animation = Animations.Doe.Hit, Duration = 0.58 },
+			Scared = { Animation = Animations.Doe.Scared, Duration = 1.18 },
+			Dying = { Animation = Animations.Doe.Dying, Duration = 41 / 30 },
+			Died = { Animation = Animations.Doe.Died },
 		},
 	},
 	Fox = {
@@ -75,11 +79,11 @@ local Species: { [string]: Species } = {
 		HitboxOffset = Vector3.new(0, 1.75, -0.55),
 		DisappearsOnDeath = true,
 		Clips = {
-			Idle = { Id = "92980492087522" },
-			Walk = { Id = "89584870586106" },
-			Run = { Id = "105911763313278" },
-			Hit = { Id = "100136482564417", Duration = 17 / 30 },
-			Scared = { Id = "133538094261647", Duration = 34 / 30 },
+			Idle = { Animation = Animations.Fox.Idle },
+			Walk = { Animation = Animations.Fox.Walk },
+			Run = { Animation = Animations.Fox.Run },
+			Hit = { Animation = Animations.Fox.Hit, Duration = 17 / 30 },
+			Scared = { Animation = Animations.Fox.Scared, Duration = 34 / 30 },
 		},
 	},
 	Bunny = {
@@ -99,13 +103,13 @@ local Species: { [string]: Species } = {
 		HitboxSize = Vector3.new(1.55, 2.8, 3.6),
 		HitboxOffset = Vector3.new(0, 1.45, -0.15),
 		Clips = {
-			Idle = { Id = "92959949416260" },
-			Walk = { Id = "129060221497503" },
-			Run = { Id = "80429899880187" },
-			Hit = { Id = "123733939377607", Duration = 0.5 },
-			Scared = { Id = "78518160014637", Duration = 34 / 30 },
-			Dying = { Id = "108571889789259", Duration = 37 / 30 },
-			Died = { Id = "92001327015126" },
+			Idle = { Animation = Animations.Bunny.Idle },
+			Walk = { Animation = Animations.Bunny.Walk },
+			Run = { Animation = Animations.Bunny.Run },
+			Hit = { Animation = Animations.Bunny.Hit, Duration = 0.5 },
+			Scared = { Animation = Animations.Bunny.Scared, Duration = 34 / 30 },
+			Dying = { Animation = Animations.Bunny.Dying, Duration = 37 / 30 },
+			Died = { Animation = Animations.Bunny.Died },
 		},
 	},
 }

@@ -139,7 +139,7 @@ local function GetFallDirection(State: State, LastDirection: Vector3): Vector3
 	return if Sum.Magnitude > 0.01 then Sum.Unit else Strongest
 end
 
-function TreeCuttingService:Fell(Player: Player, Tree: Model, State: State, Direction: Vector3)
+function TreeCuttingService:Fell(Player: Player?, Tree: Model, State: State, Direction: Vector3)
 	local Template = if Tree:GetAttribute("RealmTreeId") == nil then Tree:Clone() else nil
 	local Origin = Tree:GetPivot()
 	local Point = State.Profile.Center
@@ -184,14 +184,15 @@ function TreeCuttingService:Fell(Player: Player, Tree: Model, State: State, Dire
 	end)
 end
 
-function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Position: Vector3, Normal: Vector3?): boolean
+local function HitTree(
+	Character: Model, Player: Player?, Tree: Model, Trunk: BasePart, Position: Vector3, Normal: Vector3?
+): boolean
 	if not Tree:IsDescendantOf(workspace) or not Trunk:IsDescendantOf(Tree) or not IsTrunk(Trunk) then
 		return false
 	end
 
-	local Character = Player.Character
-	local Root = Character and Character.PrimaryPart
-	if not Character or not Root or Tree:GetAttribute("Broken") or not RealmService:HasOwnership(Player, Tree) then
+	local Root = Character.PrimaryPart
+	if not Root or Tree:GetAttribute("Broken") then
 		return false
 	end
 	if (Root.Position - Position).Magnitude > Config.AxeReach + 0.1 then
@@ -224,7 +225,7 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 		end)
 		TreePhysicsService:Prepare(Tree, Profile.Center, Profile.Radius)
 		-- Only the shared cutting height is broadcast; notch geometry remains private.
-		self.Client.Prepare:FireAll(Tree, Profile.Center, Player)
+		TreeCuttingService.Client.Prepare:FireAll(Tree, Profile.Center, Player)
 	end
 
 	local Difference = Root.Position - State.Profile.Center
@@ -241,7 +242,7 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 		then Math.GetDepth(Radius, State.Profile.Core, SideHits - 1, State.MaxHits)
 		else 0
 	local WillFall = State.Hits + 1 >= State.MaxHits
-	if WillFall and Tree:GetAttribute("RealmTreeId") and not RealmService:RecordResourceBreak(Player, Tree) then
+	if WillFall and Tree:GetAttribute("RealmTreeId") and (not Player or not RealmService:RecordResourceBreak(Player, Tree)) then
 		return false
 	end
 
@@ -251,16 +252,18 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 	Tree:SetAttribute("Health", State.MaxHits - State.Hits)
 
 	-- Geometry and cut directions are deliberately sent only to the hitter.
-	self.Client.Cut:Fire(Player, Tree, {
-		Center = State.Profile.Center,
-		Direction = Math.GetDirection(Index),
-		Radius = Radius,
-		Core = State.Profile.Core,
-		Depth = Depth,
-		Width = Width,
-		Height = Opening,
-		Felling = WillFall,
-	})
+	if Player then
+		TreeCuttingService.Client.Cut:Fire(Player, Tree, {
+			Center = State.Profile.Center,
+			Direction = Math.GetDirection(Index),
+			Radius = Radius,
+			Core = State.Profile.Core,
+			Depth = Depth,
+			Width = Width,
+			Height = Opening,
+			Felling = WillFall,
+		})
+	end
 
 	local SurfaceNormal = Normal or Direction.Unit
 	local Up = if math.abs(SurfaceNormal.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis
@@ -271,9 +274,33 @@ function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Po
 	SoundEffectService:PlayRandomFromFolder("ChopTree", true, Tree)
 
 	if WillFall then
-		self:Fell(Player, Tree, State, GetFallDirection(State, Direction.Unit))
+		TreeCuttingService:Fell(Player, Tree, State, GetFallDirection(State, Direction.Unit))
 	end
 	return true
+end
+
+function TreeCuttingService:Hit(Player: Player, Tree: Model, Trunk: BasePart, Position: Vector3, Normal: Vector3?): boolean
+	local Character = Player.Character
+	return Character ~= nil and RealmService:HasOwnership(Player, Tree)
+		and HitTree(Character, Player, Tree, Trunk, Position, Normal)
+end
+
+function TreeCuttingService:RaycastTrunk(Tree: Model, Origin: Vector3, Direction: Vector3): RaycastResult?
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Include
+	Params.FilterDescendantsInstances = GetTrunks(Tree)
+	return workspace:Raycast(Origin, Direction, Params)
+end
+
+function TreeCuttingService:SwingAtTree(Character: Model, Tree: Model): boolean
+	local Root = Character.PrimaryPart
+	local Axe = Character:FindFirstChild("Axe")
+	if not Root or not Axe or not Axe:IsA("Tool") or Tree:GetAttribute("RealmTreeId") then
+		return false
+	end
+
+	local Hit = self:RaycastTrunk(Tree, Root.Position, Root.CFrame.LookVector * Config.AxeReach)
+	return Hit ~= nil and HitTree(Character, nil, Tree, Hit.Instance, Hit.Position, Hit.Normal)
 end
 
 function TreeCuttingService:Swing(Player: Player, Character: Model)

@@ -1,6 +1,10 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local ServerStorage = game:GetService("ServerStorage")
 
 local Types = require(ServerStorage.Services.Services.NpcRoutines.Types)
+
+local Animations = ReplicatedStorage.Assets.Animations.Misc.NpcRoutines
 
 local function AttachLoosePart(Part: Instance?, BodyPart: Instance?)
 	if not Part or not Part:IsA("BasePart") or not BodyPart or not BodyPart:IsA("BasePart") or #Part:GetJoints() > 0 then
@@ -33,9 +37,9 @@ local Definition: Types.Definition = {
 	RunSpeed = 24,
 	PrepareRig = PrepareRig,
 	Animations = {
-		Sleeping = "rbxassetid://74056325005812",
-		TendingPlant = "rbxassetid://131262648684073",
-		PreparingRemedies = "rbxassetid://119260561892866",
+		Sleeping = Animations.Sleeping.AnimationId,
+		TendingPlant = Animations.MoveHands.AnimationId,
+		PreparingRemedies = Animations.WorkingOnTable.AnimationId,
 	},
 	Stages = {
 		{

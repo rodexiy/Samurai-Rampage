@@ -68,7 +68,7 @@ local PlayerYieldLines = {
 }
 
 type Traveler = { Character: Model, Position: Vector3?, Travel: number, NextSpawn: number, NextChallenge: number }
-type Retreat = { From: Vector3, Until: number, Walking: boolean, NextWalk: number }
+type Recovery = { ReadyAt: number, Knockdown: boolean }
 type Encounter = {
 	Mob: Model,
 	Prompt: ProximityPrompt,
@@ -87,8 +87,7 @@ type Encounter = {
 	Duel: boolean,
 	UnchallengedAttackers: { [number]: boolean },
 	LastFightOutcome: boolean?,
-	RemoveAt: number?,
-	Retreat: Retreat?,
+	Recovery: Recovery?,
 	Walking: boolean,
 	NextWalk: number,
 }
@@ -103,7 +102,9 @@ local InteractionService
 local InCombatService
 local LayerService
 local MobService
+local NpcMemoryService
 local NpcPathService
+local PostureService
 local ReputationService
 local RagdollService
 local RenderService
@@ -200,19 +201,15 @@ local function Remove(State: Encounter)
 	end
 end
 
-local function BeginRetreat(State: Encounter, Opponent: Model?): boolean
+local function EndFight(State: Encounter, Opponent: Model?, Knockdown: boolean?): boolean
 	local Mob = State.Mob
-	local Config = RoninConfig.Surrender
 	local EndedDuel = ReleaseDuel(State)
+	local Clash = EndedDuel and Opponent ~= nil and State.Target.Value == Opponent
 	local Now = os.clock()
-	local Retreat: Retreat = {
-		From = if Opponent then Opponent:GetPivot().Position else Mob:GetPivot().Position,
-		Until = Now + Config.YieldDuration + Config.RetreatDuration,
-		Walking = false,
-		NextWalk = Now + Config.YieldDuration,
-	}
-	State.Retreat = Retreat
-	State.LastHit = Now
+	local Recovery: Recovery = { ReadyAt = Now + RoninConfig.Surrender.YieldDuration, Knockdown = Knockdown == true }
+	State.Recovery = Recovery
+	State.LastNearby = Now
+	State.RoamUntil = math.max(State.RoamUntil, Now + EMPTY_ROAD_TIMEOUT)
 	State.Opponent = nil
 	State.Target.Value = nil
 	State.Prompt.Enabled = false
@@ -220,7 +217,6 @@ local function BeginRetreat(State: Encounter, Opponent: Model?): boolean
 	if EndedDuel then
 		Mob:SetAttribute("RoninAfterDuel", true)
 	end
-	Mob:SetAttribute("NpcRetreating", true)
 	Mob:SetAttribute("RoninYielding", true)
 	Mob:SetAttribute("RoninCanSurrender", nil)
 	Mob:SetAttribute("RoninDueling", nil)
@@ -229,25 +225,18 @@ local function BeginRetreat(State: Encounter, Opponent: Model?): boolean
 	Mob:SetAttribute("Blocking", false)
 	ClearSpeaker(State)
 	NpcPathService:Cancel(Mob)
+	if not (Clash and Opponent and PostureService:TryDuelClash(Mob, Opponent)) then
+		AnimationService:StopAttackAnimations(Mob)
+	end
 	if Opponent and Opponent:IsDescendantOf(workspace) then
 		InCombatService:SetInCombat(Opponent, false, Mob)
 	end
 
 	task.defer(function()
-		if not Mob:IsDescendantOf(workspace) then
-			return
-		end
-		Mob:SetAttribute("Health", Mob:GetAttribute("MaxHealth"))
-		BuffService:RemoveBuffsByType(Mob, "Burn")
-		AnimationService:StopAttackAnimations(Mob)
-		if Mob:GetAttribute("Ragdoll") then
-			RagdollService:Unragdoll(Mob)
-		end
-		WeaponService:Equip(Mob, false)
-	end)
-	task.delay(Config.YieldDuration, function()
-		if State.Retreat == Retreat and Mob:IsDescendantOf(workspace) then
-			Mob:SetAttribute("RoninYielding", nil)
+		-- DamageService writes the surrender health after this call returns.
+		if State.Recovery == Recovery and Mob:IsDescendantOf(workspace) and not Mob:GetAttribute("Died") then
+			ValuesService:RestoreCombatResources(Mob)
+			BuffService:RemoveBuffsByType(Mob, "Burn")
 		end
 	end)
 	return EndedDuel
@@ -277,7 +266,7 @@ local function WatchWeapon(State: Encounter, Player: Player, Character: Model)
 		if WeaponDrawn then
 			DrewWeapon = true
 		elseif DrewWeapon and not Character:GetAttribute("Downed") and not Character:GetAttribute("Died") then
-			local EndedDuel = BeginRetreat(State, Character)
+			local EndedDuel = EndFight(State, Character)
 			if Player.Parent == Players then
 				AlertService:AlertPlayer(Player, if EndedDuel then "You yielded the duel." else "You yielded the fight.")
 			end
@@ -309,10 +298,6 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	else
 		ClearSpeaker(State)
 	end
-	if State.Retreat then
-		State.Retreat = nil
-		State.Mob:SetAttribute("NpcRetreating", nil)
-	end
 	NpcPathService:Cancel(State.Mob)
 	State.Opponent = Player
 	State.LastHit = os.clock()
@@ -323,6 +308,7 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	State.Target.Value = if Waiting then nil else Character
 	if Duel then
 		Duels[Player] = State
+		NpcMemoryService:SetFlag(State.Mob, Player, "Dueled")
 		State.Mob:SetAttribute("RoninCanSurrender", true)
 		State.Mob:SetAttribute("RoninDueling", true)
 	end
@@ -334,7 +320,7 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 end
 
 local function Retaliate(State: Encounter, Attacker: Model, LandedHit: boolean?)
-	if State.Duel or State.RemoveAt or (State.Mob:GetAttribute("Downed") and not LandedHit)
+	if State.Duel or State.Recovery or (State.Mob:GetAttribute("Downed") and not LandedHit)
 		or not DamageService:CanDamage(State.Mob, Attacker) then
 		return
 	end
@@ -358,7 +344,8 @@ end
 local function CanTalk(State: Encounter, Player: Player, Distance: number): Model?
 	local Character = GetFighter(Player)
 	if not Character or not LayerService:CanInteract(Player, State.Mob)
-		or State.RemoveAt or State.Retreat or State.Opponent or State.Mob:GetAttribute("Downed")
+		or State.Recovery or State.Opponent or State.Mob:GetAttribute("Downed") or State.Mob:GetAttribute("Ragdoll")
+		or NpcMemoryService:HasFlag(State.Mob, Player, "Dueled")
 		or State.Mob:GetAttribute("Died") or Duels[Player] or Player:GetAttribute("InCombat")
 		or Player:GetAttribute("InDojo") or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Character) then
 		return nil
@@ -414,33 +401,25 @@ function RoninService:Talk(Player: Player, Prompt: ProximityPrompt)
 
 	local State = Encounters[Mob]
 	if State and State.Prompt == Prompt and Prompt.Enabled then
-		OfferDuel(State, Player, false)
+		if NpcMemoryService:HasFlag(Mob, Player, "Dueled") then
+			AlertService:AlertPlayer(Player, "You have already dueled this ronin.", "Warn")
+		else
+			OfferDuel(State, Player, false)
+		end
 	end
 end
 
-local function FinishDuel(State: Encounter, Won: boolean, Now: number)
+local function FinishDuel(State: Encounter, Won: boolean, Opponent: Model?)
 	local Player = State.Opponent
-	if ReleaseDuel(State) and Player and Player.Parent == Players then
+	if EndFight(State, Opponent) and Player and Player.Parent == Players then
 		ReputationService:RecordAction(Player, "FairDuel")
 		AlertService:AlertPlayer(Player, if Won then "You won the duel." else "The ronin won the duel.")
-	end
-
-	State.Target.Value = nil
-	State.RemoveAt = Now + 4
-	State.Mob:SetAttribute("RoninAfterDuel", true)
-	State.Mob:SetAttribute("RoninDuelFinished", true)
-	State.Mob:SetAttribute("RoninDueling", nil)
-	State.Mob:SetAttribute("RoninCanSurrender", nil)
-	State.Mob:SetAttribute("Running", false)
-	State.Mob:SetAttribute("InCombat", false)
-	if not Won and not State.Mob:GetAttribute("Downed") then
-		WeaponService:Equip(State.Mob, false)
 	end
 end
 
 function RoninService:TrySurrender(Mob: Model, Attacker: Player?, NextHealth: number): number?
 	local State = Encounters[Mob]
-	if not State or not State.Duel or State.RemoveAt or State.Retreat or Mob:GetAttribute("Downed")
+	if not State or not State.Duel or State.Recovery or Mob:GetAttribute("Downed")
 		or not Mob:GetAttribute("RoninCanSurrender") then
 		return nil
 	end
@@ -453,7 +432,7 @@ function RoninService:TrySurrender(Mob: Model, Attacker: Player?, NextHealth: nu
 	end
 
 	local Player = State.Opponent or Attacker
-	local EndedDuel = BeginRetreat(State, Player and Player.Character)
+	local EndedDuel = EndFight(State, Player and Player.Character, true)
 	if Player then
 		if EndedDuel and Player.Parent == Players then
 			ReputationService:RecordAction(Player, "FairDuel")
@@ -464,43 +443,55 @@ function RoninService:TrySurrender(Mob: Model, Attacker: Player?, NextHealth: nu
 	return SurrenderHealth
 end
 
-local function WalkAway(State: Encounter, Retreat: Retreat)
+local function UpdateRecovery(State: Encounter, Recovery: Recovery, Now: number)
 	local Mob = State.Mob
-	local Pivot = Mob:GetPivot()
-	local Offset = Flat(Pivot.Position - Retreat.From)
-	local Away = if Offset.Magnitude > 0.1 then Offset.Unit else -Flat(Pivot.LookVector).Unit
-	local Side = Away:Cross(Vector3.yAxis)
-	local Distance = RoninConfig.Surrender.RetreatDistance
-	local function CanContinue(): boolean
-		return State.Retreat == Retreat and Mob:IsDescendantOf(workspace)
-			and not Mob:GetAttribute("Downed") and not Mob:GetAttribute("Died")
+	if Mob:GetAttribute("Clashed") then
+		return
+	end
+	if Recovery.Knockdown then
+		Recovery.Knockdown = false
+		RagdollService:Ragdoll(Mob, 0, nil, RoninConfig.Surrender.RagdollDuration)
+		return
+	end
+	if Now < Recovery.ReadyAt or Mob:GetAttribute("Downed") or Mob:GetAttribute("Ragdoll") then
+		return
 	end
 
-	for _, Step in { Away * Distance, (Away + Side) * Distance * 0.6, (Away - Side) * Distance * 0.6, Away * Distance * 0.4 } do
-		if not CanContinue() then
-			break
-		end
-		local Point = Pivot.Position + Step
-		local Ground = workspace:Raycast(Point + Vector3.yAxis * 15, -Vector3.yAxis * 32, GroundProbe)
-		if Ground and Ground.Material ~= Enum.Material.Water and Ground.Normal.Y > 0.55
-			and NpcPathService:WalkToPosition(Mob, Ground.Position, CanContinue) then
-			break
-		end
-	end
-	Retreat.Walking = false
-	Retreat.NextWalk = os.clock() + 1
+	State.Recovery = nil
+	State.NextWalk = Now
+	State.Prompt.Enabled = true
+	Mob:SetAttribute("RoninYielding", nil)
+	task.spawn(function()
+		WeaponService:Equip(Mob, false, 0)
+	end)
 end
 
-local function UpdateRetreat(State: Encounter, Retreat: Retreat, Now: number)
+local function CanWalkRoad(State: Encounter): boolean
 	local Mob = State.Mob
-	if Now >= Retreat.Until and Now - State.LastHit >= RoninConfig.Surrender.ExecutionWindow then
-		Remove(State)
-	elseif Mob:GetAttribute("Downed") then
-		NpcPathService:Cancel(Mob)
-	elseif not Mob:GetAttribute("RoninYielding") and not Mob:GetAttribute("Ragdoll")
-		and not Retreat.Walking and Now >= Retreat.NextWalk then
-		Retreat.Walking = true
-		task.spawn(WalkAway, State, Retreat)
+	return Encounters[Mob] == State and Mob:IsDescendantOf(workspace)
+		and not State.Opponent and not State.Recovery and not State.Speaker
+		and not Mob:GetAttribute("Died") and not Mob:GetAttribute("Downed") and not Mob:GetAttribute("Ragdoll")
+end
+
+local function WalkRoad(State: Encounter)
+	local Mob = State.Mob
+	local Reached = NpcPathService:WalkTo(Mob, Road, State.Goal)
+	local Position = Mob:GetPivot().Position
+	if not Reached and CanWalkRoad(State) and not NpcPathService:IsInsideAreas(Road, Position) then
+		local Entry = NpcPathService:GetNearestAreaPoint(Road, Position)
+		local Guide = Entry and GetGuide(Entry, 2)
+		local Ground = if Entry and Guide then GroundOnRoad(Guide, Entry) else Entry
+		if Ground and NpcPathService:WalkToPosition(Mob, Ground, function(): boolean
+			return CanWalkRoad(State)
+		end) and CanWalkRoad(State) then
+			Reached = NpcPathService:WalkTo(Mob, Road, State.Goal)
+		end
+	end
+
+	State.Walking = false
+	State.NextWalk = os.clock() + (if Reached then 1 else 4)
+	if Reached and CanWalkRoad(State) then
+		State.Goal, State.Spawn = State.Spawn, State.Goal
 	end
 end
 
@@ -511,30 +502,24 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		Remove(State)
 		return
 	end
-	if State.RemoveAt then
-		if Now >= State.RemoveAt then
-			Remove(State)
-		end
-		return
-	end
 	if Mob:GetAttribute("Died") then
 		ClearSpeaker(State)
 		return
 	end
-	if State.Retreat then
-		UpdateRetreat(State, State.Retreat, Now)
+	if State.Recovery then
+		UpdateRecovery(State, State.Recovery, Now)
 		return
 	end
 	if State.AwaitingDraw then
 		local Player = State.Opponent
 		if not Player or GetFighter(Player) ~= State.AwaitingDraw or Now - State.LastHit >= CHASE_TIMEOUT
 			or not LayerService:CanSee(Player, Mob) then
-			Remove(State)
+			EndFight(State, Player and Player.Character)
 		end
 		return
 	end
 	if State.Opponent then
-		local Opponent = State.Target.Value
+		local Opponent = State.Target.Value :: Model?
 		local Won = if Mob:GetAttribute("Downed") then true
 			elseif Opponent and (Opponent:GetAttribute("Downed") or Opponent:GetAttribute("Died")) then false
 			else nil
@@ -545,11 +530,15 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		State.LastFightOutcome = Won
 
 		if State.Duel and Won ~= nil then
-			FinishDuel(State, Won, Now)
+			FinishDuel(State, Won, Opponent)
 		elseif not Opponent or State.Opponent.Character ~= Opponent or not Opponent:IsDescendantOf(workspace)
 			or Opponent:GetAttribute("Died") or Now - State.LastHit >= CHASE_TIMEOUT
 			or not LayerService:CanSee(Opponent, Mob) then
-			Remove(State)
+			if State.Duel then
+				EndFight(State, nil)
+			else
+				Remove(State)
+			end
 		end
 		return
 	end
@@ -573,19 +562,11 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		end
 	end
 
-	if (Now >= State.RoamUntil or Now - State.LastNearby >= EMPTY_ROAD_TIMEOUT) and not State.Speaker then
+	if not State.Opponent and not State.Speaker and (Now >= State.RoamUntil or Now - State.LastNearby >= EMPTY_ROAD_TIMEOUT) then
 		Remove(State)
-	elseif not State.Speaker and not State.Walking and Now >= State.NextWalk and not Mob:GetAttribute("Downed")
-		and not Mob:GetAttribute("Ragdoll") then
+	elseif not State.Walking and Now >= State.NextWalk and CanWalkRoad(State) then
 		State.Walking = true
-		task.spawn(function()
-			local Reached = NpcPathService:WalkTo(Mob, Road, State.Goal)
-			State.Walking = false
-			State.NextWalk = os.clock() + (if Reached then 1 else 4)
-			if Reached then
-				State.Goal, State.Spawn = State.Spawn, State.Goal
-			end
-		end)
+		task.spawn(WalkRoad, State)
 	end
 end
 
@@ -663,6 +644,12 @@ local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number, LayerId: n
 	Mob:PivotTo(CFrame.lookAlong(Position, Flat(Goal - Spawn)))
 	Mob.Parent = workspace.Entity
 	AIService:AddAI(Mob, "Bandit", "Ronin")
+
+	Mob:GetAttributeChangedSignal("Ragdoll"):Connect(function()
+		if State.Walking and Mob:GetAttribute("Ragdoll") then
+			NpcPathService:Cancel(Mob)
+		end
+	end)
 	local HitboxDetected = Mob:FindFirstChild("HitboxDetected") :: BindableEvent?
 	if HitboxDetected then
 		HitboxDetected.Event:Connect(function(Attacker: Model)
@@ -732,7 +719,9 @@ function RoninService.KnitInit()
 	InCombatService = Knit.GetService("InCombatService")
 	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
+	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	PostureService = Knit.GetService("PostureService")
 	ReputationService = Knit.GetService("ReputationService")
 	RagdollService = Knit.GetService("RagdollService")
 	RenderService = Knit.GetService("RenderService")
@@ -766,10 +755,10 @@ function RoninService.KnitStart()
 			AttackingRonin.LastHit = os.clock()
 		end
 		local HitRonin = Encounters[Victim]
-		if not HitRonin or HitRonin.RemoveAt then
+		if not HitRonin or HitRonin.Recovery then
 			return
 		end
-		if HitRonin.Retreat or (HitRonin.Opponent and Attacker) then
+		if HitRonin.Opponent and Attacker then
 			HitRonin.LastHit = os.clock()
 		end
 		if Attacker then

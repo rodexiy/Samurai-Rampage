@@ -46,6 +46,13 @@
 ## Game Instances
 - For tasks that require the use of instances inside studio, use the MCP server for better understanding of the game's hierarchy
 
+## Animation and Sound Assets
+- Create and update these asset instances directly in Roblox Studio through the Studio MCP. Keep these instances in the Studio place so they can be maintained there.
+- When the user provides an animation ID, set it on the `AnimationId` property of the corresponding `Animation` instance. By default, use the folder under `ReplicatedStorage.Assets.Animations` that matches the feature or action.
+- Store tool-specific animations where the tool's scripts expect them, such as `Tool.Animations.Idle` and `Tool.Animations.Activated`. Follow the existing tool hierarchy and animation names.
+- When the user provides a sound ID, create or update a `Sound` instance under `SoundService.SoundServicePackage`. Use the matching subfolder when one exists and set its `SoundId` to the provided ID.
+- Reference the configured instances from Luau using their paths in the Studio hierarchy.
+
 ## Performance
 - Prefer using `QueryDescendants` instead of `GetDescendants` + `if` statement
 - Don't use Heartbeat:Wait() or task.wait() while loops when its possible to solve the problem with just events.

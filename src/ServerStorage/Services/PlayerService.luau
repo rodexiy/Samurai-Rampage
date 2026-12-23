@@ -221,6 +221,9 @@ function PlayerService:ResetDataAndRestartTutorial(Player: Player)
 end
 
 function PlayerService:SaveData(Player: Player)
+	pcall(function()
+		QuestService:CallQuestFunction(Player, "PlayerLeaving")
+	end)
 	KillStreakService:ResetIfLeavingPlayerCombat(Player)
 	pcall(function()
 		WisdomWorldService:Cleanup(Player, "PlayerRemoving")

@@ -192,6 +192,7 @@ function HotbarController:CanAssignItem(Item: { [string]: any }, Index: number):
 	return InventoryHotbarSlots.IsValidIndex(Index)
 		and InventoryHotbarSlots.Accepts(Item)
 		and (not Tool or Tool:GetAttribute("Class") ~= "Artifact")
+		and InventoryController:CanAssignKata(Item, Index)
 end
 
 function HotbarController:CanMoveSlot(SourceIndex: number, Index: number, ItemName: string): boolean
@@ -588,7 +589,8 @@ local Validate = require(ReplicatedStorage.Shared.Validate)
 local Released = false
 function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
 	if not value or not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character)
-		or (state == Enum.UserInputState.Begin and Player:GetAttribute("InIntroCutscene")) then
+		or (state == Enum.UserInputState.Begin
+			and (Player:GetAttribute("InIntroCutscene") or Character:GetAttribute("CounterLocked"))) then
 		return
 	end
 

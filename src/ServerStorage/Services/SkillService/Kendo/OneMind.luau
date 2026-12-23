@@ -29,7 +29,7 @@ local RUN_SKIP_TIME = 1.30
 local RUN_MAX_ACCELERATION = 2000
 local BARRAGE_INTERVAL = 0.35
 local SLASH_SIZE = Vector3.new(1.5, 9, 11)
-local BARRAGE_SIZE = Vector3.new(9, 7, 11)
+local BARRAGE_SIZE = Vector3.new(7, 22, 22)
 local VERTICAL_ROTATION = CFrame.Angles(0, 0, math.rad(-18))
 local HORIZONTAL_ROTATION = CFrame.Angles(0, 0, math.rad(90))
 
@@ -50,16 +50,17 @@ end
 
 local function Strike(
 	Attacker: Model,
-	Root: BasePart,
+	Frame: CFrame,
 	Size: Vector3,
-	Rotation: CFrame,
 	BaseDamage: number,
 	Final: boolean,
-	Layer: number?
+	Layer: number?,
+	Shape: Enum.PartType?
 )
 	HitboxService:CreatePartHitbox(Attacker, {
 		Size = Size,
-		CFrame = GetHitboxCFrame(Root, Size, Rotation),
+		Shape = Shape,
+		CFrame = Frame,
 		Frames = 5,
 		IgnoreCheck = true,
 		Layer = Layer,
@@ -236,7 +237,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 		EndApproach()
 		EmitFirstStar()
 		Render("FirstSlash")
-		Strike(Attacker, Root, SLASH_SIZE, VERTICAL_ROTATION, 7, false, Layer)
+		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, VERTICAL_ROTATION), SLASH_SIZE, 7, false, Layer)
 	end)
 
 	OnMarker("StartBarrage", function()
@@ -244,7 +245,8 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 		local function BarrageStrike(Index: number)
 			if Active then
 				RenderService:RenderNearby(SKILL_NAME, "BarrageSound", { Character = Attacker, Index = Index })
-				Strike(Attacker, Root, BARRAGE_SIZE, CFrame.identity, 9, false, Layer)
+				local Frame = CFrame.new(Root.Position) * HORIZONTAL_ROTATION
+				Strike(Attacker, Frame, BARRAGE_SIZE, 9, false, Layer, Enum.PartType.Cylinder)
 			end
 		end
 
@@ -259,7 +261,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 
 	OnMarker("FinalSlash", function()
 		Render("FinalSlash")
-		Strike(Attacker, Root, SLASH_SIZE, HORIZONTAL_ROTATION, 11, true, Layer)
+		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, HORIZONTAL_ROTATION), SLASH_SIZE, 11, true, Layer)
 	end)
 
 	local NextMarker = 1

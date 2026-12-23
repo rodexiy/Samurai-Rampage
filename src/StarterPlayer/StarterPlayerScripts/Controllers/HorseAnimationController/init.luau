@@ -179,6 +179,20 @@ function HorseAnimationController:GetRiderGaitBounce(RiderRoot: BasePart): numbe
 	return nil
 end
 
+function HorseAnimationController:IsRiderMounting(RiderRoot: BasePart): boolean
+	local Rig = LocalMountedRig
+	if not Rig or Rig.Quality <= 0 then
+		return false
+	end
+
+	for _, Rider in { Rig.Rider, Rig.Passenger } do
+		if Rider.Joint and Rider.Joint.Parent and Rider.Joint.Part1 == RiderRoot then
+			return Rider.Mounting == true
+		end
+	end
+	return false
+end
+
 function HorseAnimationController.KnitInit()
 	LayerController = Knit.GetController("LayerController")
 end

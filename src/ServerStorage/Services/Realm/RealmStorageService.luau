@@ -84,7 +84,7 @@ local function Deposit(Player: Player, Data: ItemData, Chest: Chest, Size: Dimen
 	end
 
 	local Definition = ItemService:GetItemData(Source.Name)
-	if not Definition or Definition.Hidden or Definition.Class == "Skill" or Definition.Class == "Stance" then
+	if not Definition or Definition.Hidden or Definition.Class == "Skill" or Definition.Class == "Stance" or Source.QuestLoan then
 		return "This item cannot be stored."
 	end
 	for _, Kind in { "Equipped", "Hotbar" } do

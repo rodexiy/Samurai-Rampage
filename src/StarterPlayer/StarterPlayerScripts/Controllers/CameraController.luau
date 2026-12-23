@@ -57,6 +57,7 @@ local LerpAlpha = 0.35
 local HeadSubjectCFrame: CFrame? = nil
 local CustomOffsetCFrame: CFrame? = nil
 local SmoothedOffset = Vector3.new(0, 0.9, 0)
+local UseMountCameraSubject = false
 local ShoulderSide = 1
 local SmoothedShoulderSide = 1
 local ShoulderBlend = 0
@@ -816,7 +817,9 @@ end
 
 local function UpdateSubject()
 	if Camera and Humanoid and HeadSubject then
-		Camera.CameraSubject = if Player:GetAttribute("AnimationsInfluence") then HeadSubject else Humanoid
+		Camera.CameraSubject = if UseMountCameraSubject or Player:GetAttribute("AnimationsInfluence")
+			then HeadSubject
+			else Humanoid
 	end
 end
 
@@ -826,6 +829,20 @@ local function UpdateFollowSubject(DeltaTime: number)
 	end
 
 	local Offset = (CustomOffsetCFrame or CameraController:GetDefaultCameraSubjectCFrameOffset()).Position
+	local FollowMountAnimation = Camera ~= nil and Camera.CameraType == Enum.CameraType.Custom
+		and HorseConfig.IsMounted(Character) and HorseAnimationController ~= nil
+		and HorseAnimationController:IsRiderMounting(RootPart)
+	if UseMountCameraSubject ~= FollowMountAnimation then
+		UseMountCameraSubject = FollowMountAnimation
+		UpdateSubject()
+	end
+	if FollowMountAnimation then
+		local Focus = Torso.Position + Offset
+		SmoothedOffset = Focus - RootPart.Position
+		HeadSubject.CFrame = CFrame.new(Focus)
+		return
+	end
+
 	if Player:GetAttribute("AnimationsInfluence") then
 		local TorsoOffset = Torso.CFrame:PointToWorldSpace(Offset) - RootPart.Position
 		local VerticalMotion = math.clamp(Torso.Position.Y - RootPart.Position.Y, -1, 1)
@@ -1120,6 +1137,7 @@ local function ResetCharacter()
 	HeadSubject = nil
 	HeadSubjectCFrame = nil
 	CustomOffsetCFrame = nil
+	UseMountCameraSubject = false
 	ShoulderBlend = 0
 	CameraRoll = 0
 	PresentationOffset = Vector3.zero

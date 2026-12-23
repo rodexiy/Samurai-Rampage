@@ -2,6 +2,7 @@ local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -164,7 +165,7 @@ local function PlaySound(Door: Model)
 
 	Sound.RollOffMaxDistance = 100
 	Sound.Volume = 0.3
-	Sound.SoundId = "rbxassetid://115359467353541"
+	Sound.SoundId = SoundService.SoundServicePackage.Misc.Doors.DoorSlide.SoundId
 	Sound:Play()
 end
 

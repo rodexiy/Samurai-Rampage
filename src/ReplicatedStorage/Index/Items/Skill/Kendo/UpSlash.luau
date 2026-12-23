@@ -1,6 +1,7 @@
 return {
 	Name = "UpSlash",
 	Class = "Skill",
+	KataCost = 1,
 	Type = "Kendo",
 
 	WeaponType = { "Katana" },

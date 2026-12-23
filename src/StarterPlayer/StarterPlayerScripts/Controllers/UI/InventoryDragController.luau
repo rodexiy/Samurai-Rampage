@@ -29,6 +29,7 @@ type DragState = {
 	HotbarSlot: number?,
 	HotbarButton: ImageButton?,
 	SourceHotbarSlot: number?,
+	UnequipHotbar: boolean?,
 	SourceSize: Vector2,
 	DeleteTarget: boolean?,
 	DropTarget: boolean?,
@@ -269,6 +270,16 @@ end
 
 function InventoryDragController:IsDragging(): boolean
 	return State ~= nil and State.Started
+end
+
+function InventoryDragController:GetKataPreview(): (ItemData?, number?)
+	local Drag = State
+	if not Drag or not Drag.Started or Drag.SourceHotbarSlot ~= nil or Drag.Item.Class ~= "Skill" then
+		return nil, nil
+	end
+
+	local Index = HotbarController:GetSlotAtPoint(Drag.Pointer)
+	return Drag.Item, Index
 end
 
 function InventoryDragController:HasGamepadDrag(): boolean
@@ -909,6 +920,7 @@ function InventoryDragController:UpdatePreview()
 	Drag.Slot = nil
 	Drag.HotbarSlot = nil
 	Drag.HotbarButton = nil
+	Drag.UnequipHotbar = nil
 	Drag.DeleteTarget = nil
 	Drag.DropTarget = nil
 	Drag.MergeTarget = nil
@@ -916,6 +928,10 @@ function InventoryDragController:UpdatePreview()
 	Drag.StorageStack = nil
 	Drag.StorageStackButton = nil
 	local Layer = Context.DragLayer
+	if Drag.Item.Class == "Skill" then
+		InventoryController:RefreshKata()
+	end
+
 	if Drag.SourceHotbarSlot ~= nil then
 		local Size = Drag.SourceSize
 		local TopLeft = Drag.Pointer - Vector2.new(Size.X * Drag.Fraction.X, Size.Y * Drag.Fraction.Y)
@@ -924,8 +940,11 @@ function InventoryDragController:UpdatePreview()
 			(TopLeft.X - Layer.AbsolutePosition.X) / Layer.AbsoluteSize.X,
 			(TopLeft.Y - Layer.AbsolutePosition.Y) / Layer.AbsoluteSize.Y
 		)
-		if not self:PreviewDelete(Drag) and not self:PreviewDrop(Drag) then
-			self:PreviewHotbar(Drag)
+		if not self:PreviewDelete(Drag) and not self:PreviewDrop(Drag) and not self:PreviewHotbar(Drag)
+			and Drag.Item.Class == "Skill" and InventoryController:GetCurrentTab() == "Skills"
+			and Contains(Context.Scroll, Drag.Pointer) then
+			Drag.UnequipHotbar = true
+			Drag.Valid = true
 		end
 		return
 	end
@@ -986,6 +1005,10 @@ function InventoryDragController:Cancel(KeepSourceHidden: boolean?)
 	self:EndGamepadRotation()
 	local Drag = State
 	State = nil
+	if Drag and Drag.Started and Drag.Item.Class == "Skill" then
+		InventoryController:RefreshKata()
+	end
+
 	ClearOverlays()
 	ClearDropHighlights()
 	if Drag then
@@ -1068,7 +1091,6 @@ function InventoryDragController:Drop()
 	if Drag and Drag.Started and Drag.MergeTarget and Buttons[Drag.MergeTarget] then
 		Suppressed[Buttons[Drag.MergeTarget]] = os.clock() + 0.25
 	end
-
 	if
 		not Drag
 		or not Drag.Started
@@ -1125,8 +1147,8 @@ function InventoryDragController:Drop()
 
 	local Candidate = Drag.Candidate
 	local Request = {
-		Kind = if Drag.SourceHotbarSlot ~= nil
-			then "MoveHotbar"
+		Kind = if Drag.UnequipHotbar then "UnequipHotbar"
+			elseif Drag.SourceHotbarSlot ~= nil then "MoveHotbar"
 			elseif Drag.HotbarSlot ~= nil then "Hotbar"
 			elseif Drag.Slot then "Equip"
 			else "Move",

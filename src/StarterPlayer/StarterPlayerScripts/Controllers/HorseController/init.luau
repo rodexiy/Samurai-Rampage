@@ -185,7 +185,7 @@ end
 local function Simulate(DeltaTime: number)
 	local Model = ControlledHorse
 	local Character = LocalPlayer.Character
-	HorseMountedAnimationController.Update(MountedAnimation, Character, MountedHorse)
+	local Mounting = HorseMountedAnimationController.Update(MountedAnimation, Character, MountedHorse)
 
 	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Model and Model.PrimaryPart
@@ -200,7 +200,7 @@ local function Simulate(DeltaTime: number)
 	end
 
 	local Direction = Humanoid.MoveDirection * Vector3.new(1, 0, 1)
-	if UserInputService:GetFocusedTextBox() or LocalPlayer:GetAttribute("InDialog") then
+	if Mounting or UserInputService:GetFocusedTextBox() or LocalPlayer:GetAttribute("InDialog") then
 		Direction = Vector3.zero
 		if Gait then
 			HorseGaitController.Cancel(Gait)
@@ -213,8 +213,10 @@ local function Simulate(DeltaTime: number)
 	if Direction.Magnitude < 0.01 and Gait and HorseGaitController.IsUrging(Gait, os.clock()) then
 		Direction = if Steering then Steering.Heading else HorseGrounding.HorizontalDirection(Root.CFrame.LookVector)
 	end
-	local Reverse
-	Direction, Reverse = ApplyReins(Root, Direction)
+	local Reverse = 0
+	if not Mounting then
+		Direction, Reverse = ApplyReins(Root, Direction)
+	end
 
 	-- Ground support is raycast-driven; gravity remains free while airborne.
 	Velocity.Enabled = true

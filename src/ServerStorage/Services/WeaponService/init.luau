@@ -440,7 +440,8 @@ function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: nu
 	self:SetEquippedState(Character, State)
 end
 function WeaponService.Client:Equip(Player: Player, State: boolean)
-	if not Player.Character or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Player.Character) then
+	if not Player.Character or Player.Character:GetAttribute("CounterLocked")
+		or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Player.Character) then
 		return
 	end
 
@@ -655,6 +656,10 @@ function WeaponService:SwordTrailsEnabled(Character: Model, State: boolean, Weap
 end
 
 function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any })
+	if Character:GetAttribute("CounterLocked") then
+		return
+	end
+
 	if (Action == "Attack" or Action == "StrongAttack") and Character:FindFirstChild("ShapeshiftAppearance") then
 		Knit.GetService("ShapeshiftService"):Clear(Character)
 	end
@@ -714,6 +719,7 @@ function WeaponService.Client:WeaponInput(Player: Player, Action: string, Data: 
 end
 
 WeaponService.CancelM1Attributes = {
+	"CounterLocked",
 	"Died",
 	"Downed",
 	"Ragdoll",

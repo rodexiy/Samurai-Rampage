@@ -1,6 +1,7 @@
 return {
 	Name = "Kurohitsugi",
 	Class = "Skill",
+	KataCost = 6,
 	Type = "DevSpec",
 
 	WeaponType = {},

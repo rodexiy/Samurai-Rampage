@@ -1,4 +1,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local Animations = ReplicatedStorage.Assets.Animations.Tanegashima
+local Sounds = SoundService.SoundServicePackage.Combat.Tanegashima
 
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 
@@ -28,11 +32,11 @@ TanegashimaConfig.SwayMaximumDegrees = 4
 TanegashimaConfig.SwayHorizontalFrequency = 1.4
 TanegashimaConfig.SwayVerticalFrequency = 1.1
 TanegashimaConfig.CameraSwayScale = 0
-TanegashimaConfig.ShotSound = "rbxassetid://258905365"
+TanegashimaConfig.ShotSound = Sounds.TanegashimaShot.SoundId
 TanegashimaConfig.ShotSoundMaxDistance = 1500
-TanegashimaConfig.AimSound = "rbxassetid://619578856"
-TanegashimaConfig.StopAimSound = "rbxassetid://619576578"
-TanegashimaConfig.ReadySound = "rbxassetid://160608684"
+TanegashimaConfig.AimSound = Sounds.TanegashimaAim.SoundId
+TanegashimaConfig.StopAimSound = Sounds.TanegashimaStopAim.SoundId
+TanegashimaConfig.ReadySound = Sounds.TanegashimaReady.SoundId
 TanegashimaConfig.MuzzleLightDuration = 0.08
 TanegashimaConfig.DefaultEmitCount = 10
 TanegashimaConfig.TracerLifetime = 0.3
@@ -49,12 +53,12 @@ TanegashimaConfig.BackPosition = Vector3.new(0.8, 1.5, 0.85)
 TanegashimaConfig.BackRotationDegrees = Vector3.new(0, 0, 90)
 
 TanegashimaConfig.Animations = {
-	Equip = { Name = "Tanegashima Equip", Id = "rbxassetid://74172989184897" },
-	Unequip = { Name = "Tanegashima Unequip", Id = "rbxassetid://112413821251880" },
-	Pose = { Name = "Tanegashima Idle", Id = "rbxassetid://74556246588821" },
-	Hold = { Name = "Tanegashima Aim Idle", Id = "rbxassetid://101002976026315" },
-	Shot = { Name = "Tanegashima Shot", Id = "rbxassetid://72976780845517" },
-	Reload = { Name = "Tanegashima Reload", Id = "rbxassetid://74850295135270" },
+	Equip = { Name = "Tanegashima Equip", Id = Animations["Tanegashima Equip"].AnimationId },
+	Unequip = { Name = "Tanegashima Unequip", Id = Animations["Tanegashima Unequip"].AnimationId },
+	Pose = { Name = "Tanegashima Idle", Id = Animations["Tanegashima Idle"].AnimationId },
+	Hold = { Name = "Tanegashima Aim Idle", Id = Animations["Tanegashima Aim Idle"].AnimationId },
+	Shot = { Name = "Tanegashima Shot", Id = Animations["Tanegashima Shot"].AnimationId },
+	Reload = { Name = "Tanegashima Reload", Id = Animations["Tanegashima Reload"].AnimationId },
 }
 
 local function GetOffset(Position: Vector3, Rotation: Vector3): CFrame

@@ -19,6 +19,7 @@ return function(ProductionSource: string): string
 	local FirstPerson, Menu, RightMouse = false, false, false
 	local Now = 0
 	local GaitBounce = 0
+	local Mounting = false
 	local Player = {
 		CameraMinZoomDistance = 0.5, CameraMaxZoomDistance = 12,
 		GetAttribute = function(_Self: any, Name: string): any return Attributes[Name] end,
@@ -63,15 +64,22 @@ return function(ProductionSource: string): string
 		Clock = function(): number return Now end,
 		Character = Character, Root = Root, Torso = Torso, Humanoid = Humanoid, HeadSubject = HeadSubject,
 		Hotbar = { IsSelectingSlot = function(): boolean return Menu end },
-		HorseAnimation = { GetRiderGaitBounce = function(_Self: any, RiderRoot: BasePart): number
-			assert(RiderRoot == Root, "The camera requests gait motion for its own rider")
-			return GaitBounce
-		end },
+		HorseAnimation = {
+			IsRiderMounting = function(_Self: any, RiderRoot: BasePart): boolean
+				assert(RiderRoot == Root, "The camera checks the mount animation of its own rider")
+				return Mounting
+			end,
+			GetRiderGaitBounce = function(_Self: any, RiderRoot: BasePart): number
+				assert(RiderRoot == Root, "The camera requests gait motion for its own rider")
+				return GaitBounce
+			end,
+		},
 	}
 	local Source = string.gsub(ProductionSource, 'local Players = game:GetService%("Players"%)', "local Players = Dependencies.Players")
 	Source = string.gsub(Source, 'local UserInputService = game:GetService%("UserInputService"%)', "local UserInputService = Dependencies.Input")
 	Source = string.gsub(Source, "local Knit = require%(ReplicatedStorage%.Packages%.Knit%)", "local Knit = Dependencies.Knit")
 	Source = string.gsub(Source, "local FirstPersonController = require%([^\n]+%)", "local FirstPersonController = Dependencies.FirstPerson")
+	Source = string.gsub(Source, "local HorseCameraFollowController = require%([^\n]+%)", "local HorseCameraFollowController = nil")
 	-- The native CameraUtils require spans two lines.
 	local Start = string.find(Source, "local CameraUtils = require", 1, true)
 	if Start then
@@ -370,6 +378,24 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Test.Controller:LerpHeadSubject(Override, 1)
 		Test.Prepare(1)
 		Check((HeadSubject.Position - Override.Position).Magnitude < 0.0001, "Explicit subject overrides still take precedence")
+
+		Test.Controller:SetDefaultCameraSubjectCFrameOffset()
+		Attributes.AnimationsInfluence = false
+		Camera.CameraSubject = Humanoid
+		Character:SetAttribute("InHorse", true)
+		Mounting = true
+		Root.CFrame = CFrame.new(18, 5, 6)
+		Torso.CFrame = CFrame.new(20, 6, 6)
+		Test.Prepare(1 / 60)
+		Check(Camera.CameraSubject == HeadSubject and (HeadSubject.Position - Vector3.new(20, 6.9, 6)).Magnitude < 0.0001,
+			"Mounting follows the animated rider immediately even with camera sway disabled")
+		Torso.CFrame = CFrame.new(21, 8, 6)
+		Test.Prepare(1 / 60)
+		Check((HeadSubject.Position - Vector3.new(21, 8.9, 6)).Magnitude < 0.0001,
+			"The camera follows the animated climb while the rider root holds still")
+		Mounting = false
+		Test.Prepare(1 / 60)
+		Check(Camera.CameraSubject == Humanoid, "The camera restores its regular subject after mounting")
 	end)
 	Fixture:Destroy()
 	Module:Destroy()

@@ -77,7 +77,8 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 		return
 	end
 
-	if Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or not Skills[SkillName] then
+	if Character:GetAttribute("CounterLocked") or Character:GetAttribute("RealmEditing")
+		or Water.BlocksActions(Character) or not Skills[SkillName] then
 		return
 	end
 
@@ -114,7 +115,7 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 end
 function SkillService.Client:UseSkill(Player: Player, SkillName: string, Data: { any })
 	local Character = Player.Character
-	if not Character or Validate:IsInDialog(Character) then
+	if not Character or Character:GetAttribute("CounterLocked") or Validate:IsInDialog(Character) then
 		return
 	end
 

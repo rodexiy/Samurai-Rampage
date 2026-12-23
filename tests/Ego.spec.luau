@@ -334,25 +334,37 @@ return function(Sources: { [string]: string }): string
 	end
 	local AudioReplicatedStorage = table.clone(ReplicatedStorage)
 	AudioReplicatedStorage.Packages = { Knit = AudioKnit }
+	local Templates = {}
+	local function AddTemplate(Name: string)
+		Templates[Name] = {
+			SoundId = "audio-" .. Name,
+			Clone = function(Self: any): any
+				local Sound = { SoundId = Self.SoundId, Ended = Signal() }
+				function Sound:Play()
+					self.Playing = true
+				end
+				function Sound:Destroy()
+					self.Destroyed = true
+					self.Playing = false
+				end
+				table.insert(Sounds, Sound)
+				return Sound
+			end,
+		}
+	end
+	for _, Definition in Config.Definitions do
+		AddTemplate(Definition.ActivationSound)
+		AddTemplate(Definition.LoopSound)
+	end
 	local AudioEnvironment = setmetatable({
 		game = { GetService = function(_Self: any, Name: string): any
+			if Name == "SoundService" then
+				return { SoundServicePackage = { Skill = { Ego = Templates } } }
+			end
 			return if Name == "Players" then { LocalPlayer = Source } else AudioReplicatedStorage
 		end },
 		require = function(Module: any): any return Module end,
 		Enum = { RollOffMode = { Linear = "Linear" } },
-		Instance = { new = function(ClassName: string): any
-			assert(ClassName == "Sound", "Audio fixture only creates sounds")
-			local Sound = { Ended = Signal() }
-			function Sound:Play()
-				self.Playing = true
-			end
-			function Sound:Destroy()
-				self.Destroyed = true
-				self.Playing = false
-			end
-			table.insert(Sounds, Sound)
-			return Sound
-		end },
 	}, { __index = getfenv() })
 	local ControllerSource = Sources.Controller:gsub("return EgoController%s*$",
 		"return { RefreshAudio = RefreshAudio, StopAudio = StopAudio, CancelForAction = CancelForAction, Controller = EgoController }")
@@ -382,9 +394,9 @@ return function(Sources: { [string]: string }): string
 	Source.Character:SetAttribute("EgoId", "1")
 	Source.Character:SetAttribute("EgoActive", true)
 	Audio.RefreshAudio(Source.Character, true)
-	Check(#Sounds == 2 and Sounds[1].SoundId == Config.Definitions["1"].LoopSound and Sounds[1].Looped
+	Check(#Sounds == 2 and Sounds[1].SoundId == Templates[Config.Definitions["1"].LoopSound].SoundId and Sounds[1].Looped
 		and Sounds[1].Parent == Source.Character.PrimaryPart, "Ego 1 emits its loop from the character")
-	Check(Sounds[2].SoundId == Config.Definitions["1"].ActivationSound and not Sounds[2].Looped,
+	Check(Sounds[2].SoundId == Templates[Config.Definitions["1"].ActivationSound].SoundId and not Sounds[2].Looped,
 		"Ego 1 plays its activation sound once")
 	Check(Sounds[2].Parent == Source.Character.PrimaryPart
 		and Sounds[1].RollOffMode == AudioEnvironment.Enum.RollOffMode.Linear
@@ -400,7 +412,7 @@ return function(Sources: { [string]: string }): string
 	Weak.Character:SetAttribute("EgoActive", true)
 	Audio.RefreshAudio(Weak.Character, true)
 	Check(#Sounds == 4 and not Sounds[1].Destroyed and Sounds[3].Parent == Weak.Character.PrimaryPart
-		and Sounds[3].Looped and Sounds[4].SoundId == Config.Definitions["2"].ActivationSound,
+		and Sounds[3].Looped and Sounds[4].SoundId == Templates[Config.Definitions["2"].ActivationSound].SoundId,
 		"Other players emit their activation and loop alongside the local player's Ego")
 	Audio.RefreshAudio(Weak.Character, true)
 	Check(#Sounds == 4, "Repeated remote refreshes do not duplicate sounds")
@@ -430,7 +442,7 @@ return function(Sources: { [string]: string }): string
 		"Replacing the primary part moves audio and cleans up the old loop")
 	Weak.Character:SetAttribute("EgoId", "1")
 	Audio.RefreshAudio(Weak.Character, true)
-	Check(#Sounds == 9 and Sounds[7].Destroyed and Sounds[9].SoundId == Config.Definitions["1"].ActivationSound,
+	Check(#Sounds == 9 and Sounds[7].Destroyed and Sounds[9].SoundId == Templates[Config.Definitions["1"].ActivationSound].SoundId,
 		"Changing another player's active Ego replaces its audio")
 	Weak.Character:SetAttribute("EgoActive", false)
 	Audio.RefreshAudio(Weak.Character, false)

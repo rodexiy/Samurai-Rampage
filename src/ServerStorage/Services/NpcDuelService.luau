@@ -57,8 +57,6 @@ local ReleaseLinger = 3
 -- Trust a ronin gains in the player after a duel.
 local WonRespect = 15
 local LostRespect = 8
--- How long after a duel a ronin turns down another with the same player.
-local DuelRestSeconds = 240
 local KickRecover = KickConfig.HitDelay + KickConfig.Duration + 0.4
 
 local Duels: { [Model]: Duel } = {}
@@ -73,6 +71,8 @@ local NpcMemoryService
 local NpcPathService
 local NpcSpeechService
 local NpcTemperService
+local PostureService
+local ValuesService
 local WeaponService
 local VillageStandingService
 
@@ -136,6 +136,9 @@ local function EndDuel(Duel: Duel)
 	end
 	for Npc in Duel.Watchers do
 		Release(Duel, Npc, ReleaseLinger)
+	end
+	if Duel.Role == "Ronin" and IsAlive(Duel.Fighter) then
+		ValuesService:RestoreCombatResources(Duel.Fighter)
 	end
 end
 
@@ -314,7 +317,6 @@ local function Reconcile(Duel: Duel, PlayerWon: boolean)
 	end
 
 	NpcTemperService:Forgive(Duel.Fighter, Duel.Player)
-	NpcMemoryService:SetFlag(Duel.Fighter, Duel.Player, "Dueled", DuelRestSeconds)
 	NpcMemoryService:AddTrust(Duel.Fighter, Duel.Player, if PlayerWon then WonRespect else LostRespect)
 end
 
@@ -325,6 +327,9 @@ local function OnFighterDowned(Duel: Duel)
 
 	Duel.Won = true
 	Settle(Duel)
+	if Duel.Role == "Ronin" then
+		PostureService:TryDuelClash(Duel.Fighter, Duel.Character)
+	end
 	RecordOutcome(Duel, true)
 
 	local Closest: Model? = nil
@@ -361,6 +366,9 @@ local function OnPlayerDowned(Duel: Duel)
 	end
 
 	Settle(Duel)
+	if Duel.Role == "Ronin" then
+		PostureService:TryDuelClash(Duel.Fighter, Duel.Character)
+	end
 	RecordOutcome(Duel, false)
 	if IsAlive(Duel.Fighter) then
 		NpcSpeechService:SayLine(Duel.Fighter, Duel.Role .. "DuelWon")
@@ -400,6 +408,9 @@ local function Start(Fighter: Model, Character: Model)
 		Connections = {},
 	}
 	Duels[Fighter] = Duel
+	if Role == "Ronin" then
+		NpcMemoryService:SetFlag(Fighter, Player, "Dueled")
+	end
 
 	table.insert(Duel.Connections, Fighter:GetAttributeChangedSignal("Downed"):Connect(function()
 		if Duels[Fighter] ~= Duel then
@@ -495,6 +506,8 @@ function NpcDuelService.KnitInit()
 	NpcPathService = Knit.GetService("NpcPathService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
+	PostureService = Knit.GetService("PostureService")
+	ValuesService = Knit.GetService("ValuesService")
 	WeaponService = Knit.GetService("WeaponService")
 	VillageStandingService = Knit.GetService("VillageStandingService")
 end

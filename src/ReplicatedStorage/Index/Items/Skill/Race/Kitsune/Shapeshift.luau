@@ -1,6 +1,7 @@
 return {
 	Name = "Shapeshift",
 	Class = "Skill",
+	KataCost = 2,
 	Type = "Race",
 	Requirements = { Race = "Kitsune" },
 	EquipBeforeUse = true,

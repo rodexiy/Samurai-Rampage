@@ -4,6 +4,31 @@ local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 
 local HorseRiderStateController = {}
 local RunningCharacters: { [Model]: boolean } = setmetatable({}, { __mode = "k" })
+local Animations = ReplicatedStorage.Assets.Animations.Horse
+local MountAnimations: { [string]: Animation } = {
+	Left = Animations.HorseMountLeft,
+	Right = Animations.HorseMountRight,
+}
+
+function HorseRiderStateController.GetMountAnimation(Side: string?): Animation?
+	return if Side then MountAnimations[Side] else nil
+end
+
+function HorseRiderStateController.GetMountOffset(Animator: Animator, Clip: Animation): Vector3?
+	local EndOffset = Clip:GetAttribute("EndOffset")
+	if typeof(EndOffset) ~= "Vector3" then
+		return nil
+	end
+
+	for _, Track in Animator:GetPlayingAnimationTracks() do
+		if Track.Animation and Track.Animation.AnimationId == Clip.AnimationId then
+			-- Keep the authored landing aligned with the saddle, including during the pose fade.
+			return -EndOffset * Track.WeightCurrent
+		end
+	end
+
+	return nil
+end
 
 function HorseRiderStateController.GetTorsoTransform(Animator: Animator): CFrame?
 	local Settings = HorseConfig.RiderAnimations

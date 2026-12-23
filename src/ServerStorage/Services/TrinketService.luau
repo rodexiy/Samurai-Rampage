@@ -1,19 +1,16 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
-
-export type Offer = {
-	Name: string,
-	DisplayName: string,
-	Amount: number,
-	UnitPrice: number,
-}
 
 local TrinketService = Knit.CreateService({ Name = "TrinketService", Client = {} })
 local DataService
 local InventoryService
 local ItemService
 local TetsuService
+
+type Offer = {
+	Total: number,
+	Items: { [string]: { Amount: number, UnitPrice: number } },
+}
 
 local function GetPrice(Definition: { [string]: any }?): number?
 	if not Definition or Definition.Class ~= "Resource" or Definition.Type ~= "Trinket" then
@@ -24,57 +21,60 @@ local function GetPrice(Definition: { [string]: any }?): number?
 	return if typeof(Price) == "number" and Price > 0 and Price % 1 == 0 then Price else nil
 end
 
-function TrinketService:GetOffers(Player: Player): { Offer }
+function TrinketService:GetOffer(Player: Player): Offer?
 	local Data = DataService:GetData(Player)
-	local ByName: { [string]: Offer } = {}
-	local Offers: { Offer } = {}
 	if not Data then
-		return Offers
+		return nil
 	end
 
+	local Offer: Offer = { Total = 0, Items = {} }
 	for _, Item in Data.Inventory do
 		if Item.Stack <= 0 then
 			continue
 		end
 
-		local Offer = ByName[Item.Name]
-		if Offer then
-			Offer.Amount += Item.Stack
-		else
-			local Definition = ItemService:GetItemData(Item.Name)
-			local UnitPrice = GetPrice(Definition)
-			if UnitPrice then
-				Offer = {
-					Name = Item.Name,
-					DisplayName = Definition.DisplayName or Item.Name,
-					Amount = Item.Stack,
-					UnitPrice = UnitPrice,
-				}
-				ByName[Item.Name] = Offer
-				table.insert(Offers, Offer)
+		local Entry = Offer.Items[Item.Name]
+		if not Entry then
+			local UnitPrice = GetPrice(ItemService:GetItemData(Item.Name))
+			if not UnitPrice then
+				continue
 			end
+
+			Entry = { Amount = 0, UnitPrice = UnitPrice }
+			Offer.Items[Item.Name] = Entry
 		end
+
+		Entry.Amount += Item.Stack
+		Offer.Total += Item.Stack * Entry.UnitPrice
 	end
 
-	table.sort(Offers, function(Left: Offer, Right: Offer): boolean
-		return Left.DisplayName < Right.DisplayName
-	end)
-	return Offers
+	return if Offer.Total > 0 then Offer else nil
 end
 
-function TrinketService:Sell(Player: Player, Offer: Offer): boolean
-	local Data = DataService:GetData(Player)
-	local UnitPrice = GetPrice(ItemService:GetItemData(Offer.Name))
-	if not Data or not UnitPrice or UnitPrice ~= Offer.UnitPrice
-		or InventoryStacks.Count(Data.Inventory, Offer.Name) ~= Offer.Amount then
+function TrinketService:SellAll(Player: Player, Offer: Offer): boolean
+	local Current = self:GetOffer(Player)
+	if not Current or Current.Total ~= Offer.Total then
 		return false
 	end
 
-	local Removed = InventoryService:RemoveItemFromPlayer(Player, Offer.Name, Offer.Amount)
-	if Removed > 0 then
-		TetsuService:AddTetsu(Player, Removed * UnitPrice)
+	-- Different trinkets can have the same total value.
+	for Name, Entry in Current.Items do
+		local Quoted = Offer.Items[Name]
+		if not Quoted or Quoted.Amount ~= Entry.Amount or Quoted.UnitPrice ~= Entry.UnitPrice then
+			return false
+		end
 	end
-	return Removed == Offer.Amount
+
+	local Total = 0
+	for Name, Entry in Current.Items do
+		local Removed = InventoryService:RemoveItemFromPlayer(Player, Name, Entry.Amount)
+		Total += Removed * Entry.UnitPrice
+	end
+
+	if Total > 0 then
+		TetsuService:AddTetsu(Player, Total)
+	end
+	return Total == Offer.Total
 end
 
 function TrinketService.KnitInit()

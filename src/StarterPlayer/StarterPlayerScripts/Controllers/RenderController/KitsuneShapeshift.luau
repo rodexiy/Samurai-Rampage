@@ -1,5 +1,6 @@
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -7,10 +8,9 @@ local RenderController = Knit.GetController("RenderController")
 local SoundEffectController = Knit.GetController("SoundEffectController")
 
 local Template = ReplicatedStorage.Assets.VFX.Races.Kitsune.Shapeshift.Torso :: BasePart
-local TransformSound = Instance.new("Sound")
-TransformSound.SoundId = "rbxassetid://136046416627142"
-local RevertSound = Instance.new("Sound")
-RevertSound.SoundId = "rbxassetid://129907634907710"
+local Sounds = SoundService.SoundServicePackage.Skill.Kitsune
+local TransformSound = Sounds.KitsuneTransform :: Sound
+local RevertSound = Sounds.KitsuneRevert :: Sound
 
 local KitsuneShapeshift = {}
 

@@ -1,3 +1,6 @@
+local SoundService = game:GetService("SoundService")
+local Sounds = SoundService.SoundServicePackage.Lightning.Thunder
+
 local LightningConfig = {
 	Storm = {
 		MinimumInterval = 14,
@@ -29,11 +32,11 @@ local LightningConfig = {
 
 	Thunder = {
 		SoundIds = {
-			"rbxassetid://139319051979882",
-			"rbxassetid://102164464566453",
-			"rbxassetid://114778516343256",
-			"rbxassetid://111792757907186",
-			"rbxassetid://112601622500056",
+			Sounds.Thunder01.SoundId,
+			Sounds.Thunder02.SoundId,
+			Sounds.Thunder03.SoundId,
+			Sounds.Thunder04.SoundId,
+			Sounds.Thunder05.SoundId,
 		},
 		-- Standard Roblox scale and the speed of sound in air at roughly 20 degrees C.
 		MetersPerStud = 0.28,

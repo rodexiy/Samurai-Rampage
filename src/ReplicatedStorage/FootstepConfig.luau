@@ -1,3 +1,6 @@
+local SoundService = game:GetService("SoundService")
+local Sounds = SoundService.SoundServicePackage.Misc.Footsteps
+
 local FootstepConfig = {
 	AudibleDistance = 60,
 	RollOffMinDistance = 5,
@@ -30,85 +33,85 @@ local FootstepConfig = {
 
 local FootstepLibrary = {
 	[Enum.Material.Fabric] = {
-		"rbxassetid://9126748130",
-		"rbxassetid://9126747861",
-		"rbxassetid://9126747720",
-		"rbxassetid://9126747529",
+		Sounds.Fabric.Fabric01.SoundId,
+		Sounds.Fabric.Fabric02.SoundId,
+		Sounds.Fabric.Fabric03.SoundId,
+		Sounds.Fabric.Fabric04.SoundId,
 	},
 
 	[Enum.Material.Concrete] = {
-		"rbxassetid://9126746167",
-		"rbxassetid://9126746098",
-		"rbxassetid://9126745995",
-		"rbxassetid://9126745877",
+		Sounds.Concrete.Concrete01.SoundId,
+		Sounds.Concrete.Concrete02.SoundId,
+		Sounds.Concrete.Concrete03.SoundId,
+		Sounds.Concrete.Concrete04.SoundId,
 	},
 
 	[Enum.Material.Ground] = {
-		"rbxassetid://9126744390",
-		"rbxassetid://9126744718",
-		"rbxassetid://9126744263",
-		"rbxassetid://9126744157",
+		Sounds.Ground.Ground01.SoundId,
+		Sounds.Ground.Ground02.SoundId,
+		Sounds.Ground.Ground03.SoundId,
+		Sounds.Ground.Ground04.SoundId,
 	},
 
 	[Enum.Material.Glass] = {
-		"rbxassetid://9126742971",
-		"rbxassetid://9126742461",
-		"rbxassetid://9126742875",
-		"rbxassetid://9126742786",
+		Sounds.Glass.Glass01.SoundId,
+		Sounds.Glass.Glass02.SoundId,
+		Sounds.Glass.Glass03.SoundId,
+		Sounds.Glass.Glass04.SoundId,
 	},
 
 	[Enum.Material.Grass] = {
-		"rbxassetid://9126742396",
-		"rbxassetid://9126741427",
-		"rbxassetid://9126742333",
-		"rbxassetid://9126742215",
+		Sounds.Grass.Grass01.SoundId,
+		Sounds.Grass.Grass02.SoundId,
+		Sounds.Grass.Grass03.SoundId,
+		Sounds.Grass.Grass04.SoundId,
 	},
 
 	[Enum.Material.Metal] = {
-		"rbxassetid://9126736470",
-		"rbxassetid://9126734921",
-		"rbxassetid://9126736274",
-		"rbxassetid://9126736354",
+		Sounds.Metal.Metal01.SoundId,
+		Sounds.Metal.Metal02.SoundId,
+		Sounds.Metal.Metal03.SoundId,
+		Sounds.Metal.Metal04.SoundId,
 	},
 
 	[Enum.Material.Sand] = {
-		"rbxassetid://9126733118",
-		"rbxassetid://9126733408",
-		"rbxassetid://9126733225",
+		Sounds.Sand.Sand01.SoundId,
+		Sounds.Sand.Sand02.SoundId,
+		Sounds.Sand.Sand03.SoundId,
 	},
 
 	[Enum.Material.Snow] = {
-		"rbxassetid://9126732128",
-		"rbxassetid://9126731099",
-		"rbxassetid://9126732016",
+		Sounds.Snow.Snow01.SoundId,
+		Sounds.Snow.Snow02.SoundId,
+		Sounds.Snow.Snow03.SoundId,
 	},
 
 	[Enum.Material.CeramicTiles] = {
-		"rbxassetid://9126730713",
-		"rbxassetid://9126730782",
-		"rbxassetid://9126731037",
-		"rbxassetid://9126730980",
+		Sounds.CeramicTiles.CeramicTiles01.SoundId,
+		Sounds.CeramicTiles.CeramicTiles02.SoundId,
+		Sounds.CeramicTiles.CeramicTiles03.SoundId,
+		Sounds.CeramicTiles.CeramicTiles04.SoundId,
 	},
 
 	[Enum.Material.Wood] = {
-		"rbxassetid://9126931624",
-		"rbxassetid://9126931515",
-		"rbxassetid://9126931417",
-		"rbxassetid://9126931322",
+		Sounds.Wood.Wood01.SoundId,
+		Sounds.Wood.Wood02.SoundId,
+		Sounds.Wood.Wood03.SoundId,
+		Sounds.Wood.Wood04.SoundId,
 	},
 
 	[Enum.Material.Foil] = {
-		"rbxassetid://9117941991",
-		"rbxassetid://9126206046",
-		"rbxassetid://9117941618",
+		Sounds.Foil.Foil01.SoundId,
+		Sounds.Foil.Foil02.SoundId,
+		Sounds.Foil.Foil03.SoundId,
 	},
 
 	MetalArmor = {
-		"rbxassetid://110129591935584",
-		"rbxassetid://126117292523764",
-		"rbxassetid://72214847101361",
-		"rbxassetid://94149035850177",
-		"rbxassetid://123030876157106",
+		Sounds.MetalArmor.MetalArmor01.SoundId,
+		Sounds.MetalArmor.MetalArmor02.SoundId,
+		Sounds.MetalArmor.MetalArmor03.SoundId,
+		Sounds.MetalArmor.MetalArmor04.SoundId,
+		Sounds.MetalArmor.MetalArmor05.SoundId,
 	},
 }
 

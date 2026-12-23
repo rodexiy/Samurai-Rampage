@@ -36,6 +36,16 @@ type PendingMeleeHit = {
 }
 
 local PendingMeleeHits: { [Model]: { [Model]: PendingMeleeHit } } = {}
+local Counters: { [Model]: (Model) -> boolean } = {}
+
+function HitService:RegisterCounter(Character: Model, OnHit: (Model) -> boolean): () -> ()
+	Counters[Character] = OnHit
+	return function()
+		if Counters[Character] == OnHit then
+			Counters[Character] = nil
+		end
+	end
+end
 
 local function UnregisterMeleeHit(Character: Model, Attacker: Model, Hit: PendingMeleeHit)
 	local Targets = PendingMeleeHits[Attacker]
@@ -50,6 +60,7 @@ end
 local function CanClash(Character: Model): boolean
 	return Character.PrimaryPart ~= nil and Character:IsDescendantOf(workspace)
 		and Character.Parent ~= workspace.NPCs and not Character:GetAttribute("Downed")
+		and not Character:GetAttribute("CounterLocked")
 		and not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Mounted")
 		and not Character:GetAttribute("Clashed") and not Character:GetAttribute("HeavyDeflect")
 		and not Character:GetAttribute("InCell") and not Character:GetAttribute("InLabor")
@@ -95,7 +106,8 @@ function HitService:ApplyWeaponHitBuffs(Character: Model, Attacker: Model, _Data
 end
 
 function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data: { any })
-	if not LayerService:CanInteract(Attacker, Character) then
+	if (Attacker:GetAttribute("CounterLocked") and not Data.CounterSlash)
+		or not LayerService:CanInteract(Attacker, Character) then
 		return
 	end
 
@@ -120,6 +132,13 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 
 	if IntroCutsceneService:TryInterceptHit(Character, Damage, Attacker) then
 		return "HeavyParry"
+	end
+
+	local Counter = Counters[Character]
+	if Counter and Character ~= Attacker and Damage > 0 and not Data.NoCombat
+		and AreEnemies(Character, Attacker) and Counter(Attacker) then
+		InCombatService:SetInCombat(Character, true, Attacker)
+		return "Countered"
 	end
 
 	-- A shove that settles a quarrel (an NPC's kick) is no fight yet.
@@ -191,7 +210,7 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 end
 
 function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number, Data: { any })
-	if not LayerService:CanInteract(Attacker, Character) then
+	if Attacker:GetAttribute("CounterLocked") or not LayerService:CanInteract(Attacker, Character) then
 		return
 	end
 
@@ -237,6 +256,11 @@ function HitService:MeleeHit(
 		if OnResolved then
 			OnResolved(Result)
 		end
+	end
+
+	if Attacker:GetAttribute("CounterLocked") then
+		Publish(nil)
+		return
 	end
 
 	local function ResolveNormally()
@@ -307,7 +331,7 @@ function HitService:MeleeHit(
 end
 
 function HitService:DodgeOnly(Character: Model, Attacker: Model, Damage: number, Data: { any })
-	if not DamageService:CanDamage(Character, Attacker) then
+	if Attacker:GetAttribute("CounterLocked") or not DamageService:CanDamage(Character, Attacker) then
 		return
 	end
 
@@ -322,7 +346,7 @@ function HitService:DodgeOnly(Character: Model, Attacker: Model, Damage: number,
 end
 
 function HitService:DeflectOnly(Character: Model, Attacker: Model, Damage: number, Data: { any })
-	if not DamageService:CanDamage(Character, Attacker) then
+	if Attacker:GetAttribute("CounterLocked") or not DamageService:CanDamage(Character, Attacker) then
 		return
 	end
 

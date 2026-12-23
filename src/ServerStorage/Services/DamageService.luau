@@ -42,7 +42,7 @@ function DamageService:CanDamage(Character: Model, Attacker: Model?): boolean
 			return false
 		end
 	end
-	if Character:GetAttribute("RoninDuelFinished") or Character:GetAttribute("RoninYielding") then
+	if Character:GetAttribute("RoninYielding") then
 		return false
 	end
 	if Attacker and Character:GetAttribute("RoninDueling") then

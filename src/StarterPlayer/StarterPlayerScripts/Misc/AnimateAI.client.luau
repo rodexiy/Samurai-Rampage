@@ -4,6 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local UNBIND_DISTANCE = 450
+local ROUTINE_LOAD_TIMEOUT = 15
+local MAX_ROUTINE_DRIFT = 0.3
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local CharacterLookController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.CharacterLookController)
@@ -14,7 +16,8 @@ type Binding = {
 	State: string?,
 	RoutineId: string?,
 	RoutineStartedAt: number?,
-	RigChanged: boolean?,
+	RoutineLoadDeadline: number?,
+	NeedsRebind: boolean?,
 	Update: (string, number?) -> (),
 	CurrentAnim: AnimationTrack?,
 }
@@ -33,8 +36,23 @@ player.CharacterRemoving:Connect(function(Character: Model)
 	end
 end)
 
-local AllPresets = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Presets")
+local Assets = ReplicatedStorage:WaitForChild("Assets")
+local AllPresets = Assets:WaitForChild("Presets")
 local RoutineClips: { [string]: Animation } = {}
+
+local function IndexClip(Clip: Instance)
+	if Clip:IsA("Animation") then
+		RoutineClips[Clip.AnimationId] = Clip
+	end
+end
+
+for _, Name in { "Animations", "Tools" } do
+	local Folder = Assets:WaitForChild(Name)
+	Folder.DescendantAdded:Connect(IndexClip)
+	for _, Clip in Folder:QueryDescendants("Animation") do
+		IndexClip(Clip)
+	end
+end
 
 local function GetRoutineClip(Character: Model): Animation?
 	local Id = Character:GetAttribute("RoutineAnimation")
@@ -42,16 +60,10 @@ local function GetRoutineClip(Character: Model): Animation?
 		return nil
 	end
 
-	local Clip = RoutineClips[Id]
-	if not Clip then
-		Clip = Instance.new("Animation")
-		Clip.AnimationId = Id
-		RoutineClips[Id] = Clip
-	end
-	return Clip
+	return RoutineClips[Id]
 end
 
-local function SyncRoutineTrack(Character: Model, Tracked: Binding)
+local function SyncRoutineTrack(Character: Model, Tracked: Binding, Nearby: boolean)
 	local Track = Tracked.CurrentAnim
 	if not Track or Character:GetAttribute("Ragdoll") then
 		return
@@ -59,17 +71,42 @@ local function SyncRoutineTrack(Character: Model, Tracked: Binding)
 
 	local Length = Track.Length
 	if Length <= 0 then
+		-- A failed load can leave a track with no duration even after the NPC streams in.
+		if Nearby and Tracked.RoutineLoadDeadline and os.clock() >= Tracked.RoutineLoadDeadline then
+			Tracked.NeedsRebind = true
+		end
+		return
+	end
+	Tracked.RoutineLoadDeadline = nil
+
+	local StartedAt = Character:GetAttribute("RoutineAnimationStartedAt")
+	if typeof(StartedAt) ~= "number" then
 		return
 	end
 
-	local WasPlaying = Track.IsPlaying
-	if not WasPlaying then
-		Track:Play(0.1)
+	local Looped = Character:GetAttribute("RoutineAnimationLooped") ~= false
+	local Speed = if Character:GetAttribute("RoutineAnimationSpeed") == -1 then -1 else 1
+	local Elapsed = math.max(0, workspace:GetServerTimeNow() - StartedAt)
+	if not Looped and Elapsed >= Length then
+		return
 	end
 
-	local StartedAt = Character:GetAttribute("RoutineAnimationStartedAt")
-	if typeof(StartedAt) == "number" and (not WasPlaying or Tracked.RoutineStartedAt ~= StartedAt) then
-		Track.TimePosition = math.max(0, workspace:GetServerTimeNow() - StartedAt) % Length
+	local Restart = not Track.IsPlaying or Track.Speed ~= Speed or Track.WeightTarget == 0
+	if Restart then
+		Track.Looped = Looped
+		Track:Play(0.1)
+		Track:AdjustSpeed(Speed)
+	end
+
+	-- Streaming can stall playback even after the track starts. Compare across the loop boundary.
+	local Position = Elapsed % Length
+	if Speed < 0 then
+		Position = math.max(0, Length - Position - 0.001)
+	end
+	local Difference = math.abs(Track.TimePosition - Position)
+	local Drift = if Looped then math.min(Difference, Length - Difference) else Difference
+	if Restart or Tracked.RoutineStartedAt ~= StartedAt or (Nearby and Drift > MAX_ROUTINE_DRIFT) then
+		Track.TimePosition = Position
 		Tracked.RoutineStartedAt = StartedAt
 	end
 end
@@ -191,6 +228,7 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 				TrackedAIs[Character].State = currentState
 				TrackedAIs[Character].RoutineId = RoutineClip and RoutineClip.AnimationId
 				TrackedAIs[Character].RoutineStartedAt = nil
+				TrackedAIs[Character].RoutineLoadDeadline = if RoutineClip then os.clock() + ROUTINE_LOAD_TIMEOUT else nil
 				TrackedAIs[Character].CurrentAnim = currentTrack
 			end
 		end
@@ -214,7 +252,7 @@ local function BindAI(Character: Model, RootPart: BasePart, Animator: Animator)
 		local function JointChanged(Descendant: Instance)
 			local Tracked = TrackedAIs[Character]
 			if Tracked and Tracked.RoutineId and (Descendant:IsA("Motor6D") or Descendant:IsA("AnimationConstraint")) then
-				Tracked.RigChanged = true
+				Tracked.NeedsRebind = true
 			end
 		end
 		Connections:Add(Character.DescendantAdded:Connect(JointChanged))
@@ -247,7 +285,7 @@ end
 
 local AllAIs: { [Model]: boolean } = {}
 
-local function ShouldBind(RootPart: BasePart): boolean
+local function IsNearby(RootPart: BasePart): boolean
 	return PlayerCharacter ~= nil and (RootPart.Position - PlayerCharacter:GetPivot().Position).Magnitude <= UNBIND_DISTANCE
 end
 
@@ -261,14 +299,20 @@ local function ReconcileAI(Character: Model)
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Humanoid and (Humanoid.RootPart or Character.PrimaryPart)
 	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
+	if not Root or not Animator then
+		UnbindAI(Character)
+		return
+	end
+
+	local Nearby = IsNearby(Root)
 	local IsRoutineNpc = IsNpc and Character:GetAttribute("RoutineActivity") ~= nil
-	if not Root or not Animator or (not IsRoutineNpc and not ShouldBind(Root)) then
+	if not Nearby and not IsRoutineNpc then
 		UnbindAI(Character)
 		return
 	end
 
 	local Tracked = TrackedAIs[Character]
-	if not Tracked or Tracked.RootPart ~= Root or Tracked.Animator ~= Animator or Tracked.RigChanged then
+	if not Tracked or Tracked.RootPart ~= Root or Tracked.Animator ~= Animator or Tracked.NeedsRebind then
 		UnbindAI(Character)
 		BindAI(Character, Root, Animator)
 		Tracked = TrackedAIs[Character]
@@ -288,7 +332,7 @@ local function ReconcileAI(Character: Model)
 		Tracked.Update(State, 0.1)
 	end
 	if RoutineId and Tracked.RoutineId == RoutineId then
-		SyncRoutineTrack(Character, Tracked)
+		SyncRoutineTrack(Character, Tracked, Nearby)
 	end
 
 	if IsNpc or Character:GetAttribute("WanderingNpc") then

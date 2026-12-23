@@ -16,7 +16,8 @@ local DataService
 local Tools = {}
 
 function ToolService:ToolInput(Character: Model, Input: string, Data: { any })
-	if not Character or (Input ~= "Unequipped" and Input ~= "Deactivated" and Water.BlocksActions(Character)) then
+	if not Character or (Input ~= "Unequipped" and Input ~= "Deactivated"
+		and (Character:GetAttribute("CounterLocked") or Water.BlocksActions(Character))) then
 		return
 	end
 	local Player = Players:GetPlayerFromCharacter(Character)

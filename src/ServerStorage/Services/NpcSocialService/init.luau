@@ -541,6 +541,9 @@ end
 
 -- Whether what the option needs is there: what it is about, coin for a gift, a story not yet told.
 local function IsAvailable(Session: Session, Player: Player, Option: Dialogue.Option): boolean
+	if Option.Action == "RoninDuel" and NpcMemoryService:HasFlag(Session.Npc, Player, "Dueled") then
+		return false
+	end
 	if Option.Once and NpcMemoryService:WasTold(Session.Npc, Player, Option.Once) > 0 then
 		return false
 	end
@@ -1207,7 +1210,7 @@ function Actions.ShareSake(Context: ActionContext): ActionResult?
 	return { Branch = "Accepted" }
 end
 
--- Asking a ronin for a duel: it takes any, unless it is hurt or they fought just now.
+-- A ronin accepts a first challenge if it is fit to fight.
 function Actions.RoninDuel(Context: ActionContext): ActionResult?
 	local Npc = Context.Npc
 	local Health = Npc:GetAttribute("Health") or 100

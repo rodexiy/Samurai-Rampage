@@ -104,7 +104,11 @@ function Bandit:UnbindTarget(KeepMovement: boolean?)
 
 	UpdateWait = 0.5
 	if not Target and not KeepMovement then
-		Character:MoveTo(RootPart.CFrame.Position)
+		if AssignedTarget then
+			Humanoid:Move(Vector3.zero)
+		else
+			Character:MoveTo(RootPart.CFrame.Position)
+		end
 	end
 	Align.Enabled = false
 	BindedTarget = nil

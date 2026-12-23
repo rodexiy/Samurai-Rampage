@@ -32,10 +32,12 @@ local TalentService
 local PartyService
 local DashSlashService
 local HitboxService
+local LayerService
 
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local HEAVY_DEFLECT_DURATION = 0.85
 local HEAVY_RECOIL_DURATION = 0.5
+local DUEL_CLASH_DISTANCE = 12
 local RECOIL_WALL_CLEARANCE = 0.1
 local RECOIL_PROBE_DEPTH = 0.1
 
@@ -247,12 +249,14 @@ local function ApplyHeavyDeflect(
 	PlaySound: boolean?
 )
 	DebounceService:AddDebounce(Character, "HeavyDeflect", HEAVY_DEFLECT_DURATION)
-	local Speed = 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
-	local Track = AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
-	if Track then
-		Track.Looped = false
+	if not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Downed") then
+		local Speed = 25 * (if TalentService:Has(Character, "Firm Footing") then Effects.GuardPushMultiplier else 1)
+		local Track = AnimationService:PlayAnimation(Character, ReplicatedStorage.Assets.Animations.Combat.HeavyDeflect)
+		if Track then
+			Track.Looped = false
+		end
+		PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION, Track)
 	end
-	PostureService:PushHeavyDeflect(Character, Attacker, Direction, Speed, HEAVY_RECOIL_DURATION, Track)
 
 	if ShowEffect then
 		RenderService:RenderNearby("Combat", "HeavyDeflect", {
@@ -289,6 +293,19 @@ function PostureService:Clash(First: Model, Second: Model)
 	local Direction = self:GetClashDirection(First, Second)
 	ApplyHeavyDeflect(First, Second, Direction, true, true)
 	ApplyHeavyDeflect(Second, First, -Direction, true)
+end
+
+function PostureService:TryDuelClash(First: Model, Second: Model): boolean
+	local FirstRoot, SecondRoot = First.PrimaryPart, Second.PrimaryPart
+	if not FirstRoot or not SecondRoot or not First:IsDescendantOf(workspace) or not Second:IsDescendantOf(workspace)
+		or First:GetAttribute("Died") or Second:GetAttribute("Died")
+		or (FirstRoot.Position - SecondRoot.Position).Magnitude > DUEL_CLASH_DISTANCE
+		or not LayerService:CanInteract(First, Second) then
+		return false
+	end
+
+	self:Clash(First, Second)
+	return true
 end
 
 function PostureService:Deflected(Character: Model, Attacker: Model, Damage: number, Data: { any })
@@ -608,6 +625,7 @@ function PostureService.KnitInit()
 	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	HitboxService = Knit.GetService("HitboxService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function PostureService.KnitStart()

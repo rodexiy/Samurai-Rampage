@@ -143,7 +143,7 @@ local function WatchSource(Player: Player, State: { [string]: any })
 end
 
 local function FaceSpeaker(NPC: Model, Conversation: Conversation)
-	if NpcRoutineService:IsSleeping(NPC) then
+	if NPC:GetAttribute("RoutineActivity") == "Stationary" or NpcRoutineService:IsSleeping(NPC) or NpcRoutineService:IsSeated(NPC) then
 		return
 	end
 

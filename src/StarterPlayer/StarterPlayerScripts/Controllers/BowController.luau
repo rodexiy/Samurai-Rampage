@@ -490,14 +490,13 @@ local function LoadTracks()
 	if not Animator then
 		return
 	end
+	local Assets = ReplicatedStorage.Assets.Animations
+	local Folder = if BowConfig.IsFirearm then Assets.Tanegashima else Assets.Bow
 	for Name, Data in BowConfig.Animations do
-		local Animation = ReplicatedStorage.Assets.Animations.Bow:FindFirstChild(Data.Name) :: Animation?
-		if not Animation then
-			Animation = Instance.new("Animation")
-			Animation.Name = Data.Name
-			Animation.Parent = ReplicatedStorage.Assets.Animations.Bow
+		local Animation = Folder:FindFirstChild(Data.Name)
+		if not Animation or not Animation:IsA("Animation") then
+			continue
 		end
-		Animation.AnimationId = Data.Id
 
 		local Track = Animator:LoadAnimation(Animation)
 		Track.Name = Data.Name

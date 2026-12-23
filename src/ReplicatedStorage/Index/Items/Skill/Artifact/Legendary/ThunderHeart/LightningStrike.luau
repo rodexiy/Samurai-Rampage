@@ -1,6 +1,7 @@
 return {
 	Name = "LightningStrike",
 	Class = "Skill",
+	KataCost = 3,
 	Type = "Artifact",
 
 	WeaponType = {},

@@ -1,6 +1,7 @@
 return {
 	Name = "OneMind",
 	Class = "Skill",
+	KataCost = 5,
 	Type = "Kendo",
 
 	WeaponType = { "Katana" },

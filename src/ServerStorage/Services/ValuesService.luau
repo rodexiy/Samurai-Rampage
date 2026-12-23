@@ -18,6 +18,12 @@ local HungerConfig = require(ReplicatedStorage.Shared.HungerConfig)
 
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
+function ValuesService:RestoreCombatResources(Character: Model)
+	Character:SetAttribute("Stamina", Character:GetAttribute("MaxStamina"))
+	Character:SetAttribute("Posture", 0)
+	Character:SetAttribute("Health", Character:GetAttribute("MaxHealth"))
+end
+
 function ValuesService:UpdateAll(Character: Model, SetToMax: boolean)
 	if not Character then
 		return

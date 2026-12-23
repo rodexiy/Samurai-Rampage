@@ -313,6 +313,7 @@ function HorseService:Dismount(Player: Player, Mode: DismountMode?)
 	end
 
 	Rider.Weld:Destroy()
+	Rider.Character:SetAttribute("HorseMountSide", nil)
 	Rider.Character:SetAttribute("Mounted", nil)
 	Rider.Character:SetAttribute("InHorse", false)
 	State.Model:SetAttribute(if IsDriver then "RiderUserId" else "PassengerUserId", nil)
@@ -421,13 +422,16 @@ function HorseService:Mount(Player: Player, Model: Model)
 
 	local AutoRotate = Humanoid.AutoRotate
 	local PlatformStand = Humanoid.PlatformStand
+	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
+	local SeatFrame = State.Root.CFrame * Seat
+	local Side = SeatFrame:PointToObjectSpace(Root.Position).X
+	Character:SetAttribute("HorseMountSide", if Side < 0 then "Left" else "Right")
 	Character:SetAttribute("InHorse", true)
 	Humanoid.AutoRotate = false
 	Humanoid.PlatformStand = true
 	Humanoid.Jump = false
 	Character:SetAttribute("Running", false)
-	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
-	Root.CFrame = State.Root.CFrame * Seat
+	Root.CFrame = SeatFrame
 
 	local Weld = Instance.new("Weld")
 	Weld.Name = if IsDriver then "RiderWeld" else "PassengerWeld"

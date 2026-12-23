@@ -16,11 +16,9 @@ local ReputationService
 local CutsceneUIController
 local SoundEffectController
 
-local GainSound = Instance.new("Sound")
-GainSound.SoundId = "rbxassetid://92212740297452"
-
-local LossSound = Instance.new("Sound")
-LossSound.SoundId = "rbxassetid://137527811875345"
+local Sounds = SoundService.SoundServicePackage.UI.Reputation
+local GainSound = Sounds.ReputationGain :: Sound
+local LossSound = Sounds.ReputationLoss :: Sound
 
 local function UpdateMeditate(Display: ImageLabel, Icon: ImageLabel, Reputation: number)
 	Display.Position = UDim2.fromScale(Reputation / 100, 0.5)

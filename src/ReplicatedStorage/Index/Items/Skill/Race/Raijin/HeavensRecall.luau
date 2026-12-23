@@ -1,6 +1,7 @@
 return {
 	Name = "HeavensRecall",
 	Class = "Skill",
+	KataCost = 4,
 	Type = "Race",
 
 	WeaponType = {},

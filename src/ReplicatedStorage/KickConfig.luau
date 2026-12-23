@@ -9,6 +9,4 @@ return {
     BlockKnockbackMultiplier = 0.25,
     HitboxSize = Vector3.new(4, 5, 5),
     DoorHitboxSize = Vector3.new(5, 5, 6),
-    SwingSound = "rbxassetid://137298186656357",
-    HitSound = "rbxassetid://119801699610817"
 }

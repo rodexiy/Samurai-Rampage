@@ -1,6 +1,7 @@
 return {
 	Name = "Grapple",
 	Class = "Skill",
+	KataCost = 1,
 	Type = "Util",
 
 	WeaponType = {},

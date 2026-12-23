@@ -1,6 +1,11 @@
 -- Real spatial queries, with deterministic pre-impact motion and no running game required.
 return function(Source: string, Config: any): string
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local SoundService = game:GetService("SoundService")
+	local ImpactIds = {}
+	for _, Template in SoundService.SoundServicePackage.Combat.Ragdoll:QueryDescendants("Sound") :: { Sound } do
+		table.insert(ImpactIds, Template.SoundId)
+	end
 	local Fixture = Instance.new("Folder")
 	Fixture.Parent = workspace
 	local Ground = Instance.new("Part")
@@ -60,6 +65,9 @@ return function(Source: string, Config: any): string
 			CreateController = function(Controller: any): any
 				return Controller
 			end,
+			GetController = function(): any
+				return { PlayForCharacter = function() end }
+			end,
 		},
 		RunService = { PreSimulation = Signal, PostSimulation = Signal },
 	}
@@ -95,7 +103,7 @@ return function(Source: string, Config: any): string
 		Controller:Step()
 		local Sound = Body:FindFirstChild("RagdollGroundImpact") :: Sound?
 		Check(
-			Sound ~= nil and table.find(Config.ImpactSounds, Sound.SoundId) ~= nil,
+			Sound ~= nil and table.find(ImpactIds, Sound.SoundId) ~= nil,
 			"A falling ragdoll plays one of the four requested sounds on floor contact"
 		)
 		Controller:Step()

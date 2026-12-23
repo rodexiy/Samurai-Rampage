@@ -11,7 +11,6 @@ local IntroCutsceneController = Knit.CreateController({
 })
 
 local Player = Players.LocalPlayer
-local RainSound: Sound
 local LightningController
 local ShipAmbienceController
 local CutsceneController
@@ -189,13 +188,20 @@ function IntroCutsceneController:ApplyCameraSway(Frame: CFrame, DeltaTime: numbe
 end
 
 local function UpdateIntroEnvironment()
+	local SoundPackage = SoundService:FindFirstChild("SoundServicePackage")
+	local Misc = SoundPackage and SoundPackage:FindFirstChild("Misc")
+	local RainSound = Misc and Misc:FindFirstChild("RainSound")
+
 	if Player:GetAttribute("InIntroStorm") then
-		if not RainSound.IsPlaying then
+		if RainSound and RainSound:IsA("Sound") and not RainSound.IsPlaying then
+			RainSound.Looped = true
 			RainSound:Play()
 		end
 		LightningController:StartStorm("IntroCutscene", GetLightningCenter, IntroCutsceneConfig.Lightning)
 	else
-		RainSound:Stop()
+		if RainSound and RainSound:IsA("Sound") then
+			RainSound:Stop()
+		end
 		LightningController:StopStorm("IntroCutscene")
 	end
 end
@@ -263,9 +269,6 @@ function IntroCutsceneController.KnitStart()
 			CutsceneUIController:Finish()
 		end
 	end)
-
-	RainSound = SoundService:WaitForChild("SoundServicePackage"):WaitForChild("Misc"):WaitForChild("RainSound") :: Sound
-	RainSound.Looped = true
 
 	Player:GetAttributeChangedSignal("InIntroCutscene"):Connect(UpdateIntroEffects)
 	Player:GetAttributeChangedSignal("InIntroStorm"):Connect(UpdateIntroEnvironment)

@@ -1,3 +1,9 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local Animations = ReplicatedStorage.Assets.Animations.Horse
+local Sounds = SoundService.SoundServicePackage.Misc.Horse
+
 export type HorseStats = {
 	ModelName: string,
 	Speed: number,
@@ -114,9 +120,9 @@ local HorseConfig = {
 	-- The owner whistles when calling the horse. The whistle uses a short, quiet reverb.
 	Whistle = {
 		Sounds = {
-			"rbxassetid://100826665593558",
-			"rbxassetid://91219571441397",
-			"rbxassetid://103428816746943",
+			Sounds.Whistle.Whistle01.SoundId,
+			Sounds.Whistle.Whistle02.SoundId,
+			Sounds.Whistle.Whistle03.SoundId,
 		},
 		Volume = 0.8,
 		-- Heard at full volume up to MinDistance, fading out until MaxDistance.
@@ -134,8 +140,8 @@ local HorseConfig = {
 		ManualThreshold = math.rad(0.05),
 	},
 	RiderAnimations = {
-		Idle = "rbxassetid://73693905277613",
-		Running = "rbxassetid://116448018213404",
+		Idle = Animations.HorseMountedIdle.AnimationId,
+		Running = Animations.HorseMountedRunning.AnimationId,
 		-- Authored RootJoint poses; weapon torso animations must not move the seated legs.
 		TorsoTransforms = {
 			Idle = CFrame.new(0, 0.166986346, -0.161163926) * CFrame.Angles(math.rad(8.511150805), 0, 0),
@@ -177,11 +183,11 @@ local HorseConfig = {
 	HoofSounds = {
 		SoftEnabled = false,
 		Soft = {
-			"rbxassetid://85710048125938", "rbxassetid://118651192352872",
-			"rbxassetid://91352218178997", "rbxassetid://102921528056890",
-			"rbxassetid://136788579460156", "rbxassetid://120030083856292",
+			Sounds.SoftHooves.SoftHoof01.SoundId, Sounds.SoftHooves.SoftHoof02.SoundId,
+			Sounds.SoftHooves.SoftHoof03.SoundId, Sounds.SoftHooves.SoftHoof04.SoundId,
+			Sounds.SoftHooves.SoftHoof05.SoundId, Sounds.SoftHooves.SoftHoof06.SoundId,
 		},
-		Hard = { "rbxassetid://362849666", "rbxassetid://362849763", "rbxassetid://137931415144648", "rbxassetid://362849486", "rbxassetid://362849611" },
+		Hard = { Sounds.HardHooves.HardHoof01.SoundId, Sounds.HardHooves.HardHoof02.SoundId, Sounds.HardHooves.HardHoof03.SoundId, Sounds.HardHooves.HardHoof04.SoundId, Sounds.HardHooves.HardHoof05.SoundId },
 		SoftMaterials = {
 			[Enum.Material.Grass] = true, [Enum.Material.LeafyGrass] = true,
 			[Enum.Material.Snow] = true, [Enum.Material.Sand] = true,
@@ -320,17 +326,17 @@ local HorseConfig = {
 		Clips = {
 			FadeTime = 0.18,
 			Walk = {
-				Asset = "rbxassetid://138644213857252",
+				Asset = Animations.Walk.AnimationId,
 				Speed = 4.25,
 				Footfalls = { SK_L_B_leg_ = 0, SK_L_F_leg_ = 0.25, SK_R_B_leg_ = 0.5, SK_R_F_leg_ = 0.75 },
 			},
 			Run = {
-				Asset = "rbxassetid://108933288138912",
+				Asset = Animations.Run.AnimationId,
 				Speed = 26.3,
 				Footfalls = { SK_L_B_leg_ = 0.14, SK_L_F_leg_ = 0.54, SK_R_B_leg_ = 0.015, SK_R_F_leg_ = 0.39 },
 			},
 			Grazing = {
-				Asset = "rbxassetid://99565120090035",
+				Asset = Animations.Grazing.AnimationId,
 				MinimumDelay = 12,
 				MaximumDelay = 28,
 				RetryInterval = 2,

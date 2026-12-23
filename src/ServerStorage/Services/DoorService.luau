@@ -27,6 +27,8 @@ type ContainerState = {
 	Bound: boolean?,
 	Open: boolean?,
 	StartedAt: number?,
+	Passages: number?,
+	PassageOpenedAt: number?,
 }
 
 type PanelState = {
@@ -298,6 +300,46 @@ function DoorService:SetOpen(Door: Model, Open: boolean): boolean
 
 	MovePanel(Door, Open, workspace:GetServerTimeNow())
 	return true
+end
+
+function DoorService:AcquirePassage(Container: Instance): (() -> ())?
+	local State = GetContainerState(Container)
+	if not State.Open then
+		local Remaining = INTERACTION_COOLDOWN - (workspace:GetServerTimeNow() - (State.StartedAt or 0))
+		if Remaining > 0 then
+			task.wait(Remaining)
+		end
+		if not State.Open and SetContainerOpen(Container, true) then
+			State.PassageOpenedAt = State.StartedAt
+		end
+		if not State.Open then
+			-- A destroyed door leaves a clear passage.
+			return nil
+		end
+	end
+
+	State.Passages = (State.Passages or 0) + 1
+	local Remaining = MOVE_DURATION - (workspace:GetServerTimeNow() - (State.StartedAt or 0))
+	if Remaining > 0 then
+		task.wait(Remaining)
+	end
+
+	return function()
+		State.Passages = (State.Passages or 1) - 1
+		local OpenedAt = State.PassageOpenedAt
+		if State.Passages ~= 0 or not OpenedAt then
+			return
+		end
+
+		task.delay(math.max(0, INTERACTION_COOLDOWN - (workspace:GetServerTimeNow() - OpenedAt)), function()
+			if State.Passages == 0 and State.PassageOpenedAt == OpenedAt then
+				State.PassageOpenedAt = nil
+				if State.Open and State.StartedAt == OpenedAt and Container:IsDescendantOf(workspace) then
+					SetContainerOpen(Container, false)
+				end
+			end
+		end)
+	end
 end
 
 function DoorService:OpenDoor(Door: Model): boolean

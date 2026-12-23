@@ -1,6 +1,7 @@
 return {
 	Name = "BladeIgnition",
 	Class = "Skill",
+	KataCost = 2,
 	Type = "Artifact",
 
 	WeaponType = {},

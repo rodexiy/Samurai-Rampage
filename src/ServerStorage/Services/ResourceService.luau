@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -73,6 +74,49 @@ PickablesParams.FilterDescendantsInstances = { workspace:FindFirstChild("Pickabl
 
 local FadeOutInfo = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
+local function IsRockName(Name: string): boolean
+	return Name == "Rock" or Name:match("^Rock_%d+$") ~= nil
+end
+
+function ResourceService:GetOreTargets(): { Instance }
+	local Targets = CollectionService:GetTagged("Ore")
+	local WorldOres = workspace:FindFirstChild("Ores")
+	if WorldOres then
+		table.insert(Targets, WorldOres)
+	end
+	return Targets
+end
+
+function ResourceService:GetRockLocations(): { [Model]: Vector3 }
+	local Rocks: { [Model]: Vector3 } = {}
+
+	local function AddRock(Node: Instance)
+		if Node:IsA("Model") and IsRockName(Node.Name) and not Node:GetAttribute("Broken") and not Rocks[Node] then
+			Rocks[Node] = Node:GetPivot().Position
+		end
+	end
+
+	for _, Target in self:GetOreTargets() do
+		if not Target:IsDescendantOf(workspace) then
+			continue
+		end
+
+		if Target:IsA("BasePart") then
+			local Model = Target:FindFirstAncestorWhichIsA("Model")
+			if Model then
+				AddRock(Model)
+			end
+		elseif Target:IsA("Model") and IsRockName(Target.Name) then
+			AddRock(Target)
+		else
+			for _, Model in Target:QueryDescendants("Model") do
+				AddRock(Model)
+			end
+		end
+	end
+	return Rocks
+end
+
 function ResourceService:BreakAnimation(Resource: Model)
 	task.spawn(function()
 		for _, Part in Resource:QueryDescendants("BasePart") :: { BasePart } do
@@ -146,7 +190,7 @@ local CustomFunctions = {
 }
 
 function ResourceService:BreakResource(
-	Player: Player,
+	Player: Player?,
 	Resource: Model,
 	Options: { Animate: boolean?, RespawnTemplate: Model? }?
 )
@@ -159,9 +203,11 @@ function ResourceService:BreakResource(
 		return
 	end
 
-	local ResourceType = ResourceTypes[Resource.Name] or ResourceTypes.NormalTree
+	local ResourceType = if IsRockName(Resource.Name)
+		then ResourceTypes.Rock
+		else ResourceTypes[Resource.Name] or ResourceTypes.NormalTree
 	local IsRealmRock = ResourceType == ResourceTypes.Rock and typeof(Resource:GetAttribute("RealmRockId")) == "string"
-	if IsRealmRock and not RealmService:RecordResourceBreak(Player, Resource) then
+	if IsRealmRock and (not Player or not RealmService:RecordResourceBreak(Player, Resource)) then
 		Resource:SetAttribute("Health", 1)
 		Resource:SetAttribute("Broken", nil)
 		return
@@ -175,7 +221,7 @@ function ResourceService:BreakResource(
 
 	local CustomFunction = CustomFunctions[Resource.Name]
 		or (ResourceType == ResourceTypes.NormalTree and CustomFunctions.NormalTree)
-	if CustomFunction then
+	if Player and CustomFunction then
 		CustomFunction(Player, Resource)
 	end
 
@@ -183,24 +229,26 @@ function ResourceService:BreakResource(
 		Resource:Destroy()
 	end
 
-	for _ in ResourceType.Rewards do
-		local ItemName, Amount = RewardService:GetRandomRewardFromWeight(ResourceType.Rewards)
-		local Item = ItemService:CreateItem(ItemName, Amount)
-		local AmountAdded = InventoryService:GiveItemToPlayer(Player, Item)
-		if AmountAdded > 0 then
-			MissionBoardService:CollectResource(Player, ItemName, AmountAdded)
-			QuestService:CallQuestFunction(
-				Player,
-				"CollectResource",
-				ItemName,
-				AmountAdded,
-				ResourceType.Name,
-				Resource
-			)
+	if Player then
+		for _ in ResourceType.Rewards do
+			local ItemName, Amount = RewardService:GetRandomRewardFromWeight(ResourceType.Rewards)
+			local Item = ItemService:CreateItem(ItemName, Amount)
+			local AmountAdded = InventoryService:GiveItemToPlayer(Player, Item)
+			if AmountAdded > 0 then
+				MissionBoardService:CollectResource(Player, ItemName, AmountAdded)
+				QuestService:CallQuestFunction(
+					Player,
+					"CollectResource",
+					ItemName,
+					AmountAdded,
+					ResourceType.Name,
+					Resource
+				)
+			end
 		end
+		QuestService:CallQuestFunction(Player, "BreakResource", ResourceType.Name)
 	end
 
-	QuestService:CallQuestFunction(Player, "BreakResource", ResourceType.Name)
 	if (not Options or Options.Animate ~= false) and Resource.Parent == Parent then
 		ResourceService:BreakAnimation(Resource)
 	end

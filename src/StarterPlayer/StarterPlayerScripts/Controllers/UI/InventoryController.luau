@@ -11,6 +11,7 @@ local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
+local InventoryKata = require(ReplicatedStorage.Shared.Utils.InventoryKata)
 local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
 
 type ItemData = { [string]: any }
@@ -50,6 +51,10 @@ local DISPLAY_DISTANCE_SCALE = 0.8
 
 local MainMenu: ScreenGui
 local Inventory: Frame
+local EquippedKata: Frame
+local KataBar: Frame
+local KataPreview: Frame
+local KataAmount: TextLabel
 local Equipments: Frame
 local BackpackPanel: Frame
 local BackpackTemplates: Folder
@@ -343,6 +348,52 @@ function InventoryController:CanAssignToHotbar(): boolean
 	return self:IsOpen() and InventoryHotbarSlots.Accepts(SelectedItemData)
 end
 
+function InventoryController:CanAssignKata(Item: ItemData, Index: number): boolean
+	local Snapshot = CachedLayout
+	if Item.Class ~= "Skill" or not Snapshot or not Snapshot.Kata then
+		return true
+	end
+
+	local Projected = InventoryKata.Project(Snapshot.Kata, Snapshot.Hotbar, Item.Name, InventoryStacks.Key(Item), Index)
+	return InventoryKata.CanAssign(Snapshot.Kata.Used, Projected)
+end
+
+function InventoryController:RefreshKata()
+	if not EquippedKata then
+		return
+	end
+
+	EquippedKata.Visible = self:IsOpen() and CurrentTab == "Skills" and not StorageMode
+	local Snapshot = CachedLayout
+	if not EquippedKata.Visible or not Snapshot or not Snapshot.Kata then
+		return
+	end
+
+	local DraggedItem, Index = InventoryDragController:GetKataPreview()
+	local Item = DraggedItem or SelectedItemData
+	local Used, Capacity = Snapshot.Kata.Used, InventoryKata.Capacity
+	local Cost = if Item and Item.Class == "Skill" then InventoryKata.GetCost(Item.Name) else 0
+	local Projected = if Item and Cost > 0
+		then InventoryKata.Project(Snapshot.Kata, Snapshot.Hotbar, Item.Name, InventoryStacks.Key(Item), Index)
+		else Used
+
+	local Scale = math.max(Capacity, Used, Projected)
+	local PreviewColor = if Projected > Capacity then Color3.fromRGB(255, 64, 64) else Color3.new(1, 1, 1)
+	KataBar.Size = UDim2.fromScale(1, Used / Scale)
+	KataBar.BackgroundColor3 = Color3.fromRGB(255, 205, 0)
+	KataPreview.Position = UDim2.fromScale(0.5, 1 - (Projected - Cost) / Scale)
+	KataPreview.Size = UDim2.fromScale(1, Cost / Scale)
+	KataPreview.BackgroundColor3 = PreviewColor
+	KataPreview.Visible = Cost > 0
+	KataAmount.TextColor3 = Color3.new(1, 1, 1)
+	local Text = string.format("%d/%d", Used, Capacity)
+	if Cost > 0 then
+		local Sign = if Projected - Used == Cost then "+" else ""
+		Text ..= string.format(' <font color="#%s">(%s%d)</font>', PreviewColor:ToHex(), Sign, Cost)
+	end
+	KataAmount.Text = Text
+end
+
 function InventoryController:RefreshHotbar()
 	if HotbarController then
 		HotbarController:LoadHotbar(HotbarController:HotbarEnabledBooleans())
@@ -358,6 +409,8 @@ function InventoryController:Unselect()
 	SelectedItem = nil
 	SelectedItemZIndex = nil
 	SelectedItemData = nil
+
+	self:RefreshKata()
 
 	if ItemInfo then
 		ItemInfo.Visible = false
@@ -847,7 +900,8 @@ function InventoryController:UpdateSelection(ReloadModel: boolean?)
 	EquipLeftButton.Visible = Item.Class == "Weapon"
 		and not Item.DefaultLeft
 		and (Item.CanEquipLeft == true or Item.EquippedLeft == true)
-	SetButtonText(EquipButton, if Item.Equipped then "UNEQUIP" else "EQUIP")
+	local SkillInHotbar = Item.Class == "Skill" and Item.HotbarIndex ~= nil
+	SetButtonText(EquipButton, if Item.Equipped or SkillInHotbar then "UNEQUIP" else "EQUIP")
 	if Item.Class == "Stance" and Item.Equipped then
 		SetButtonText(EquipButton, "EQUIPPED")
 	end
@@ -855,6 +909,7 @@ function InventoryController:UpdateSelection(ReloadModel: boolean?)
 
 	ItemInfo.Visible = true
 	Equipments.Visible = false
+	self:RefreshKata()
 	self:RefreshHotbar()
 end
 
@@ -876,6 +931,12 @@ function InventoryController:EquipItem()
 		self:ChangeEquipment(Item)
 	elseif Item.Class == "Weapon" then
 		InventoryService:EquipUnequipItem(InventoryStacks.Key(Item))
+	elseif Item.Class == "Skill" and Item.HotbarIndex ~= nil then
+		InventoryDragController:SubmitAction({
+			Kind = "UnequipHotbar",
+			Name = InventoryStacks.Key(Item),
+			SourceIndex = Item.HotbarIndex,
+		})
 	elseif self:CanAssignToHotbar() then
 		HotbarController:BeginSlotSelection(InventoryStacks.Key(Item))
 	end
@@ -939,6 +1000,7 @@ function InventoryController:ApplyLayout(Snapshot: ItemData): boolean
 	end
 	CachedLayout = Snapshot
 	InventoryVersion += 1
+	self:RefreshKata()
 	if CachedEntries then
 		for _, Item in CachedEntries do
 			Item.InventoryPosition = Snapshot.Positions[InventoryStacks.Key(Item)]
@@ -1025,6 +1087,7 @@ function InventoryController:UpdateEntry(
 			"EquippedLeft",
 			"DefaultLeft",
 			"CanEquipLeft",
+			"HotbarIndex",
 		}
 	do
 		if Item[Key] ~= Data[Key] then
@@ -1163,6 +1226,7 @@ end
 function InventoryController:ReceiveInventory(Entries: { ItemData }, Snapshot: ItemData)
 	InventoryVersion += 1
 	CachedEntries, CachedLayout = Entries, Snapshot
+	self:RefreshKata()
 	InventoryDeleteController:ValidatePending()
 	InventoryDropController:ValidatePending()
 	if CurrentTab == "Items" or CurrentTab == "Skills" then
@@ -1249,6 +1313,7 @@ function InventoryController:ReconcileContent()
 		end
 	end
 	Inventory.Visible = Tab ~= "Stats"
+	self:RefreshKata()
 	StatsController:SetVisible(Tab == "Stats")
 	if Tab == "Stats" then
 		InventoryDragController:SetLayout({}, nil)
@@ -1352,6 +1417,7 @@ function InventoryController:ChangeTab(TabName: string)
 
 	self:Unselect()
 	CurrentTab = TabName
+	self:RefreshKata()
 	HotbarController:UpdateVisibility()
 	self:UpdateContent()
 end
@@ -1420,6 +1486,13 @@ function InventoryController.KnitStart()
 	local CloseButton = MainMenu:WaitForChild("Close") :: ImageButton
 	CloseButton.Modal = false
 	Inventory = MainMenu:WaitForChild("Inventory") :: Frame
+	local Kata = Inventory:WaitForChild("EquippedKata") :: Frame
+	local Wrapper = Kata:WaitForChild("Wrapper") :: CanvasGroup
+	KataBar = Wrapper:WaitForChild("Bar") :: Frame
+	KataPreview = Wrapper:WaitForChild("Preview") :: Frame
+	KataAmount = Kata:WaitForChild("Amount") :: TextLabel
+	EquippedKata = Kata
+	InventoryController:RefreshKata()
 	Equipments = Inventory:WaitForChild("Equipments") :: Frame
 	BackpackPanel = Inventory:WaitForChild("BackpackPanel") :: Frame
 	BackpackTemplates = BackpackPanel:WaitForChild("Templates") :: Folder

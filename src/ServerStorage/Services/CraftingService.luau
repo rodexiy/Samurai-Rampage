@@ -5,7 +5,7 @@ local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 
 local CraftingService = Knit.CreateService({
 	Name = "CraftingService",
-	Client = {},
+	Client = { ForgeOpened = Knit.CreateSignal() },
 })
 
 local DataService
@@ -15,8 +15,10 @@ local InventoryService
 local InventoryGridService
 local QuestService
 local FirePitService
+local LayerService
 
 local DEFAULT_RECIPE_TYPE = "Crafting"
+local FORGE_RECIPE_TYPE = "Forge"
 local COOKED_FISH = "Fish Cooked Meat"
 local FISH_COOKING_TIME = 10
 local FISH_YIELD = { Common = 1, Uncommon = 2, Rare = 3, Epic = 5 }
@@ -61,6 +63,48 @@ end
 
 local function MatchesRecipeType(ItemData, RecipeType: string?)
 	return not RecipeType or GetRecipeType(ItemData) == RecipeType
+end
+
+local function HasForgeAccess(PlayerData: { [string]: any }?): boolean
+	return PlayerData ~= nil and PlayerData.NPCs.KotetsuMiningComplete == true
+end
+
+local function GetForgePrompt(): ProximityPrompt?
+	local Important = workspace:FindFirstChild("Important")
+	local Forge = Important and Important:FindFirstChild("GodotForge")
+	local Prompt = Forge and Forge:FindFirstChild("Prompt")
+	return if Prompt and Prompt:IsA("ProximityPrompt") then Prompt else nil
+end
+
+local function IsAtForge(Player: Player, Prompt: ProximityPrompt?): boolean
+	local Character = Player.Character
+	local Root = Character and Character.PrimaryPart
+	local Forge = Prompt and Prompt.Parent
+	if not Character or not Root or Character:GetAttribute("Died") or not Prompt or not Prompt.Enabled
+		or not Forge or not Forge:IsA("Model") then
+		return false
+	end
+
+	return LayerService:CanInteract(Player, Prompt)
+		and (Root.Position - Forge:GetPivot().Position).Magnitude <= Prompt.MaxActivationDistance
+end
+
+local function CanUseRecipe(Player: Player, PlayerData: { [string]: any }?, ItemData: { [string]: any }): boolean
+	return IsRecipeUnlocked(PlayerData, ItemData)
+		and (GetRecipeType(ItemData) ~= FORGE_RECIPE_TYPE
+			or (HasForgeAccess(PlayerData) and IsAtForge(Player, GetForgePrompt())))
+end
+
+function CraftingService:OpenForge(Player: Player, Prompt: ProximityPrompt)
+	if Prompt ~= GetForgePrompt() or not IsAtForge(Player, Prompt) then
+		return
+	end
+
+	if not HasForgeAccess(DataService:GetData(Player)) then
+		AlertService:AlertPlayer(Player, "Finish Kotetsu's quest to use his forge.", "Warn")
+		return
+	end
+	self.Client.ForgeOpened:Fire(Player)
 end
 
 local function GetRequirementGroups(ItemData)
@@ -155,7 +199,7 @@ function CraftingService:GetMaxCraftable(
 		not ItemData
 		or #GetRequirementGroups(ItemData) == 0
 		or not MatchesRecipeType(ItemData, RecipeType)
-		or not IsRecipeUnlocked(PlayerData, ItemData)
+		or not CanUseRecipe(Player, PlayerData, ItemData)
 	then
 		return 0
 	end
@@ -179,7 +223,7 @@ function CraftingService:Craft(
 		not ItemData
 		or #GetRequirementGroups(ItemData) == 0
 		or not MatchesRecipeType(ItemData, RecipeType)
-		or not IsRecipeUnlocked(PlayerData, ItemData)
+		or not CanUseRecipe(Player, PlayerData, ItemData)
 	then
 		return 0
 	end
@@ -238,6 +282,7 @@ end
 function CraftingService:GetAvailableRecipes(Player: Player, RecipeType: string?)
 	local PlayerData = DataService:GetData(Player)
 	local Recipes = {}
+	local CanUseForge = HasForgeAccess(PlayerData) and IsAtForge(Player, GetForgePrompt())
 
 	for _, Definition in ItemService:GetAllItems() do
 		local ItemData = GetRecipe(Definition, RecipeType)
@@ -246,6 +291,7 @@ function CraftingService:GetAvailableRecipes(Player: Player, RecipeType: string?
 			or #GetRequirementGroups(ItemData) == 0
 			or not MatchesRecipeType(ItemData, RecipeType)
 			or not IsRecipeUnlocked(PlayerData, ItemData)
+			or (GetRecipeType(ItemData) == FORGE_RECIPE_TYPE and not CanUseForge)
 		then
 			continue
 		end
@@ -295,6 +341,7 @@ function CraftingService.KnitInit()
 	InventoryGridService = Knit.GetService("InventoryGridService")
 	QuestService = Knit.GetService("QuestService")
 	FirePitService = Knit.GetService("FirePitService")
+	LayerService = Knit.GetService("LayerService")
 end
 
 function CraftingService.KnitStart() end

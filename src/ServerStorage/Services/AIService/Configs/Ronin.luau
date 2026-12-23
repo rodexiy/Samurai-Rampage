@@ -28,9 +28,7 @@ return {
 	Surrender = {
 		HealthFraction = 0.15,
 		YieldDuration = 1.5,
-		RetreatDistance = 45,
-		RetreatDuration = 25,
-		ExecutionWindow = 15,
+		RagdollDuration = 1,
 	},
 	Equipment = {
 		Weapon = { "BasicKatana", "Origin" },

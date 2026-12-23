@@ -1,6 +1,7 @@
 return {
 	Name = "ThunderWrath",
 	Class = "Skill",
+	KataCost = 5,
 	Type = "Artifact",
 
 	WeaponType = {},

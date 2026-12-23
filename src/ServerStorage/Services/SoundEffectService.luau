@@ -57,22 +57,27 @@ function SoundEffectService:AddPitchEffect(Sound: Sound, min: number, max: numbe
 	Pitch.Parent = Sound
 end
 
-function SoundEffectService:PlayRandomFromFolder(FolderName: string | Folder, newInstance: boolean?, Parent: Instance?)
-	local Folder: Folder = FolderName
-	if typeof(FolderName) == "string" then
-		Folder = SoundService:FindFirstChild(FolderName, true)
+function SoundEffectService:PlayRandomFromFolder(
+	FolderName: string | Folder,
+	newInstance: boolean?,
+	Parent: Instance?
+): Sound?
+	local Folder = if typeof(FolderName) == "string" then SoundService:FindFirstChild(FolderName, true) else FolderName
+	if not Folder or not Folder:IsA("Folder") then
+		return nil
 	end
 
-	if not Folder:IsA("Folder") then
-		return
+	local Sounds: { Sound } = {}
+	for _, Child in Folder:GetChildren() do
+		if Child:IsA("Sound") then
+			table.insert(Sounds, Child)
+		end
+	end
+	if #Sounds == 0 then
+		return nil
 	end
 
-	if Folder then
-		local Sounds = Folder:GetChildren()
-		local Sound = Sounds[math.random(1, #Sounds)]
-
-		return SoundEffectService:PlaySoundEffect(Sound, newInstance, Parent)
-	end
+	return self:PlaySoundEffect(Sounds[math.random(1, #Sounds)], newInstance, Parent)
 end
 
 function SoundEffectService:CustomSwordWoosh(Attacker: Model, AttackName: string)

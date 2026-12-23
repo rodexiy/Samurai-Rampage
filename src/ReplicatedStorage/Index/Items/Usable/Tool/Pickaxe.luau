@@ -7,7 +7,8 @@ return {
 	Description = "Pickaxe.",
 
 	MaxStack = 1,
-	RecipeType = "Crafting",
+	BlueprintRequired = true,
+	RecipeType = "Forge",
 	CraftingRequirements = {
 		{ { Stone = 4 } },
 		{ { WoodLog = 3 } },

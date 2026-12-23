@@ -2,6 +2,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.KickConfig)
@@ -11,21 +12,21 @@ local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local KickController = Knit.CreateController({ Name = "KickController" })
 local Player = Players.LocalPlayer
 local Animations = ReplicatedStorage.Assets.Animations.Combat.Kick
+local Sounds = SoundService.SoundServicePackage.Combat.Kick
 local Tracks: { [Model]: AnimationTrack } = {}
 local HitboxVisuals: { [Model]: { BoxHandleAdornment } } = {}
 local KickService
 local AnimationController
 local BlockController
 
-local function PlaySound(Character: Model?, SoundId: string)
+local function PlaySound(Character: Model?, Template: Sound)
 	local Root = Character and Character.PrimaryPart
 	if not Root or not Root.Parent then
 		return
 	end
 
-	local Sound = Instance.new("Sound")
+	local Sound = Template:Clone()
 	Sound.Name = "KickSound"
-	Sound.SoundId = SoundId
 	Sound.Volume = 0.8
 	Sound.RollOffMinDistance = 5
 	Sound.RollOffMaxDistance = 70
@@ -119,7 +120,7 @@ local function PlayKick(Character: Model?, Side: string, Started: number)
 	end
 
 	ShowHitboxes(Character, Started)
-	PlaySound(Character, Config.SwingSound)
+	PlaySound(Character, Sounds.KickSwing)
 	-- The owning client replicates player animations; NPC tracks stay local to each observer.
 	if Players:GetPlayerFromCharacter(Character) and Character ~= Player.Character then
 		return
@@ -182,7 +183,7 @@ function KickController.KnitStart()
 	KickService.Started:Connect(PlayKick)
 	KickService.Stopped:Connect(StopKick)
 	KickService.Impact:Connect(function(Character: Model?)
-		PlaySound(Character, Config.HitSound)
+		PlaySound(Character, Sounds.KickImpact)
 	end)
 	Player.CharacterAdded:Connect(TrackCharacter)
 	Player.CharacterRemoving:Connect(StopKick)

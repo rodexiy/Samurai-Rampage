@@ -1,6 +1,7 @@
 return {
 	Name = "FloatingPassage",
 	Class = "Skill",
+	KataCost = 3,
 	Type = "Kendo",
 
 	WeaponType = { "Katana" },

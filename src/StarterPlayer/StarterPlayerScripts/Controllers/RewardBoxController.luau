@@ -2,6 +2,7 @@ local CollectionService = game:GetService("CollectionService")
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.RewardBoxConfig)
@@ -23,35 +24,20 @@ type BoxView = {
 local Views: { [Instance]: BoxView } = {}
 local EffectClasses = "ParticleEmitter, Beam, Trail, Light"
 
-local function CreateAnimation(Name: string, Id: string): Animation
-	local Animation = Instance.new("Animation")
-	Animation.Name = Name
-	Animation.AnimationId = Id
-	return Animation
-end
+local Animations = ReplicatedStorage.Assets.Animations.Misc.RewardBox
+local PlayerOpening = Animations.OpenPlayer :: Animation
+local BoxOpening = Animations.OpenBox :: Animation
+local BoxOpened = Animations.OpenedBox :: Animation
 
-local PlayerOpening = CreateAnimation("OpenRewardBox", Config.OpenPlayerAnimation)
-local BoxOpening = CreateAnimation("RewardBoxOpening", Config.OpenBoxAnimation)
-local BoxOpened = CreateAnimation("RewardBoxOpened", Config.OpenedBoxAnimation)
-
-local function CreateSound(Name: string, Id: string, Looped: boolean): Sound
-	local Sound = Instance.new("Sound")
-	Sound.Name = Name
-	Sound.SoundId = Id
-	Sound.Looped = Looped
-	Sound.Volume = 0.5
-	Sound.RollOffMinDistance = 4.5
-	Sound.RollOffMaxDistance = 56
-	return Sound
-end
-
-local BoxOpeningSound = CreateSound("Open", Config.OpenSound, false)
-local BoxLootSound = CreateSound("LootLoop", Config.LootLoopSound, true)
+local Sounds = SoundService.SoundServicePackage.Misc.RewardBox
+local BoxOpeningSound = Sounds.RewardBoxOpen :: Sound
+local BoxLootSound = Sounds.RewardBoxLootLoop :: Sound
 
 local function PlayOpeningSound(Part: BasePart)
 	local Existing = Part:FindFirstChild("Open")
 	local Sound = if Existing and Existing:IsA("Sound") then Existing else BoxOpeningSound:Clone()
-	Sound.SoundId = Config.OpenSound
+	Sound.Name = "Open"
+	Sound.SoundId = BoxOpeningSound.SoundId
 	Sound.Looped = false
 	Sound.Parent = Part
 	Sound:Play()
@@ -178,6 +164,7 @@ local function UpdateBox(View: BoxView)
 			local Part = Model.PrimaryPart
 			if Part then
 				local Sound = BoxLootSound:Clone()
+				Sound.Name = "LootLoop"
 				Sound.Parent = Part
 				View.LootSound = Sound
 				Sound:Play()

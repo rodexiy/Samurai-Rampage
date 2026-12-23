@@ -11,7 +11,6 @@ local LOW_HEALTH_RUN_THRESHOLD = 0.2
 local LOW_HEALTH_RUN_MULTIPLIER = 0.75
 local M1MovementOverrides = {
 	"PostureBreak",
-	"SkillLockMovement",
 	"Meditating",
 	"Bandaging",
 	"BeenHitted",
@@ -97,6 +96,11 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 		SetWalkSpeed(if toChange == overwrite and amount then amount else walkspeed)
 	end
 
+	if Character:GetAttribute("SkillLockMovement") then
+		SetWalkSpeed(0)
+		return
+	end
+
 	local Walkspeeds = {
 		Kicking = function()
 			change("Kicking", GetBlockWalkSpeed(Character))
@@ -118,10 +122,6 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 
 		PostureBreak = function()
 			change("PostureBreak", 0)
-		end,
-
-		SkillLockMovement = function()
-			change("SkillLockMovement", 0)
 		end,
 
 		BeenHitted = function()
@@ -199,6 +199,7 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if (Player and Player:GetAttribute("InIntroCutscene"))
 		or Character:GetAttribute("EgoCutscene")
+		or Character:GetAttribute("SkillLockMovement")
 		or Character:GetAttribute("Meditating") or Character:GetAttribute("BowDrawing")
 		or Character:GetAttribute("Fishing")
 		or Character:GetAttribute("Kicking") then
@@ -224,10 +225,6 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 
 		HeavyDeflect = function()
 			change("HeavyDeflect", 0)
-		end,
-
-		SkillLockMovement = function()
-			change("SkillLockMovement", 0)
 		end,
 
 		BeenHitted = function()

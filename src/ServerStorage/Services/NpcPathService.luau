@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +11,7 @@ local NpcPathService = Knit.CreateService({
 })
 
 local MovementService
+local DoorService
 
 local EdgeClearance = 1
 local MaxHeightGap = 2
@@ -29,6 +31,7 @@ type Guide = {
 	HalfSize: Vector3,
 	Links: { [number]: Vector3 },
 	FreeMove: boolean,
+	Door: boolean,
 }
 
 export type Route = {
@@ -38,6 +41,7 @@ export type Route = {
 
 type Network = {
 	Guides: { Guide },
+	DoorMarkers: { BasePart },
 	Routes: { [string]: { [string]: Route } },
 }
 
@@ -74,6 +78,7 @@ local function ReadGuide(Part: BasePart, FreeMove: boolean): Guide
 		HalfSize = Vector3.new(math.max(0, Size.X - EdgeClearance), Size.Y, math.max(0, Size.Z - EdgeClearance)),
 		Links = {},
 		FreeMove = FreeMove,
+		Door = Part.Name == "Door",
 	}
 end
 
@@ -146,9 +151,13 @@ end
 
 local function BuildNetwork(Folder: Folder): Network
 	local Guides: { Guide } = {}
+	local DoorMarkers = {}
 	for _, Child in Folder:GetChildren() do
 		if Child:IsA("BasePart") and Child.Name ~= "Start" and Child.Name ~= "End" then
 			table.insert(Guides, ReadGuide(Child, Child.Name == "FreeMove"))
+			if Child.Name == "Door" then
+				table.insert(DoorMarkers, Child)
+			end
 		elseif Child:IsA("Folder") and Child.Name == "FreeMove" then
 			for _, Area in Child:QueryDescendants("BasePart") do
 				table.insert(Guides, ReadGuide(Area, true))
@@ -171,7 +180,7 @@ local function BuildNetwork(Folder: Folder): Network
 		end
 	end
 
-	return { Guides = Guides, Routes = {} }
+	return { Guides = Guides, DoorMarkers = DoorMarkers, Routes = {} }
 end
 
 local function GetNetwork(Folder: Folder): Network
@@ -320,6 +329,9 @@ local function CreateGroundProbe(Folder: Folder): RaycastParams
 	Probe.RespectCanCollide = true
 
 	local Excluded: { Instance } = { Folder }
+	for _, Door in CollectionService:GetTagged("Door") do
+		table.insert(Excluded, Door)
+	end
 	for _, Name in { "Entity", "NPCs" } do
 		local Characters = workspace:FindFirstChild(Name)
 		if Characters then
@@ -392,8 +404,8 @@ local function BuildWaypoints(
 			Finish = ShiftPortalLeft(Exit, Following - Entry, Guide, NextGuide, Lane)
 		end
 
-		local LaneEntry = GetLeftLane(Guide, Entry:Lerp(Exit, Taper), Direction, Lane)
-		local LaneExit = GetLeftLane(Guide, Entry:Lerp(Exit, 1 - Taper), Direction, Lane)
+		local LaneEntry = if Guide.Door then Entry:Lerp(Exit, Taper) else GetLeftLane(Guide, Entry:Lerp(Exit, Taper), Direction, Lane)
+		local LaneExit = if Guide.Door then Entry:Lerp(Exit, 1 - Taper) else GetLeftLane(Guide, Entry:Lerp(Exit, 1 - Taper), Direction, Lane)
 		for _, Target in { LaneEntry, LaneExit, Finish } do
 			local Success, MissingGround = AppendGroundPoints(Waypoints, Guide, Position, Target, Probe)
 			if not Success then
@@ -469,7 +481,43 @@ function NpcPathService:GetDetour(Origin: Vector3, Goal: Vector3): { Vector3 }?
 	return Points
 end
 
-local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePart, Points: { Vector3 }, State: Walk, Detours: boolean): (boolean, string?)
+local function FindPassageDoor(From: Vector3, To: Vector3, Markers: { BasePart }): Instance?
+	local Segment = Flat(To - From)
+	local LengthSquared = Segment:Dot(Segment)
+	if LengthSquared <= MinDistance then
+		return nil
+	end
+
+	for _, Marker in Markers do
+		local Center = Marker.Position
+		local Offset = Flat(Center - From)
+		local Fraction = math.clamp(Offset:Dot(Segment) / LengthSquared, 0, 1)
+		if (Offset - Segment * Fraction).Magnitude > 5 or math.abs(Center.Y - From.Y) > 8 then
+			continue
+		end
+
+		local Closest: Instance? = nil
+		local BestDistance = 6
+		for _, Door in CollectionService:GetTagged("Door") do
+			if Door:IsA("PVInstance") and Door:IsDescendantOf(workspace) then
+				local Delta = Door:GetPivot().Position - Center
+				local Distance = Flat(Delta).Magnitude
+				if Distance < BestDistance and math.abs(Delta.Y) <= 8 then
+					Closest, BestDistance = Door, Distance
+				end
+			end
+		end
+		if Closest then
+			return Closest
+		end
+	end
+	return nil
+end
+
+local function WalkWaypoints(
+	Character: Model, Humanoid: Humanoid, Root: BasePart, Points: { Vector3 }, State: Walk,
+	Detours: boolean, DoorMarkers: { BasePart }
+): (boolean, string?)
 	local StepFinished = Instance.new("BindableEvent")
 	local function Interrupt()
 		State.Cancelled = true
@@ -486,6 +534,7 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 		Humanoid.Destroying:Connect(Interrupt),
 	}
 
+	local Passages: { [Instance]: () -> () } = {}
 	local function Move(Point: Vector3): boolean
 		if State.Cancelled then
 			return false
@@ -493,11 +542,25 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 		if Flat(Root.Position - Point).Magnitude < 0.9 and math.abs(Root.Position.Y - Point.Y) < 5 then
 			return true
 		end
+		local Door = FindPassageDoor(Root.Position, Point, DoorMarkers)
+		if Door and not Passages[Door] then
+			Passages[Door] = DoorService:AcquirePassage(Door)
+			if State.Cancelled then
+				return false
+			end
+		end
 		if State.Run then
 			MovementService:SetNpcRunning(Character, true)
 		end
 		Humanoid:MoveTo(Point)
-		return StepFinished.Event:Wait() and not State.Cancelled
+		local Reached = StepFinished.Event:Wait() and not State.Cancelled
+		for Container, Release in Passages do
+			if Container:IsA("PVInstance") and Flat(Root.Position - Container:GetPivot().Position).Magnitude > 7 then
+				Release()
+				Passages[Container] = nil
+			end
+		end
+		return Reached
 	end
 
 	local Failure: string? = nil
@@ -521,6 +584,9 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 		end
 	end
 
+	for _, Release in Passages do
+		Release()
+	end
 	for _, Connection in Connections do
 		Connection:Disconnect()
 	end
@@ -529,7 +595,9 @@ local function WalkWaypoints(Character: Model, Humanoid: Humanoid, Root: BasePar
 	return Failure == nil, Failure
 end
 
-local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Detours: boolean, Run: boolean?): (boolean, string?)
+local function Follow(
+	Character: Model, Points: { Vector3 }, Start: CFrame?, Detours: boolean, Run: boolean?, DoorMarkers: { BasePart }?
+): (boolean, string?)
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Character.PrimaryPart
 	if not Humanoid or not Root or Root.Anchored or Humanoid.Health <= 0 or not Character:IsDescendantOf(workspace) then
@@ -548,7 +616,7 @@ local function Follow(Character: Model, Points: { Vector3 }, Start: CFrame?, Det
 		Root:SetNetworkOwner(nil)
 	end
 
-	local Reached, WalkFailure = WalkWaypoints(Character, Humanoid, Root, Points, State, Detours)
+	local Reached, WalkFailure = WalkWaypoints(Character, Humanoid, Root, Points, State, Detours, DoorMarkers or {})
 	if ActiveWalks[Character] == State then
 		if State.Run then
 			MovementService:SetNpcRunning(Character, false)
@@ -563,7 +631,7 @@ function NpcPathService:Walk(Character: Model, Folder: Folder, StartName: string
 	if not Route then
 		return false, Failure
 	end
-	return Follow(Character, Route.Waypoints, Route.Start, false)
+	return Follow(Character, Route.Waypoints, Route.Start, false, nil, GetNetwork(Folder).DoorMarkers)
 end
 
 function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3, Run: boolean?): (boolean, string?)
@@ -572,11 +640,12 @@ function NpcPathService:WalkTo(Character: Model, Folder: Folder, Goal: Vector3, 
 		return false, "NPC is missing its PrimaryPart"
 	end
 
-	local Points, Failure = FindWaypoints(Folder, GetNetwork(Folder), Root.Position, Goal, DefaultLane)
+	local Network = GetNetwork(Folder)
+	local Points, Failure = FindWaypoints(Folder, Network, Root.Position, Goal, DefaultLane)
 	if not Points then
 		return false, Failure
 	end
-	return Follow(Character, Points, nil, true, Run)
+	return Follow(Character, Points, nil, true, Run, Network.DoorMarkers)
 end
 
 function NpcPathService:CanWalkBetween(Folder: Folder, Start: Vector3, Goal: Vector3): boolean
@@ -756,6 +825,7 @@ end
 
 function NpcPathService.KnitInit()
 	MovementService = Knit.GetService("MovementService")
+	DoorService = Knit.GetService("DoorService")
 
 	local Folder = NpcPathService:GetPathsFolder()
 	if not Folder or Folder.Parent ~= workspace then

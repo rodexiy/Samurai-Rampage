@@ -29,6 +29,7 @@ type Routine = {
 	PatrolStops: { CFrame }?,
 	PatrolIndex: number?,
 	SleepExit: CFrame?,
+	Seat: Types.Sitting?,
 }
 
 local StageRetrySeconds = 10
@@ -41,13 +42,17 @@ local function IsCurrent(Routine: Routine, Revision: number): boolean
 	return not Routine.Paused and Routine.Revision == Revision and Routine.Character:IsDescendantOf(workspace)
 end
 
-local function SetActivity(Routine: Routine, Activity: string)
-	local Character = Routine.Character
-	local Animations = Routine.Definition.Animations
-	local Animation = Animations and Animations[Activity]
+local function SetRoutineAnimation(Character: Model, Activity: string, Animation: string?, Looped: boolean?, Speed: number?)
 	Character:SetAttribute("RoutineActivity", Activity)
+	Character:SetAttribute("RoutineAnimationLooped", Looped)
+	Character:SetAttribute("RoutineAnimationSpeed", Speed)
 	Character:SetAttribute("RoutineAnimationStartedAt", if Animation then workspace:GetServerTimeNow() else nil)
 	Character:SetAttribute("RoutineAnimation", Animation)
+end
+
+local function SetActivity(Routine: Routine, Activity: string)
+	local Animations = Routine.Definition.Animations
+	SetRoutineAnimation(Routine.Character, Activity, Animations and Animations[Activity])
 end
 
 local function Visit(Routine: Routine, Revision: number, Stop: CFrame, Activity: string, FaceMarker: boolean): boolean
@@ -125,8 +130,30 @@ local function LeaveBed(Routine: Routine)
 	end
 end
 
-local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
+local function LeaveSeat(Routine: Routine, Revision: number): boolean
+	local Seat = Routine.Seat
+	local Character = Routine.Character
+	local Root = Character.PrimaryPart
+	if not Seat or not Root then
+		return true
+	end
+
+	SetRoutineAnimation(Character, "StandingUp", Seat.Start.AnimationId, false, -1)
+	task.wait(Seat.Duration)
 	if not IsCurrent(Routine, Revision) then
+		return false
+	end
+
+	Routine.Seat = nil
+	Root.Anchored = false
+	if Root:CanSetNetworkOwnership() then
+		Root:SetNetworkOwner(nil)
+	end
+	return true
+end
+
+local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
+	if not IsCurrent(Routine, Revision) or not LeaveSeat(Routine, Revision) then
 		return
 	end
 	LeaveBed(Routine)
@@ -139,8 +166,28 @@ local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
 	end
 
 	local Stop = Stage.Stops[1]
+	local Work = Definition.Work
+	if Work then
+		Work({
+			Character = Routine.Character,
+			Paths = Routine.Paths,
+			Stop = Stop,
+			IsCurrent = function(): boolean
+				return IsCurrent(Routine, Revision)
+			end,
+			Visit = function(Frame: CFrame, Activity: string, FaceMarker: boolean): boolean
+				return IsCurrent(Routine, Revision) and Visit(Routine, Revision, Frame, Activity, FaceMarker)
+			end,
+			Animate = function(Activity: string, Animation: string?, Looped: boolean?)
+				SetRoutineAnimation(Routine.Character, Activity, Animation, Looped)
+			end,
+		})
+		return
+	end
+
 	local SleepFrame = Stage.SleepFrame
-	local ArrivalActivity = if SleepFrame then "Idle" else Definition.Activity
+	local Sitting = Definition.Sitting
+	local ArrivalActivity = if SleepFrame or Sitting then "Idle" else Definition.Activity
 	if not Visit(Routine, Revision, Stop, ArrivalActivity, Definition.FaceMarker ~= false) then
 		-- A blocked walk is tried again for as long as this is still the NPC's stage.
 		if IsCurrent(Routine, Revision) then
@@ -155,6 +202,16 @@ local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
 		Root.Anchored = true
 		Routine.Character:PivotTo(SleepFrame)
 		SetActivity(Routine, Definition.Activity)
+	end
+	if Sitting and Root then
+		Routine.Seat = Sitting
+		Root.Anchored = true
+		SetRoutineAnimation(Routine.Character, "SittingDown", Sitting.Start.AnimationId, false)
+		task.delay(Sitting.Duration, function()
+			if IsCurrent(Routine, Revision) then
+				SetRoutineAnimation(Routine.Character, Definition.Activity, Sitting.Loop.AnimationId)
+			end
+		end)
 	end
 	for _, Transition in Definition.AfterArrival or {} do
 		task.delay(Transition.AfterSeconds, function()
@@ -226,6 +283,11 @@ end
 function NpcRoutineService:IsSleeping(Character: Model): boolean
 	local Routine = Routines[Character]
 	return Routine ~= nil and Routine.SleepExit ~= nil
+end
+
+function NpcRoutineService:IsSeated(Character: Model): boolean
+	local Routine = Routines[Character]
+	return Routine ~= nil and Routine.Seat ~= nil
 end
 
 function NpcRoutineService:SetDialogPaused(Character: Model, Paused: boolean)
@@ -305,7 +367,7 @@ local function ResolveStages(Markers: Instance, StageDefinitions: { Types.Stage 
 	return Stages
 end
 
-function NpcRoutineService:Register(Character: Model, Definition: Types.Definition): (boolean, string?)
+function NpcRoutineService:Register(Character: Model, Definition: Types.Definition | string): (boolean, string?)
 	if Routines[Character] then
 		return false, "NPC already has a routine"
 	end
@@ -314,6 +376,15 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 	local Root = Humanoid and Humanoid.RootPart
 	if not Root or not Humanoid or not Character:IsDescendantOf(workspace) then
 		return false, "NPC needs a Humanoid and its root in Workspace"
+	end
+
+	if typeof(Definition) == "string" then
+		Character.PrimaryPart = Root
+		Root.Anchored = true
+		Humanoid.AutoRotate = false
+		SetRoutineAnimation(Character, "Stationary", Definition)
+		CharacterService:PrepareNpc(Character)
+		return true
 	end
 
 	local Paths = NpcPathService:GetPathsFolder()
@@ -381,14 +452,14 @@ end
 
 function NpcRoutineService.KnitStart()
 	local ByName: { [string]: Types.Definition } = {}
-	for _, Definition in Definitions do
+	for _, Definition in Definitions.Scheduled do
 		for _, Name in Definition.ModelNames do
 			ByName[Name] = Definition
 		end
 	end
 
 	local function Bind(Child: Instance)
-		local Definition = ByName[Child.Name]
+		local Definition = ByName[Child.Name] or Definitions.Stationary[Child.Name]
 		if Definition and Child:IsA("Model") and not Child:GetAttribute("DisableNpcRoutine") and not Routines[Child] then
 			local Success, Failure = NpcRoutineService:Register(Child, Definition)
 			if not Success then

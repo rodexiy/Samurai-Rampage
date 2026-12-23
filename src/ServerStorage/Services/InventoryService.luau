@@ -3,13 +3,13 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 type ItemData = { [string]: any }
+local KATA_LIMIT_MESSAGE = "Not enough Kata to equip this skill."
 
 local InventoryService = Knit.CreateService({
 	Name = "InventoryService",
 	Client = {
 		InventoryUpdated = Knit.CreateSignal(),
 		HotbarUpdated = Knit.CreateSignal(),
-		ItemAdded = Knit.CreateSignal(),
 		InventoryAction = Knit.CreateSignal(),
 		InventoryActionResult = Knit.CreateSignal(),
 		InventoryLayoutUpdated = Knit.CreateSignal(),
@@ -37,6 +37,7 @@ local FirstMission
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
+local InventoryKata = require(ReplicatedStorage.Shared.Utils.InventoryKata)
 local InventoryDeletion = require(ReplicatedStorage.Shared.Utils.InventoryDeletion)
 local InventoryDropping = require(ReplicatedStorage.Shared.Utils.InventoryDropping)
 local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
@@ -152,7 +153,6 @@ function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): (numb
 	end
 	local HotbarChanged = self:ApplyPlannedAddition(Player, PlayerData, Updates, NewItems, Positions)
 
-	InventoryService.Client.ItemAdded:Fire(Player, Item.DisplayName or Item.Name, AmountToAdd)
 	InventoryService:UpdateUI(Player, HotbarChanged)
 
 	return AmountToAdd, NewItems[1] and NewItems[1].Id
@@ -272,6 +272,15 @@ function InventoryService:EquipToHotbar(Player: Player, ItemName: string, Index:
 		return false, "You do not own this item."
 	end
 
+	if ItemData.Class == "Skill" then
+		local Loadout = InventoryKata.GetLoadout(PlayerData.Hotbar)
+		local Assignments = InventoryStacks.Assignments(PlayerData, "Hotbar")
+		local Projected = InventoryKata.Project(Loadout, Assignments, OwnedItem.Name, ItemName, Index)
+		if not InventoryKata.CanAssign(Loadout.Used, Projected) then
+			return false, KATA_LIMIT_MESSAGE
+		end
+	end
+
 	local ToolInIndex = self:GetToolInHotbarIndex(Player, Index)
 	if ToolInIndex and ToolInIndex:GetAttribute("Class") == "Artifact" then
 		AlertService:AlertPlayer(Player, "You have a artifact in this slot!", "Warn")
@@ -300,7 +309,10 @@ function InventoryService:EquipToHotbar(Player: Player, ItemName: string, Index:
 	return true
 end
 function InventoryService.Client:EquipToHotbar(Player: Player, ItemName: string, Index: number)
-	self.Server:EquipToHotbar(Player, ItemName, Index)
+	local Success, Reason = self.Server:EquipToHotbar(Player, ItemName, Index)
+	if not Success and Reason == KATA_LIMIT_MESSAGE then
+		AlertService:AlertPlayer(Player, KATA_LIMIT_MESSAGE, "Warn")
+	end
 end
 
 function InventoryService:MoveHotbarSlot(
@@ -343,22 +355,21 @@ function InventoryService:MoveHotbarSlot(
 	return true
 end
 
-function InventoryService:GetAvailableHotbarIndex(Player: Player)
+function InventoryService:GetAvailableHotbarIndex(Player: Player): number?
 	local Indexes = {}
 
 	local Tools = Player.Backpack:GetChildren()
 
-	local Character = Player.Character
-	if Character then
-		table.insert(Tools, Character:FindFirstChildWhichIsA("Tool"))
+	local EquippedTool = Player.Character and Player.Character:FindFirstChildWhichIsA("Tool")
+	if EquippedTool then
+		table.insert(Tools, EquippedTool)
 	end
 
-	for _, Tool in Player.Backpack:GetChildren() do
-		local Index = Tool:GetAttribute("HotbarIndex")
-		if Index == 0 then
-			Index = 10
+	for _, Tool in Tools do
+		local Index = tonumber(Tool:GetAttribute("HotbarIndex"))
+		if Index then
+			Indexes[if Index == 0 then 10 else Index] = true
 		end
-		Indexes[tonumber(Index)] = true
 	end
 
 	for i = 1, 10 do
@@ -891,6 +902,7 @@ function InventoryService:GetInventoryLayout(Player: Player): ItemData
 	Layout.WeaponEquipment = self:GetWeaponEquipment(Player)
 	Layout.Equipped = InventoryStacks.Assignments(Data, "Equipped")
 	Layout.Hotbar = InventoryStacks.Assignments(Data, "Hotbar")
+	Layout.Kata = InventoryKata.GetLoadout(Data.Hotbar)
 
 	return Layout
 end
@@ -995,6 +1007,16 @@ function InventoryService:HandleInventoryAction(Player: Player, Request: any)
 		Reason = "You cannot change weapons during the introduction."
 	elseif Request.Kind == "MoveHotbar" then
 		Success, Reason = self:MoveHotbarSlot(Player, Request.SourceIndex, Request.Index, Request.Name)
+	elseif Request.Kind == "UnequipHotbar" then
+		local Index = Request.SourceIndex
+		if InventoryHotbarSlots.IsValidIndex(Index)
+			and Layout.Hotbar[tostring(Index)] == Request.Name
+			and Layout.Kata.SlotCosts[tostring(Index)] then
+			Success = self:RemoveItemFromHotbarByName(Player, Request.Name)
+			if Success then
+				self:UpdateUI(Player, true)
+			end
+		end
 	elseif Request.Revision == Layout.Revision then
 		if Request.Kind == "Move" then
 			Success, Reason = InventoryGridService:Move(

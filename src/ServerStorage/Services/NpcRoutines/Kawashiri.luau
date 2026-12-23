@@ -1,7 +1,11 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local CollectionService = game:GetService("CollectionService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Types = require(ServerStorage.Services.Services.NpcRoutines.Types)
+
+local Animations = ReplicatedStorage.Assets.Animations.Misc.NpcRoutines
 
 local function PrepareRig(Character: Model)
 	if Character:FindFirstChild("FishingPierAccess") then
@@ -31,8 +35,8 @@ local Definition: Types.Definition = {
 	CanRun = false,
 	PrepareRig = PrepareRig,
 	Animations = {
-		Sleeping = "rbxassetid://74056325005812",
-		MessingWithHay = "rbxassetid://131262648684073",
+		Sleeping = Animations.Sleeping.AnimationId,
+		MessingWithHay = Animations.MoveHands.AnimationId,
 	},
 	Stages = {
 		{

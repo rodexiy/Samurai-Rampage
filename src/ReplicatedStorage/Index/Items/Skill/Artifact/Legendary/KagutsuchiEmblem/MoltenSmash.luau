@@ -1,6 +1,7 @@
 return {
 	Name = "MoltenSmash",
 	Class = "Skill",
+	KataCost = 5,
 	Type = "Artifact",
 
 	WeaponType = {},

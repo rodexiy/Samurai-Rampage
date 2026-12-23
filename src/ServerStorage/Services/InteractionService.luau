@@ -25,6 +25,7 @@ local RoninService
 local PickableService
 local DoorService
 local LayerService
+local CraftingService
 
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -90,6 +91,10 @@ local callbacks = {
 		MissionBoardService:OpenBoard(Player)
 	end,
 
+	OpenForgeMenu = function(Player: Player, Prompt: ProximityPrompt)
+		CraftingService:OpenForge(Player, Prompt)
+	end,
+
 	Challenge = function(Player: Player, Prompt: ProximityPrompt)
 		local Mob = Prompt.Parent
 		DuelService:Challenge(Player, Mob)
@@ -126,7 +131,7 @@ function InteractionService.ButtonTriggered(ProximityPrompt: ProximityPrompt, Pl
 	end
 
 	local Character = Player.Character
-	if not Character or Water.BlocksActions(Character) then
+	if not Character or Character:GetAttribute("CounterLocked") or Water.BlocksActions(Character) then
 		return
 	end
 
@@ -167,6 +172,7 @@ function InteractionService.KnitInit()
 	PickableService = Knit.GetService("PickableService")
 	DoorService = Knit.GetService("DoorService")
 	LayerService = Knit.GetService("LayerService")
+	CraftingService = Knit.GetService("CraftingService")
 end
 
 function InteractionService.KnitStart()

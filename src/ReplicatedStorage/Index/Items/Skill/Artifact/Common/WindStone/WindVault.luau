@@ -1,6 +1,7 @@
 return {
 	Name = "WindVault",
 	Class = "Skill",
+	KataCost = 1,
 	Type = "Artifact",
 
 	WeaponType = {},

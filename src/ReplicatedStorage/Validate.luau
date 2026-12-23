@@ -6,6 +6,7 @@ local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local GeneralCantAttributes = {
+	"CounterLocked",
 	"Kicking",
 	"EgoCutscene",
 	"Bandaging",
@@ -23,9 +24,9 @@ local GeneralCantAttributes = {
 	"InLabor",
 }
 
-local function isFalse(Character, attributes)
+local function isFalse(Character: Model, attributes: { string }, Exception: string?): boolean
 	for _, att in attributes do
-		if Character:GetAttribute(att) == true then
+		if att ~= Exception and Character:GetAttribute(att) == true then
 			return false
 		end
 	end
@@ -59,6 +60,10 @@ function Validate:IsInDialog(Character: Model): boolean
 end
 
 function Validate:CanPerformIntroAction(Character: Model, Action: string): boolean
+	if Character:GetAttribute("CounterLocked") then
+		return false
+	end
+
 	if DialogBlockedActions[Action] and self:IsInDialog(Character) then
 		return false
 	end
@@ -284,8 +289,8 @@ function Validate:CanKick(Character: Model): boolean
 		and IsSkillStateValid(Character)
 end
 
-function Validate:CanUseSkill(Character: Model, StaminaCost: number)
-	if not self:CanPerformIntroAction(Character, "Skill") then
+local function CanCastSkill(Character: Model, StaminaCost: number, IsCounter: boolean): boolean
+	if not Validate:CanPerformIntroAction(Character, "Skill") then
 		return false
 	end
 
@@ -294,14 +299,16 @@ function Validate:CanUseSkill(Character: Model, StaminaCost: number)
 		return false
 	end
 
-	local Player = game.Players:GetPlayerFromCharacter(Character)
+	local Player = Players:GetPlayerFromCharacter(Character)
 	if Player and Player:GetAttribute("CantAttack") then
 		return false
 	end
 
-	return Character:GetAttribute("Stunless")
+	-- A parried swing can still have its Attack flag set after the animation was stopped.
+	local CounterAfterParry = IsCounter and Character:GetAttribute("BeenDeflected") == true
+	return Character:GetAttribute("Stunless") == true
 		or (
-			isFalse(Character, GeneralCantAttributes)
+			isFalse(Character, GeneralCantAttributes, if CounterAfterParry then "BeenDeflected" else nil)
 			and isFalse(Character, {
 				"UsingSkillCantAttack",
 				"Blocking",
@@ -312,10 +319,18 @@ function Validate:CanUseSkill(Character: Model, StaminaCost: number)
 				"Attack",
 				"Vaulting",
 				"WallRunning",
-			})
+			}, if CounterAfterParry then "Attack" else nil)
 			and IsSkillStateValid(Character)
 			and StaminaCost <= Character:GetAttribute("Stamina")
 		)
+end
+
+function Validate:CanUseSkill(Character: Model, StaminaCost: number): boolean
+	return CanCastSkill(Character, StaminaCost, false)
+end
+
+function Validate:CanUseCounter(Character: Model, StaminaCost: number): boolean
+	return CanCastSkill(Character, StaminaCost, true)
 end
 
 function Validate:CanClimb(Character: Model)

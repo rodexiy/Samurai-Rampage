@@ -7,6 +7,7 @@ return {
 	Description = "Axe.",
 
 	MaxStack = 1,
+	BlueprintRequired = true,
 	RecipeType = "Crafting",
 	CraftingRequirements = {
 		{ { Stone = 3 } },

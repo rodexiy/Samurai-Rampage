@@ -1,3 +1,6 @@
+local SoundService = game:GetService("SoundService")
+local SoundTemplates = SoundService.SoundServicePackage.Misc.Fishing
+
 -- Tuning for the fishing rod: casting, bites and the reeling minigame.
 -- The minigame values follow Stardew Valley's bobber bar, converted from 60 fps frames to seconds
 -- and from pixels to a 0-1 track.
@@ -21,12 +24,12 @@ export type SoundName = "Cast" | "Splash" | "Reel" | "Bad" | "ShakePop" | "Catch
 -- Cast: the rod is thrown. Splash: the bobber lands. Reel: loops while holding in the minigame.
 -- ShakePop: a fish bites. Catch: the catch is confirmed. Bad: the catch fails.
 local Sounds: { read [SoundName]: string } = {
-	Cast = "rbxassetid://87102506273005",
-	Splash = "rbxassetid://9125702803",
-	Reel = "rbxassetid://95763461069627",
-	Bad = "rbxassetid://89595839127625",
-	ShakePop = "rbxassetid://125284540530211",
-	Catch = "rbxassetid://124279162156159",
+	Cast = SoundTemplates.FishingCast.SoundId,
+	Splash = SoundTemplates.FishingSplash.SoundId,
+	Reel = SoundTemplates.FishingReel.SoundId,
+	Bad = SoundTemplates.FishingFailed.SoundId,
+	ShakePop = SoundTemplates.FishingShakePop.SoundId,
+	Catch = SoundTemplates.FishingCatch.SoundId,
 }
 FishingConfig.Sounds = Sounds
 

@@ -18,13 +18,7 @@ export type State = {
 	FadeEnd: number,
 }
 
-local Animations: { [Clip]: Animation } = {}
-for Name, Asset in { Walk = Settings.Walk.Asset, Run = Settings.Run.Asset, Grazing = Grazing.Asset } do
-	local Animation = Instance.new("Animation")
-	Animation.Name = Name
-	Animation.AnimationId = Asset
-	Animations[Name] = Animation
-end
+local Animations = ReplicatedStorage.Assets.Animations.Horse
 
 function HorseClipController.Create(Model: Model): State
 	return { Model = Model, Tracks = {}, GrazeEnd = 0, NextGroundCheck = 0, FadeEnd = 0 }

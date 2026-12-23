@@ -30,6 +30,7 @@ local Rolls = Random.new()
 local CrimeService
 local NpcChatterService
 local NpcJusticeService
+local NpcMemoryService
 local NpcSpeechService
 local NpcTemperService
 
@@ -81,7 +82,8 @@ end
 -- Walks up to the player, says Line and waits for them to draw. Angry: it may attack if they don't.
 function NpcRoninService:Challenge(Npc: Model, Player: Player, Line: string?, Angry: boolean)
 	local Character = Player.Character
-	if not Character or not CanFight(Character) or not NpcChatterService:Engage(Npc, Character) then
+	if not Character or not CanFight(Character) or NpcMemoryService:HasFlag(Npc, Player, "Dueled")
+		or not NpcChatterService:Engage(Npc, Character) then
 		return
 	end
 
@@ -94,7 +96,7 @@ function NpcRoninService:Challenge(Npc: Model, Player: Player, Line: string?, An
 	local Reached = NpcJusticeService:WalkUp(Npc, Character, ChallengeReach, IsWaiting)
 	if not IsWaiting() then
 		return
-	elseif not Reached then
+	elseif not Reached or NpcMemoryService:HasFlag(Npc, Player, "Dueled") then
 		Challenges[Npc] = nil
 		NpcChatterService:Disengage(Npc)
 		return
@@ -129,6 +131,7 @@ function NpcRoninService.KnitInit()
 	CrimeService = Knit.GetService("CrimeService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
+	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 end

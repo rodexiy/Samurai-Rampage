@@ -44,7 +44,6 @@ local Templates: Folder
 local VisualsFolder: Folder
 local Tracked: { [BasePart]: boolean } = {}
 local Visuals: { [BasePart]: Visual } = {}
-local Assets: { [string]: Animation } = {}
 
 local function GetFrame(Root: BasePart, Species: Config.Species): CFrame
 	return Root.CFrame * CFrame.new(-Species.HitboxOffset)
@@ -189,12 +188,7 @@ local function GetTrack(Visual: Visual, Name: string): AnimationTrack?
 		return nil
 	end
 
-	local Asset = Assets[Clip.Id]
-	if not Asset then
-		Asset = Instance.new("Animation")
-		Asset.AnimationId = "rbxassetid://" .. Clip.Id
-		Assets[Clip.Id] = Asset
-	end
+	local Asset = Clip.Animation
 
 	local Track = Visual.Animator:LoadAnimation(Asset)
 	Visual.Tracks[Name] = Track

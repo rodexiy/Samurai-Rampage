@@ -201,7 +201,11 @@ end
 function InventoryGamepadController.KnitStart()
 	local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
 	local Menus = PlayerGui:WaitForChild("Menu") :: ScreenGui
-	MainMenu = (PlayerGui:FindFirstChild("MainMenu") or Menus:WaitForChild("MainMenu")) :: ScreenGui
+	MainMenu = (
+		PlayerGui:FindFirstChild("MainMenu")
+		or Menus:FindFirstChild("MainMenu")
+		or PlayerGui:WaitForChild("MainMenu")
+	) :: ScreenGui
 	MainMenu:GetPropertyChangedSignal("Enabled"):Connect(UpdateCursor)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(UpdateCursor)
 	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(UpdateCursor)

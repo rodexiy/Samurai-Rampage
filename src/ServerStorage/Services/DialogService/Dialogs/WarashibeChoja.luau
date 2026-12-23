@@ -4,61 +4,58 @@ local TrinketService = Knit.GetService("TrinketService")
 
 local NPCName = "Warashibe Choja"
 
-local function BuildTree(Player: Player): { [number]: any }
-	local Offers = TrinketService:GetOffers(Player)
-	if #Offers == 0 then
-		return {
-			{
-				npcName = NPCName,
-				npcText = "I buy trinkets. Come see me if you find any worth selling.",
-				answers = { { text = "Maybe later." } },
-			},
-		}
+local function BuildTree(): { [number]: any }
+	local Offer
+
+	local function RequestOffer(Seller: Player): number
+		Offer = TrinketService:GetOffer(Seller)
+		return if Offer then 2 else 4
 	end
 
-	local Choices = {}
-	local Tree: { [number]: any } = {
+	return {
 		{
 			npcName = NPCName,
-			npcText = "I collect trinkets from all over Mibu. What would you like me to appraise?",
-			answers = Choices,
-		},
-		{
-			npcName = NPCName,
-			npcText = "Your trinkets have changed since we spoke. Show me what you have now and I'll make another offer.",
-			answers = { { text = "I'll come back." } },
-		},
-	}
-	local SellIndex = #Offers + 1
-	local DeclineIndex = SellIndex + 1
-
-	for Index, Offer in Offers do
-		local QuoteNode = #Tree + 1
-		local SoldNode = QuoteNode + 1
-		local Total = Offer.UnitPrice * Offer.Amount
-
-		Choices[Index] = { text = `{Offer.Amount}x {Offer.DisplayName}`, nextDialog = QuoteNode }
-		Tree[QuoteNode] = {
-			npcName = NPCName,
-			npcText = `I'll pay {Offer.UnitPrice} Tetsu each for {Offer.DisplayName}. That's {Total} Tetsu for {Offer.Amount}.`,
+			npcText = "I collect trinkets from all over Mibu.",
 			answers = {
-				[SellIndex] = {
-					text = `Sell for {Total} Tetsu.`,
+				{ text = "Sell all trinkets", nextDialog = RequestOffer },
+				{ text = "Maybe later." },
+			},
+		},
+		{
+			npcName = NPCName,
+			npcText = "",
+			customText = function(): string
+				return `I'll pay {Offer.Total} Tetsu for all your trinkets. Do we have a deal?`
+			end,
+			answers = {
+				[3] = {
+					text = "Accept",
 					nextDialog = function(Seller: Player): number
-						return if TrinketService:Sell(Seller, Offer) then SoldNode else 2
+						return if TrinketService:SellAll(Seller, Offer) then 3 else 5
 					end,
 				},
-				[DeclineIndex] = { text = "No, thanks.", nextDialog = 1 },
+				[4] = { text = "Decline", nextDialog = 1 },
 			},
-		}
-		Tree[SoldNode] = {
+		},
+		{
 			npcName = NPCName,
-			npcText = `A deal, then. Here's your {Total} Tetsu.`,
+			npcText = "",
+			customText = function(): string
+				return `A deal, then. Here's your {Offer.Total} Tetsu.`
+			end,
 			answers = { { text = "Thanks." } },
-		}
-	end
-
-	return Tree
+		},
+		{
+			npcName = NPCName,
+			npcText = "I buy trinkets. Come see me if you find any worth selling.",
+			answers = { { text = "Maybe later." } },
+		},
+		{
+			npcName = NPCName,
+			npcText = "I need to appraise your trinkets again. Shall I take another look?",
+			answers = { { text = "Get a new offer", nextDialog = RequestOffer } },
+		},
+	}
 end
 
 return {

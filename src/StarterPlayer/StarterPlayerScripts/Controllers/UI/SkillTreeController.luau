@@ -28,9 +28,7 @@ local Unlocking = false
 local ROOT_RADIUS = 42
 local RING_SPACING = 32
 
-local UnlockSound = Instance.new("Sound")
-UnlockSound.Name = "SkillTreeUnlock"
-UnlockSound.SoundId = "rbxassetid://71363438207323"
+local UnlockSound = SoundService.SoundServicePackage.UI.SkillTree.SkillTreeUnlock :: Sound
 
 function SkillTreeController:IsSkillUnlocked(SkillName: string): boolean
 	if SkillName == "No Run Stamina Drain" or SkillName == "No Climb Stamina Drain" then

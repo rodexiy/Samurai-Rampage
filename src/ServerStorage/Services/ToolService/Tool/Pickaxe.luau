@@ -1,6 +1,5 @@
 local Pickaxe = {}
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -81,12 +80,7 @@ function Pickaxe.Activated(Character: Model, _Data: { any })
 		return
 	end
 
-	local Targets = CollectionService:GetTagged("Ore")
-	local WorldOres = workspace:FindFirstChild("Ores")
-	if WorldOres then
-		table.insert(Targets, WorldOres)
-	end
-	OresParams.FilterDescendantsInstances = Targets
+	OresParams.FilterDescendantsInstances = ResourceService:GetOreTargets()
 
 	local Swing = Character:GetPivot()
 	local Hitbox = Swing * CFrame.new(0, 0, -HITBOX_SIZE.Z / 2)

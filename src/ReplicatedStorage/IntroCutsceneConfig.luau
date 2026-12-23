@@ -1,3 +1,9 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local Animations = ReplicatedStorage.Assets.Animations.Misc.Intro
+local Sounds = SoundService.SoundServicePackage.Misc.Intro
+
 local IntroCutsceneConfig = {
     Enabled = true,
     ShipName = "Ship",
@@ -32,7 +38,7 @@ local IntroCutsceneConfig = {
         ApproachTime = 5,
         ImpactFadeTime = 0,
         CombatMusicFadeTime = 2,
-        SoundId = "rbxassetid://109125037851677",
+        SoundId = Sounds.TsunamiImpact.SoundId,
         SoundVolume = 1,
         CameraBackOffset = 12,
         CameraHeight = 1,
@@ -65,8 +71,8 @@ local IntroCutsceneConfig = {
     },
 
     ShipAmbience = {
-        CreakSoundIds = {"rbxassetid://94382368532445", "rbxassetid://103732460204000", "rbxassetid://85577640157855"},
-        FireSoundId = "rbxassetid://2787093357",
+        CreakSoundIds = {Sounds.ShipCreak01.SoundId, Sounds.ShipCreak02.SoundId, Sounds.ShipCreak03.SoundId},
+        FireSoundId = Sounds.ShipFire.SoundId,
         CreakVolume = 0.3,
         FireVolume = 0.15,
         MinimumCreakInterval = 3,
@@ -138,7 +144,7 @@ local IntroCutsceneConfig = {
         SpawnPath = {"Important", "BeachSpawn"},
         BlackoutTime = 5,
         FadeTime = 1.25,
-        AnimationId = "rbxassetid://118381390979531",
+        AnimationId = Animations.WakeUp.AnimationId,
         AnimationDuration = 5,
         AnimationTimeout = 30,
         EyeOffset = CFrame.new(0, 0.15, -0.5),

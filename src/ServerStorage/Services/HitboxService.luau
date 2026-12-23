@@ -171,6 +171,7 @@ end
 
 type HitboxData = {
 	Size: Vector3,
+	Shape: Enum.PartType?,
 	Radius: number,
 	CFrame: CFrame,
 	Frames: number,
@@ -262,6 +263,7 @@ function HitboxService:CreatePartHitbox(Character: Model, Settings: HitboxData?,
 	Hitbox.CanCollide = false
 	Hitbox.Massless = true
 	Hitbox.Size = HitboxData.Size or Vector3.new(7.5, 7.5, 7.5)
+	Hitbox.Shape = HitboxData.Shape or Enum.PartType.Block
 	Hitbox.Transparency = HitboxData.Visible and 0 or 1
 	Hitbox.Parent = workspace
 	Hitbox.CFrame = HitboxData.CFrame or RootPart.CFrame * CFrame.new(0, 0, -Hitbox.Size.Z / 2)

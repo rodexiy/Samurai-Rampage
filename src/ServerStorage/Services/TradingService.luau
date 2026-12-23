@@ -192,6 +192,11 @@ function TradingService:AddItem(Player: Player, Identifier: string)
 	local Trade, Context = TradingService:GetTradeByPlayer(Player)
 	assert(not Trade.InCountdown)
 
+	local Stack = InventoryService:GetRawPlayerStack(Player, Identifier)
+	if Stack and Stack.QuestLoan then
+		return
+	end
+
 	Trade["RequesterConfirmed"] = false
 	Trade["RequestedConfirmed"] = false
 

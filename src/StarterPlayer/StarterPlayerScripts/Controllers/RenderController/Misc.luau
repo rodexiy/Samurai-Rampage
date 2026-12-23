@@ -1,6 +1,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local AnimationController = Knit.GetController("AnimationController")
@@ -15,17 +16,8 @@ local NumberIndicator = require(ReplicatedStorage.Shared.Utils.NumberIndicator)
 local MiscVFX = ReplicatedStorage.Assets.VFX.Misc
 local EATING_CLEANUP_DELAY = 2
 local EatingVFX: BasePart?
-local EatAnimation = Instance.new("Animation")
-EatAnimation.Name = "Eat"
-EatAnimation.AnimationId = "rbxassetid://137359406756044"
-
-local EatSounds = Instance.new("Folder")
-for _, SoundId in { "rbxassetid://118931857756437", "rbxassetid://97093811897939" } do
-	local Sound = Instance.new("Sound")
-	Sound.SoundId = SoundId
-	Sound.Volume = 1
-	Sound.Parent = EatSounds
-end
+local EatAnimation = ReplicatedStorage.Assets.Animations.Misc.Consumables.Eat :: Animation
+local EatSounds = SoundService.SoundServicePackage.Misc.Consumables
 
 local function PlayEatingEffect(Character: Model, Track: AnimationTrack)
 	local Head = Character:FindFirstChild("Head")

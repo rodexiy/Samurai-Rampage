@@ -1,6 +1,7 @@
 return {
 	Name = "KitsuneWisps",
 	Class = "Skill",
+	KataCost = 1,
 	Type = "Race",
 	Requirements = { Race = "Kitsune" },
 	WeaponType = {},

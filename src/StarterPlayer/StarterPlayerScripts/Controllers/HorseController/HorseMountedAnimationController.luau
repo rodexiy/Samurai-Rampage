@@ -6,24 +6,21 @@ local HorseRiderStateController = require(Players.LocalPlayer.PlayerScripts.Clie
 
 local HorseMountedAnimationController = {}
 local Settings = HorseConfig.RiderAnimations
+local Animations = ReplicatedStorage.Assets.Animations.Horse
 
 export type State = {
 	Animator: Animator?,
 	Idle: AnimationTrack?,
 	Running: AnimationTrack?,
+	Mount: AnimationTrack?,
 	Active: AnimationTrack?,
 }
 
-local function LoadTrack(Animator: Animator, Name: string, AnimationId: string): AnimationTrack
-	local Animation = Instance.new("Animation")
-	Animation.Name = Name
-	Animation.AnimationId = AnimationId
-
+local function LoadTrack(Animator: Animator, Animation: Animation): AnimationTrack
 	local Track = Animator:LoadAnimation(Animation)
 	Track.Looped = true
 	-- Bow poses and shots override the keyed upper-body joints while riding continues.
 	Track.Priority = Enum.AnimationPriority.Movement
-	Animation:Destroy()
 
 	return Track
 end
@@ -33,7 +30,7 @@ function HorseMountedAnimationController.Create(): State
 end
 
 function HorseMountedAnimationController.Reset(State: State)
-	for _, Track in { State.Idle, State.Running } do
+	for _, Track in { State.Idle, State.Running, State.Mount } do
 		Track:Stop(0)
 		Track:Destroy()
 	end
@@ -41,10 +38,11 @@ function HorseMountedAnimationController.Reset(State: State)
 	State.Animator = nil
 	State.Idle = nil
 	State.Running = nil
+	State.Mount = nil
 	State.Active = nil
 end
 
-function HorseMountedAnimationController.Update(State: State, Character: Model?, Horse: Model?)
+function HorseMountedAnimationController.Update(State: State, Character: Model?, Horse: Model?): boolean
 	local Running = Character ~= nil and HorseRiderStateController.IsRunning(Character)
 	local Root = Horse and Horse.PrimaryPart
 	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
@@ -53,17 +51,29 @@ function HorseMountedAnimationController.Update(State: State, Character: Model?,
 		or Character:GetAttribute("InHorse") ~= true or not Humanoid or Humanoid.Health <= 0 or not Animator
 	then
 		HorseMountedAnimationController.Reset(State)
-		return
+		return false
 	end
 
 	if State.Animator ~= Animator then
 		HorseMountedAnimationController.Reset(State)
 		State.Animator = Animator
-		State.Idle = LoadTrack(Animator, "HorseMountedIdle", Settings.Idle)
-		State.Running = LoadTrack(Animator, "HorseMountedRunning", Settings.Running)
+		State.Idle = LoadTrack(Animator, Animations.HorseMountedIdle)
+		State.Running = LoadTrack(Animator, Animations.HorseMountedRunning)
 	end
 
-	local Track = if Running then State.Running else State.Idle
+	if not State.Mount then
+		local Clip = HorseRiderStateController.GetMountAnimation(Character:GetAttribute("HorseMountSide"))
+		if Clip then
+			local Mount = Animator:LoadAnimation(Clip)
+			Mount.Looped = false
+			Mount.Priority = Enum.AnimationPriority.Action4
+			State.Mount = Mount
+			Mount:Play(0)
+		end
+	end
+
+	local Mounting = State.Mount ~= nil and State.Mount.IsPlaying
+	local Track = if Running and not Mounting then State.Running else State.Idle
 	if State.Active ~= Track then
 		if State.Active then
 			State.Active:Stop(Settings.FadeTime)
@@ -75,6 +85,7 @@ function HorseMountedAnimationController.Update(State: State, Character: Model?,
 	if Track and not Track.IsPlaying then
 		Track:Play(Settings.FadeTime)
 	end
+	return Mounting
 end
 
 return HorseMountedAnimationController

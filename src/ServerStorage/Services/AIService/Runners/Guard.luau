@@ -82,6 +82,7 @@ local Target: Model? = nil
 local BoundTarget: Model? = nil
 local TargetConnections: { RBXScriptConnection } = {}
 local OnWatch: BasePart? = nil
+local PatrolGoal: Vector3? = nil
 
 local DoDuty: (Expected: number) -> ()
 local Respond: (Attacker: Model) -> ()
@@ -97,6 +98,7 @@ end
 
 local function CanMove(): boolean
 	return not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Downed")
+		and not Character:GetAttribute("Clashed")
 end
 
 local function IsAlive(Other: Model): boolean
@@ -148,8 +150,11 @@ end
 local function Patrol(Expected: number)
 	local Reached = false
 	if CanMove() then
-		local Goal = NpcPathService:GetRandomPoint(Paths, Root.Position, Duty.MinTripDistance)
+		local Goal = PatrolGoal or NpcPathService:GetRandomPoint(Paths, Root.Position, Duty.MinTripDistance)
 		if Goal then
+			if Kind == "Ronin" then
+				PatrolGoal = Goal
+			end
 			Reached = GoTo(Goal, false)
 		end
 	end
@@ -158,6 +163,9 @@ local function Patrol(Expected: number)
 		return
 	end
 
+	if Reached then
+		PatrolGoal = nil
+	end
 	local Pause = if Reached then Rolls:NextNumber(Duty.RestSeconds.Min, Duty.RestSeconds.Max) else Duty.RetrySeconds
 	task.delay(Pause, DoDuty, Expected)
 end

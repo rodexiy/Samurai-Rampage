@@ -6,12 +6,12 @@ local Building = require(ReplicatedStorage.Shared.RealmBuilding)
 
 local RealmSoundController = Knit.CreateController({ Name = "RealmSoundController" })
 local SoundEffectController
-local Templates: { [string]: Sound } = {}
-local SOUND_IDS = {
-	Wood = "rbxassetid://100885263044327",
-	Stone = "rbxassetid://17806433387",
-	Vegetation = "rbxassetid://6644702473",
-	Delete = "rbxassetid://81689681804306",
+local Sounds = SoundService.SoundServicePackage.Misc.RealmBuilding
+local Templates: { [string]: Sound } = {
+	Wood = Sounds.RealmPlaceWood,
+	Stone = Sounds.RealmPlaceStone,
+	Vegetation = Sounds.RealmPlaceVegetation,
+	Delete = Sounds.RealmDelete,
 }
 local MATERIAL_TYPES = {
 	[Enum.Material.Wood] = "Wood",
@@ -70,18 +70,6 @@ function RealmSoundController.KnitInit()
 end
 
 function RealmSoundController.KnitStart()
-	local Folder = Instance.new("Folder")
-	Folder.Name = "RealmSounds"
-	Folder.Parent = SoundService
-	for Name, Id in SOUND_IDS do
-		local Sound = Instance.new("Sound")
-		Sound.Name = Name
-		Sound.SoundId = Id
-		Sound.Volume = 0.5
-		Sound.Parent = Folder
-		Templates[Name] = Sound
-	end
-
 	local HapticsController = Knit.GetController("HapticsController")
 	Knit.GetController("RealmPlacementController").Placed:Connect(function(Asset: PVInstance, Category: string)
 		HapticsController:Play("RealmPlace")

@@ -9,9 +9,7 @@ local HEALTH_THRESHOLD = 0.30
 local FADE_TIME = 0.15
 local BlockingAttributes = { "WeaponEquipped", "BowEquipped", "Died", "Downed", "Ragdoll", "RagdollRecoveryId" }
 
-local Animation = Instance.new("Animation")
-Animation.Name = "Damaged"
-Animation.AnimationId = "rbxassetid://103885487113083"
+local Animation = ReplicatedStorage.Assets.Animations.Combat.DamageReaction.DamageFlinch :: Animation
 
 local BoundCharacter: Model?
 local Track: AnimationTrack?

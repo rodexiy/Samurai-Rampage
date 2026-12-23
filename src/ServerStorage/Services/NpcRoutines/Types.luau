@@ -8,6 +8,21 @@ export type Patrol = {
 	RetrySeconds: number,
 }
 
+export type Sitting = {
+	Start: Animation,
+	Loop: Animation,
+	Duration: number,
+}
+
+export type Work = {
+	Character: Model,
+	Paths: Folder,
+	Stop: CFrame,
+	IsCurrent: () -> boolean,
+	Visit: (CFrame, string, boolean) -> boolean,
+	Animate: (string, string?, boolean?) -> (),
+}
+
 export type Stage = {
 	Minute: number,
 	Activity: string,
@@ -18,6 +33,8 @@ export type Stage = {
 	Patrol: Patrol?,
 	SleepOffset: Vector3?,
 	AfterArrival: { ActivityTransition }?,
+	Sitting: Sitting?,
+	Work: ((Work) -> ())?,
 }
 
 export type Definition = {

@@ -47,9 +47,7 @@ local CombatMusicController
 local AnimationController
 local RenderController
 local CameraController
-local WakeUpAnimation = Instance.new("Animation")
-WakeUpAnimation.Name = "IntroWakeUp"
-WakeUpAnimation.AnimationId = IntroCutsceneConfig.WakeUp.AnimationId
+local WakeUpAnimation = ReplicatedStorage.Assets.Animations.Misc.Intro.WakeUp :: Animation
 
 local function IsActive(Sequence: Sequence): boolean
 	return Active == Sequence and Player.Character == Sequence.Character
