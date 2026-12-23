@@ -17,6 +17,7 @@ return function(ProductionSource: string): string
 	HeadSubject.Parent = Character
 	local Attributes = {}
 	local FirstPerson, Menu, RightMouse = false, false, false
+	local SkillTree = { Enabled = false }
 	local Now = 0
 	local GaitBounce = 0
 	local Mounting = false
@@ -25,13 +26,15 @@ return function(ProductionSource: string): string
 		GetAttribute = function(_Self: any, Name: string): any return Attributes[Name] end,
 		FindFirstChildWhichIsA = function(): any return nil end,
 	}
-	local Input = { MouseBehavior = Enum.MouseBehavior.Default, MouseIconEnabled = true }
+	local Input = { MouseBehavior = Enum.MouseBehavior.Default, MouseIcon = "", MouseIconEnabled = true }
 	function Input:IsMouseButtonPressed(_Button: Enum.UserInputType): boolean
 		return RightMouse
 	end
 	local SavedBehavior = Enum.MouseBehavior.Default
 	local RotationType: Enum.RotationType? = nil
 	local LastBehavior: Enum.MouseBehavior? = nil
+	local SavedIcon = ""
+	local LastIcon: string? = nil
 	local Utils = {
 		setRotationTypeOverride = function(Value: Enum.RotationType)
 			RotationType = Value
@@ -47,6 +50,18 @@ return function(ProductionSource: string): string
 				Input.MouseBehavior = SavedBehavior
 			end
 			LastBehavior = nil
+		end,
+		setMouseIconOverride = function(Icon: string)
+			if Input.MouseIcon ~= LastIcon then
+				SavedIcon = Input.MouseIcon
+			end
+			Input.MouseIcon, LastIcon = Icon, Icon
+		end,
+		restoreMouseIcon = function()
+			if Input.MouseIcon == LastIcon then
+				Input.MouseIcon = SavedIcon
+			end
+			LastIcon = nil
 		end,
 	}
 	local Humanoid = { AutoRotate = true, MoveDirection = Vector3.xAxis,
@@ -64,6 +79,12 @@ return function(ProductionSource: string): string
 		Clock = function(): number return Now end,
 		Character = Character, Root = Root, Torso = Torso, Humanoid = Humanoid, HeadSubject = HeadSubject,
 		Hotbar = { IsSelectingSlot = function(): boolean return Menu end },
+		MenuController = {
+			IsCursorMenuOpen = function(): boolean return false end,
+			GetMenu = function(_Self: any, Name: string): any
+				return if Name == "SkillTree" then SkillTree else nil
+			end,
+		},
 		HorseAnimation = {
 			IsRiderMounting = function(_Self: any, RiderRoot: BasePart): boolean
 				assert(RiderRoot == Root, "The camera checks the mount animation of its own rider")
@@ -90,6 +111,7 @@ return function(ProductionSource: string): string
 Character, RootPart, Humanoid, HotbarController = Dependencies.Character, Dependencies.Root, Dependencies.Humanoid, Dependencies.Hotbar
 Torso, HeadSubject = Dependencies.Torso, Dependencies.HeadSubject
 HorseAnimationController = Dependencies.HorseAnimation
+MenuController = Dependencies.MenuController
 return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=UpdateMenuMouse,
  ReleaseForced=ReleaseForcedMouse, ApplyForced=ApplyForcedShiftLock, ReleaseRotation=ReleaseFirstPersonRotation,
  Prepare=PrepareNativeCamera, Present=UpdateShoulderCamera }
@@ -291,6 +313,45 @@ return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=Upda
 		Menu = false
 		Test.Mouse()
 		Check(Input.MouseBehavior == Enum.MouseBehavior.Default, "Closing a menu cannot restore an obsolete centered mouse")
+
+		local ShiftLockIcon = "rbxassetid://85123929661336"
+		Attributes.MouseLocked = true
+		Utils.setMouseBehaviorOverride(Enum.MouseBehavior.LockCenter)
+		Utils.setMouseIconOverride(ShiftLockIcon)
+		Menu = true
+		Test.Mouse()
+		Test.Mouse()
+		Check(Input.MouseIcon == "" and Input.MouseBehavior == Enum.MouseBehavior.Default, "Menus show the default arrow during shift lock")
+		Menu = false
+		Test.Mouse()
+		Check(Input.MouseIcon == ShiftLockIcon and Attributes.MouseLocked, "Closing a menu restores the shift-lock cursor")
+		SkillTree.Enabled = true
+		Input.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		Test.Mouse()
+		Check(Input.MouseIcon == "" and Input.MouseBehavior == Enum.MouseBehavior.LockCurrentPosition,
+			"The skill tree shows the default arrow without interrupting its drag")
+		SkillTree.Enabled = false
+		Input.MouseBehavior = Enum.MouseBehavior.Default
+		Test.Mouse()
+		Check(Input.MouseIcon == ShiftLockIcon, "Closing the skill tree restores the shift-lock cursor")
+		Menu = true
+		Test.Mouse()
+		Attributes.MouseLocked = false
+		Utils.restoreMouseIcon()
+		Menu = false
+		Test.Mouse()
+		Check(Input.MouseIcon == "" and Input.MouseBehavior == Enum.MouseBehavior.Default, "Disabling shift lock in a menu keeps the default arrow")
+		Menu = true
+		Attributes.MouseLocked = true
+		Utils.setMouseIconOverride(ShiftLockIcon)
+		Test.Mouse()
+		Check(Input.MouseIcon == "", "Enabling shift lock in a menu keeps the default arrow")
+		Menu = false
+		Test.Mouse()
+		Attributes.MouseLocked = false
+		Utils.restoreMouseIcon()
+		Test.Mouse()
+		Check(Input.MouseIcon == "", "Restoring the shift-lock cursor preserves its original fallback")
 
 		Attributes.CameraShake, Attributes.FovEffects = true, true
 		Character:SetAttribute("InHorse", true)

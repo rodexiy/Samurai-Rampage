@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local BackpackUpgradeService = Knit.GetService("BackpackUpgradeService")
+local DataService = Knit.GetService("DataService")
 local TrinketService = Knit.GetService("TrinketService")
 
 local NPCName = "Warashibe Choja"
@@ -23,6 +24,15 @@ local function BuildTree(_Player: Player, Merchant: Model?): { [number]: any }
 					text = "Upgrade Bag",
 					callback = function(Player: Player)
 						BackpackUpgradeService:Open(Player, Merchant)
+					end,
+				},
+				{
+					text = "Where can I find the reinforced bag blueprint?",
+					nextDialog = 6,
+					validateAnswer = function(Player: Player): boolean
+						local Data = DataService:GetData(Player)
+						local Backpack = Data and Data.Backpack
+						return Backpack ~= nil and Backpack.Tier == 2
 					end,
 				},
 				{ text = "Maybe later." },
@@ -61,6 +71,11 @@ local function BuildTree(_Player: Player, Merchant: Model?): { [number]: any }
 			npcName = NPCName,
 			npcText = "I need to appraise your trinkets again. Shall I take another look?",
 			answers = { { text = "Get a new offer", nextDialog = RequestOffer } },
+		},
+		{
+			npcName = NPCName,
+			npcText = "You can find the blueprint in chests around town.",
+			answers = { { text = "Thanks." } },
 		},
 	}
 end

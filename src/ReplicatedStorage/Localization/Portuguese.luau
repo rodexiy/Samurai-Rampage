@@ -1312,6 +1312,8 @@ return {
 	["I see you have a bounty of {1}, if you pay me {2} Tetsu, I can get rid of it for you."] = "Vejo que há uma recompensa de {1} pela sua cabeça. Se me pagar {2} Tetsu, posso sumir com ela.",
 	["I collect trinkets from all over Mibu."] = "Coleciono bugigangas de toda Mibu.",
 	["Sell all trinkets"] = "Vender todas as bugigangas",
+	["Where can I find the reinforced bag blueprint?"] = "Onde encontro o projeto da mochila reforçada?",
+	["You can find the blueprint in chests around town."] = "Você pode encontrar o projeto nos baús da cidade.",
 	["I'll pay {1} Tetsu for all your trinkets. Do we have a deal?"] = "Pago {1} Tetsu por todas as suas bugigangas. Fechado?",
 	["Accept"] = "Aceitar",
 	["Decline"] = "Recusar",

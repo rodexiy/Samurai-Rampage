@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -5,8 +6,11 @@ local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
+local FishingRodRig = require(ReplicatedStorage.Shared.Utils.FishingRodRig)
+local Water = require(ReplicatedStorage.Shared.Utils.Water)
+local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
--- Draws every player's bobber and fishing line from the attributes FishingService replicates:
+-- Draws player fishing effects from the attributes FishingService replicates:
 -- FishingBobber (where it landed) and FishingPhase (how it should move).
 local FishingBobberController = Knit.CreateController({ Name = "FishingBobberController" })
 
@@ -25,6 +29,7 @@ type Visual = {
 	StartedAt: number,
 	Landed: boolean,
 	LastPhase: string?,
+	WaveOrigin: Vector3?,
 }
 
 local BOBBER_SIZE = 0.6
@@ -39,13 +44,16 @@ local REEL_SHAKE = 0.25
 local REEL_SPEED = 14
 local LINE_SAG = 2.5
 local LINE_COLOR = Color3.fromRGB(235, 235, 225)
-local BOBBER_COLOR = Color3.fromRGB(220, 50, 45)
-local CAP_COLOR = Color3.fromRGB(245, 245, 240)
+local BOBBER_COLOR = Color3.fromRGB(70, 42, 0)
+local CAP_COLOR = Color3.fromRGB(70, 42, 0)
 local RIPPLE_INFO = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local RIPPLE_START = 0.6
 local RIPPLE_END = 4.5
+local NPC_CAST_DISTANCE = 12
 
 local Visuals: { [Model]: Visual } = {}
+local NpcRods: { [Model]: Model } = {}
+local NpcConnections: { [Instance]: { RBXScriptConnection } } = {}
 local Container: Folder
 local RenderConnection: RBXScriptConnection? = nil
 
@@ -92,12 +100,15 @@ local function GetRodTip(Character: Model): Vector3?
 	return if Tip and Tip:IsA("Attachment") then Tip.WorldPosition else Mesh.Position
 end
 
-local function BuildVisual(Character: Model, Surface: Vector3): Visual
+local function BuildVisual(Character: Model, Surface: Vector3, Landed: boolean): Visual
 	local Folder = Instance.new("Folder")
 	Folder.Name = Character.Name
 
 	local Bobber = NewPart("Bobber", Enum.PartType.Ball, Vector3.one * BOBBER_SIZE, BOBBER_COLOR)
 	local Cap = NewPart("Cap", Enum.PartType.Ball, Vector3.one * BOBBER_SIZE * 0.55, CAP_COLOR)
+	Cap.Material = Enum.Material.Wood
+	Bobber.Material = Enum.Material.Wood
+
 	Cap.Parent = Folder
 
 	-- Both ends point down, so the beam's curve makes the line sag between rod and bobber.
@@ -127,8 +138,9 @@ local function BuildVisual(Character: Model, Surface: Vector3): Visual
 	Line.Parent = Bobber
 
 	local CastFrom = GetRodTip(Character) or Surface
-	Bobber.CFrame = CFrame.new(CastFrom)
-	Cap.CFrame = CFrame.new(CastFrom + CAP_OFFSET)
+	local Position = if Landed then Surface else CastFrom
+	Bobber.CFrame = CFrame.new(Position)
+	Cap.CFrame = CFrame.new(Position + CAP_OFFSET)
 	Tip.WorldPosition = CastFrom
 	Bobber.Parent = Folder
 	Folder.Parent = Container
@@ -143,8 +155,8 @@ local function BuildVisual(Character: Model, Surface: Vector3): Visual
 		Line = Line,
 		Surface = Surface,
 		CastFrom = CastFrom,
-		StartedAt = os.clock(),
-		Landed = false,
+		StartedAt = os.clock() - (if Landed then FishingConfig.Cast.LandDelay else 0),
+		Landed = Landed,
 		LastPhase = nil,
 	}
 end
@@ -186,7 +198,14 @@ local function UpdateVisual(Visual: Visual, Now: number)
 				SpawnRipple(Visual.Surface)
 			end
 		end
-		Position = Visual.Surface + GetFloatOffset(Phase, Now)
+		local Surface = Visual.Surface
+		if Visual.WaveOrigin then
+			local Y = Water.GetWaveSurfaceY(Visual.WaveOrigin, FishingConfig.Cast.WaterSearchDepth, nil)
+			local Rest = Vector3.new(Surface.X, WaveFunction.OceanPivotY, Surface.Z)
+			local Displacement = WaveFunction:GetDisplacement(Rest, workspace:GetServerTimeNow())
+			Surface = Vector3.new(Surface.X + Displacement.X, Y or Surface.Y, Surface.Z + Displacement.Z)
+		end
+		Position = Surface + GetFloatOffset(Phase, Now)
 	end
 	Visual.Bobber.CFrame = CFrame.new(Position)
 	Visual.Cap.CFrame = CFrame.new(Position + CAP_OFFSET)
@@ -219,6 +238,15 @@ local function RemoveVisual(Character: Model)
 	end
 end
 
+local function ShowVisual(Character: Model, Surface: Vector3, Landed: boolean): Visual
+	local Visual = BuildVisual(Character, Surface, Landed)
+	Visuals[Character] = Visual
+	if not RenderConnection then
+		RenderConnection = RunService.RenderStepped:Connect(RenderStep)
+	end
+	return Visual
+end
+
 local function Refresh(Character: Model)
 	local Surface = Character:GetAttribute("FishingBobber")
 	if typeof(Surface) ~= "Vector3" or not Character:IsDescendantOf(workspace) then
@@ -227,14 +255,11 @@ local function Refresh(Character: Model)
 	end
 
 	RemoveVisual(Character)
-	Visuals[Character] = BuildVisual(Character, Surface)
+	ShowVisual(Character, Surface, false)
 	-- The local player already heard their own cast when they let go.
 	local Root = Character.PrimaryPart
 	if Root and Character ~= Players.LocalPlayer.Character then
 		AudioController:Play3D(FishingConfig.Sounds.Cast, Root)
-	end
-	if not RenderConnection then
-		RenderConnection = RunService.RenderStepped:Connect(RenderStep)
 	end
 end
 
@@ -262,6 +287,105 @@ local function WatchPlayer(Player: Player)
 	end
 end
 
+local function CreateNpcRod(Character: Model): Model?
+	local Template = ReplicatedStorage.Assets.Tools.FishingRod:Clone()
+	local Rod = Instance.new("Model")
+	Rod.Name = FishingConfig.ToolName
+	for _, Part in Template:GetChildren() do
+		if Part:IsA("BasePart") then
+			Part.Anchored = false
+			Part.CanCollide = false
+			Part.CanTouch = false
+			Part.CanQuery = false
+			Part.Massless = true
+			Part.Parent = Rod
+		end
+	end
+	Template:Destroy()
+
+	if not FishingRodRig.Attach(Character, Rod) then
+		Rod:Destroy()
+		return nil
+	end
+
+	Rod.Parent = Character
+	return Rod
+end
+
+local function ClearNpcFishing(Character: Model)
+	RemoveVisual(Character)
+	local Rod = NpcRods[Character]
+	if Rod then
+		NpcRods[Character] = nil
+		FishingRodRig.Detach(Character, Rod)
+		Rod:Destroy()
+	end
+end
+
+local function RefreshNpcFishing(Character: Model)
+	if Character:GetAttribute("RoutineActivity") ~= "Fishing" or Character:GetAttribute("Died") then
+		ClearNpcFishing(Character)
+		return
+	end
+
+	local Root = Character.PrimaryPart
+	if NpcRods[Character] or not Root then
+		return
+	end
+
+	local Rod = CreateNpcRod(Character)
+	if not Rod then
+		return
+	end
+	NpcRods[Character] = Rod
+
+	local Origin = Root.Position + Root.CFrame.LookVector * NPC_CAST_DISTANCE + Vector3.yAxis * 4
+	local Depth = FishingConfig.Cast.WaterSearchDepth
+	local Probe = RaycastParams.new()
+	Probe.RespectCanCollide = true
+	Probe.FilterDescendantsInstances = { Character }
+	local Hit = workspace:Raycast(Origin, -Vector3.yAxis * Depth, Probe)
+	if Hit and Hit.Material == Enum.Material.Water then
+		ShowVisual(Character, Hit.Position, true)
+		return
+	end
+
+	local Y = Water.GetWaveSurfaceY(Origin, Depth, Hit)
+	if Y then
+		local Visual = ShowVisual(Character, Vector3.new(Origin.X, Y, Origin.Z), true)
+		Visual.WaveOrigin = Origin
+	end
+end
+
+local function WatchNpc(Instance: Instance)
+	if not Instance:IsA("Model") or Instance.Name ~= "Kawashiri" or NpcConnections[Instance] then
+		return
+	end
+
+	local function Update()
+		RefreshNpcFishing(Instance)
+	end
+	NpcConnections[Instance] = {
+		Instance:GetAttributeChangedSignal("RoutineActivity"):Connect(Update),
+		Instance:GetAttributeChangedSignal("Died"):Connect(Update),
+		Instance:GetPropertyChangedSignal("PrimaryPart"):Connect(Update),
+	}
+	Update()
+end
+
+local function UnwatchNpc(Instance: Instance)
+	local Connections = NpcConnections[Instance]
+	if not Connections then
+		return
+	end
+
+	NpcConnections[Instance] = nil
+	for _, Connection in Connections do
+		Connection:Disconnect()
+	end
+	ClearNpcFishing(Instance :: Model)
+end
+
 function FishingBobberController.KnitInit()
 	AudioController = Knit.GetController("AudioController")
 end
@@ -274,6 +398,12 @@ function FishingBobberController.KnitStart()
 	Players.PlayerAdded:Connect(WatchPlayer)
 	for _, Player in Players:GetPlayers() do
 		WatchPlayer(Player)
+	end
+
+	CollectionService:GetInstanceAddedSignal("Npc"):Connect(WatchNpc)
+	CollectionService:GetInstanceRemovedSignal("Npc"):Connect(UnwatchNpc)
+	for _, Npc in CollectionService:GetTagged("Npc") do
+		WatchNpc(Npc)
 	end
 end
 

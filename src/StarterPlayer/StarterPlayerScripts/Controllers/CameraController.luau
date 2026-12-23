@@ -89,6 +89,7 @@ local SavedMouseIcon: boolean? = nil
 local ForcedMouseApplied = false
 local MenuMouseApplied = false
 local SavedMenuMouseIcon: boolean? = nil
+local SavedShiftLockCursor: string? = nil
 local HotbarController
 local MenuController
 local KeybindController
@@ -192,8 +193,28 @@ local function ReleaseForcedMouse()
 	ForcedMouseApplied = false
 end
 
+local function UpdateMenuCursor(MouseUnlocked: boolean)
+	local ShiftLocked = Player:GetAttribute("MouseLocked") == true
+	local SkillTree = if ShiftLocked and not MouseUnlocked and MenuController then MenuController:GetMenu("SkillTree") else nil
+
+	if ShiftLocked and (MouseUnlocked or (SkillTree and SkillTree.Enabled)) then
+		local Cursor = UserInputService.MouseIcon
+		if Cursor ~= "" then
+			SavedShiftLockCursor = Cursor
+			CameraUtils.setMouseIconOverride("")
+		end
+	elseif SavedShiftLockCursor then
+		if ShiftLocked and UserInputService.MouseIcon == "" then
+			CameraUtils.setMouseIconOverride(SavedShiftLockCursor)
+		end
+		SavedShiftLockCursor = nil
+	end
+end
+
 local function UpdateMenuMouse()
 	local MouseUnlocked = IsMenuMouseUnlocked()
+	UpdateMenuCursor(MouseUnlocked)
+
 	local RightMouseHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 	local Meditate = if MouseUnlocked and RightMouseHeld and MenuController then MenuController:GetMenu("Meditate") else nil
 	local Orbiting = Meditate and Meditate.Enabled and Camera and Camera.CameraType == Enum.CameraType.Custom

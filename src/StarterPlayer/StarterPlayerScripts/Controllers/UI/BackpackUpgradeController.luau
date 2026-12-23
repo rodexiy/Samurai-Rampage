@@ -16,7 +16,7 @@ local BackpackUpgradeController = Knit.CreateController({ Name = "BackpackUpgrad
 local MENU_NAME = "BackpackUpgrade"
 local AVAILABLE_IMAGE = "rbxassetid://78984466585333"
 local UNAVAILABLE_IMAGE = "rbxassetid://126516688523227"
-local SUFFICIENT_COLOR = Color3.fromRGB(206, 224, 179)
+local SUFFICIENT_COLOR = Color3.fromRGB(129, 226, 112)
 local MISSING_COLOR = Color3.fromRGB(226, 156, 137)
 local Player = Players.LocalPlayer
 
@@ -24,6 +24,7 @@ local BackpackUpgradeService
 local InventoryService
 local InventoryController
 local MenuController
+local ViewportRotationController
 
 local Gui: ScreenGui
 local Dialog: ScreenGui
@@ -39,6 +40,7 @@ local Rows: { RequirementRow } = {}
 local CurrentState: State? = nil
 local Preview: Model? = nil
 local PreviewName: string? = nil
+local PreviewRadius = 0
 local RequirementsTier: number? = nil
 local Purchasing = false
 local PendingOpen = false
@@ -48,24 +50,25 @@ local function FitPreview()
 		return
 	end
 
-	local Bounds, Size = Preview:GetBoundingBox()
 	local FrameSize = Viewport.AbsoluteSize
 	local Aspect = if FrameSize.Y > 0 then math.max(FrameSize.X / FrameSize.Y, 0.1) else 1
 	local VerticalAngle = math.rad(Camera.FieldOfView) / 2
 	local HorizontalAngle = math.atan(math.tan(VerticalAngle) * Aspect)
-	local Radius = Size.Magnitude / 2
-	local Distance = Radius * 0.83 / math.sin(math.min(VerticalAngle, HorizontalAngle))
+	local Distance = PreviewRadius / math.sin(math.min(VerticalAngle, HorizontalAngle))
 	local Direction = Vector3.new(0.56, 0.27, -1).Unit
-	Camera.CFrame = CFrame.lookAt(Bounds.Position + Direction * Distance, Bounds.Position)
+	Camera.CFrame = CFrame.lookAt(Direction * Distance, Vector3.zero)
 end
 
 local function ShowPreview(Name: string)
 	if PreviewName == Name then
 		return
 	end
+
 	if Preview then
+		ViewportRotationController:StopRotation(Viewport)
 		Preview:Destroy()
 		Preview = nil
+		PreviewName = nil
 	end
 
 	local Source = ReplicatedStorage.Assets.Models.Backpacks:FindFirstChild(Name)
@@ -77,10 +80,14 @@ local function ShowPreview(Name: string)
 	for _, Part in Clone:QueryDescendants("BasePart") do
 		Part.Anchored = true
 	end
-	Clone:PivotTo(CFrame.identity)
+
+	local Bounds, Size = Clone:GetBoundingBox()
+	local CenterOffset = Clone:GetPivot():PointToObjectSpace(Bounds.Position)
+	Clone:PivotTo(CFrame.new(-CenterOffset))
 	Clone.Parent = Viewport
 	Preview = Clone
 	PreviewName = Name
+	PreviewRadius = Size.Magnitude / 2
 	FitPreview()
 end
 
@@ -164,6 +171,7 @@ function BackpackUpgradeController.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	InventoryController = Knit.GetController("InventoryController")
 	MenuController = Knit.GetController("MenuController")
+	ViewportRotationController = Knit.GetController("ViewportRotationController")
 end
 
 function BackpackUpgradeController.KnitStart()
@@ -182,6 +190,7 @@ function BackpackUpgradeController.KnitStart()
 		Placeholder.Visible = false
 	end
 	Viewport = InventoryController:ConfigureViewport(Display) :: ViewportFrame
+	ViewportRotationController:BindViewport(Viewport)
 	Camera = Viewport.CurrentCamera :: Camera
 	Camera.FieldOfView = 32
 	Requirements = UpgradePanel:WaitForChild("Requirements") :: Frame
@@ -207,6 +216,11 @@ function BackpackUpgradeController.KnitStart()
 	end)
 	UpgradeButton.Activated:Connect(Purchase)
 	Viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitPreview)
+	Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if not Gui.Enabled then
+			ViewportRotationController:StopRotation(Viewport)
+		end
+	end)
 	Dialog:GetPropertyChangedSignal("Enabled"):Connect(OpenWhenDialogCloses)
 	Player.CharacterRemoving:Connect(function()
 		PendingOpen = false

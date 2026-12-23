@@ -1312,6 +1312,8 @@ return {
 	["I see you have a bounty of {1}, if you pay me {2} Tetsu, I can get rid of it for you."] = "お前さんには{1}の懸賞金がかかっているな。{2}テツ払えば、消してやれるぞ。",
 	["I collect trinkets from all over Mibu."] = "壬生のあちこちから小物を集めているんだ。",
 	["Sell all trinkets"] = "小物をすべて売る",
+	["Where can I find the reinforced bag blueprint?"] = "補強したかばんの設計図はどこで手に入る？",
+	["You can find the blueprint in chests around town."] = "町にある宝箱を探せば、設計図が見つかるぞ。",
 	["I'll pay {1} Tetsu for all your trinkets. Do we have a deal?"] = "小物を全部まとめて{1}テツで買い取ろう。どうだい？",
 	["Accept"] = "承諾する",
 	["Decline"] = "断る",

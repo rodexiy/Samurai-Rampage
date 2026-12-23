@@ -37,6 +37,7 @@ local Definition: Types.Definition = {
 	Animations = {
 		Sleeping = Animations.Sleeping.AnimationId,
 		MessingWithHay = Animations.MoveHands.AnimationId,
+		Fishing = ReplicatedStorage.Assets.Tools.FishingRod.Animations.Reel.AnimationId,
 	},
 	Stages = {
 		{
