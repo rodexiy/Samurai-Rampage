@@ -65,7 +65,7 @@ Nenhum talento depende de consumíveis, inventário ou equipamento específico. 
 
 `SkillTreeProgression` calcula os saldos e valida pontos, nós anteriores, duplicatas e exclusividade. `SkillTreeService` mantém os desbloqueios no servidor; `TalentService` aplica efeitos de combate. A interface mostra o saldo do atributo selecionado e explica por que um talento está bloqueado.
 
-Os aumentos repetidos de dano, vida e stamina foram retirados das árvores. Up Slash, Barrage e Floating Passage pertencem ao conjunto inicial da espada, recebido gratuitamente e preservado por resets. A proficiência, os treinadores e os caminhos adicionais de combate ficam separados desta implementação de skill trees.
+Os aumentos repetidos de dano, vida e stamina foram retirados das árvores. Up Slash é a técnica inicial da espada. Yagyu ensina Barrage, Shinkage Counter e Floating Passage, nessa ordem, em três duelos do Shinkage-ryu. A matrícula custa 1200 Tetsu uma única vez. Técnicas já aprendidas são preservadas por resets.
 
 A finta usa o **botão direito do mouse** durante a preparação de um ataque básico corpo a corpo, após comprar o talento. A versão mobile tem botão próprio. Bandagens têm aplicação interrompível de 2 segundos e curam 15 de vida, independentemente das árvores. Os rótulos `FightingStyle` e `SwordStyle` no menu `Meditate` são atualizados por `CombatStyleController`.
 

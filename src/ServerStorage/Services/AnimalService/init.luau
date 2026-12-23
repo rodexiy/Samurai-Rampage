@@ -68,6 +68,7 @@ local HarvestRewards = {
 		Items = {
 			{ Name = "Big Raw Meat", Min = 1, Max = 1 },
 			{ Name = "Medium Raw Meat", Min = 3, Max = 5 },
+			{ Name = "Leather", Min = 2, Max = 3 },
 		},
 	},
 }

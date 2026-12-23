@@ -19,7 +19,39 @@ type Cloud = { Part: BasePart, Textures: { Texture }, Speed: number }
 
 local Player = Players.LocalPlayer
 local Folder: Folder?
+local Shipwreck: Folder?
 local Update: RBXScriptConnection?
+
+local function RefreshShipwreck()
+	if Player:GetAttribute("FirstMissionShipwreckVisible") ~= true then
+		if Shipwreck then
+			Shipwreck:Destroy()
+			Shipwreck = nil
+		end
+		return
+	end
+	if Shipwreck then
+		return
+	end
+
+	local Quests = ReplicatedStorage.Assets:FindFirstChild("Quests")
+	local Template = Quests and Quests:FindFirstChild("Shipwreck")
+	if not Template or not Template:IsA("Folder") then
+		return
+	end
+
+	local Clone = Template:Clone()
+	Clone.Name = "FirstMissionShipwreck"
+	for _, Instance in Clone:QueryDescendants("BasePart") do
+		local Part = Instance :: BasePart
+		Part.Anchored = true
+		Part.CanCollide = false
+		Part.CanTouch = false
+		Part.CanQuery = false
+	end
+	Clone.Parent = workspace
+	Shipwreck = Clone
+end
 
 local function Render(Clouds: { Cloud }, Position: Vector3, Delta: number)
 	for _, Cloud in Clouds do
@@ -179,6 +211,8 @@ function FirstMission.Init(RefreshTargets: () -> ())
 	end)
 	Player:GetAttributeChangedSignal("FirstMissionActive"):Connect(RefreshFog)
 	RefreshFog()
+	Player:GetAttributeChangedSignal("FirstMissionShipwreckVisible"):Connect(RefreshShipwreck)
+	RefreshShipwreck()
 end
 
 function FirstMission.Update(State: { EquipItem: string? })

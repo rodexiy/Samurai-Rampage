@@ -1,9 +1,9 @@
 local Barrage = {}
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local DebounceService = Knit.GetService("DebounceService")
-local Players = game:GetService("Players")
 local StaminaService = Knit.GetService("StaminaService")
 local SkillService = Knit.GetService("SkillService")
 local AnimationService = Knit.GetService("AnimationService")
@@ -14,10 +14,9 @@ local LagCompensationService = Knit.GetService("LagCompensationService")
 local SkillTreeService = Knit.GetService("SkillTreeService")
 local DamageService = Knit.GetService("DamageService")
 
-local Validate = require(game.ReplicatedStorage.Shared.Validate)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local Debounce = 20
-local Multiplier = 2
 
 function Barrage.Charge(Attacker: Model, Data: { any })
 	SkillService:SetSkillData(Attacker, "Barrage", "Charge")
@@ -26,7 +25,7 @@ function Barrage.Charge(Attacker: Model, Data: { any })
 	DebounceService:AddDebounce(Attacker, "UsingSkillCantAttack", 0.5)
 	task.wait(0.25)
 
-	if SkillService:GetSkillState(Attacker, "Barrage") ~= "Charge" then
+	if not Attacker:IsDescendantOf(workspace) or SkillService:GetSkillState(Attacker, "Barrage") ~= "Charge" then
 		return
 	end
 
@@ -36,7 +35,7 @@ end
 function Barrage.Release(Attacker: Model, Data: { any })
 	SkillService:SetSkillData(Attacker, "Barrage", "Release")
 
-	local Animations = game.ReplicatedStorage.Assets.Animations.Stances.Advanced.M1:GetChildren()
+	local Animations = ReplicatedStorage.Assets.Animations.Stances.Advanced.M1:GetChildren()
 
 	DebounceService:AddDebounce(Attacker, "Attack", 0.1)
 
@@ -52,7 +51,8 @@ function Barrage.Release(Attacker: Model, Data: { any })
 			AnimationService:StopAnimationFind(Attacker, "Deflected")
 			AnimationService:StopAnimationFind(Attacker, "Barrage_Attack")
 
-			if Attacker:GetAttribute("PostureBreak") or Attacker:GetAttribute("Ragdoll") then
+			if Attacker:GetAttribute("PostureBreak") or Attacker:GetAttribute("Ragdoll") or Attacker:GetAttribute("Clashed")
+				or not Attacker:IsDescendantOf(workspace) then
 				break
 			end
 
@@ -94,10 +94,10 @@ function Barrage.Release(Attacker: Model, Data: { any })
 		end
 	end
 
-	SkillService:SetSkillData(Attacker, "Barrage", nil)
+	if Attacker:IsDescendantOf(workspace) then
+		SkillService:SetSkillData(Attacker, "Barrage", nil)
+	end
 end
-
-function Barrage.Cancel(Attacker: Model) end
 
 function Barrage.Caller(Attacker: Model, Data: { any })
 	local StaminaCost = Attacker:GetAttribute("SwordStaminaCost") * 4

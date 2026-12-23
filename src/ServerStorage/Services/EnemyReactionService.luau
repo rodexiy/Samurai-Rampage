@@ -127,13 +127,13 @@ function EnemyReactionService:DrawDefense(Character: Model, Defense: Defense)
 	Character:SetAttribute("BlockChance", math.round(Parry + Margin))
 end
 
-local function RaiseGuard(Character: Model, Parry: boolean)
+local function RaiseGuard(Character: Model, Parry: boolean): boolean
 	-- A guard already up has no parry window left: it is raised again.
 	if Parry then
 		PostureService:Block(Character, false)
 	end
 	if not PostureService:Block(Character, true, not Parry) then
-		return
+		return false
 	end
 
 	local Guard = (Guards[Character] or 0) + 1
@@ -143,6 +143,11 @@ local function RaiseGuard(Character: Model, Parry: boolean)
 			PostureService:Block(Character, false)
 		end
 	end)
+	return true
+end
+
+function EnemyReactionService:Parry(Character: Model): boolean
+	return RaiseGuard(Character, true)
 end
 
 -- A blow is about to land: parries it, blocks it or takes it, by the chances DrawDefense drew. False for

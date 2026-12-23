@@ -404,7 +404,8 @@ function InventoryService:RemoveItemFromPlayer(
 	ItemName: string,
 	_Amount: (number | string)?,
 	dontRemoveFromHotbar: boolean?,
-	StackId: string?
+	StackId: string?,
+	DeferUpdate: boolean?
 ): number
 	local Data = InventoryStackService:GetData(Player)
 	if not Data then
@@ -453,7 +454,9 @@ function InventoryService:RemoveItemFromPlayer(
 	end
 
 	StanceService:ValidateSelectedStance(Player)
-	self:UpdateUI(Player, true)
+	if not DeferUpdate then
+		self:UpdateUI(Player, true)
+	end
 	return Requested - Remaining
 end
 

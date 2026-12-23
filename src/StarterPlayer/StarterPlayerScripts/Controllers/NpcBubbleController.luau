@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
 local HyperText = require(ReplicatedStorage.Shared.Vendor.HyperText)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local SpeechText = require(ReplicatedStorage.Shared.Utils.SpeechText)
 
 -- The speech bubbles above village NPCs (and the player's own lines in a conversation): one bubble
 -- per speaker, built from ReplicatedStorage.Assets.UIS.NpcBubble, its line written by HyperText in
@@ -28,12 +29,6 @@ type Bubble = {
 local NAME_SCAN_SECONDS = 3
 -- Letters, apostrophes and the bytes of accented letters (Kyūzō), without the Japanese that may follow.
 local WORD_PATTERN = "[%a\xC3-\xC5][%a'\x80-\xBF\xC3-\xC5]*"
--- The bytes that start a kana, a kanji or a full-width sign (U+3000 and up).
-local JAPANESE_PATTERN = "[\xE3-\xE9]"
-local FIRST_WIDE_CODE = 0x2000
-local LATIN_WIDTH = 0.55
-local NO_LINE_START = "、。，．！？!?」』）)…ー〜ぁぃぅぇぉっゃゅょァィゥェォッャュョ　*"
-
 local Player = Players.LocalPlayer
 local Template = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("UIS"):WaitForChild("NpcBubble") :: BillboardGui
 
@@ -85,53 +80,10 @@ local function RefreshNames()
 	end
 end
 
--- Splits a line into what must stay together: a Latin word, or one Japanese character along with the
--- punctuation that may not start a line. Returns each piece with its width in full-width characters.
-local function SplitPieces(Message: string): { { Text: string, Width: number } }
-	local Pieces: { { Text: string, Width: number } } = {}
-	local WasLatin = false
-	for _, Code in utf8.codes(Message) do
-		local Letter = utf8.char(Code)
-		local IsLatin = Code < FIRST_WIDE_CODE
-		local Width = if IsLatin then LATIN_WIDTH else 1
-		local Last = Pieces[#Pieces]
-
-		if Last and ((IsLatin and WasLatin) or string.find(NO_LINE_START, Letter, 1, true)) then
-			Last.Text ..= Letter
-			Last.Width += Width
-		else
-			table.insert(Pieces, { Text = Letter, Width = Width })
-		end
-		WasLatin = IsLatin
-	end
-
-	return Pieces
-end
-
--- HyperText only breaks a line at a space, and Japanese has none: this puts the line breaks in.
-local function WrapJapanese(Message: string): string
-	if not string.find(Message, JAPANESE_PATTERN) then
-		return Message
-	end
-
-	local Limit = BubbleConfig.MaxWidth / BubbleConfig.TextSize - 1
-	local Wrapped, Width = "", 0
-	for _, Piece in SplitPieces(Message) do
-		if Width > 0 and Width + Piece.Width > Limit then
-			Wrapped ..= "\n"
-			Width = 0
-		end
-		Wrapped ..= Piece.Text
-		Width += Piece.Width
-	end
-
-	return Wrapped
-end
-
 -- Paints names and keywords in their colors; the tone's own tags wrap the whole line.
 local function Format(Message: string, Tone: BubbleConfig.Tone): string
 	-- HyperText reads every "<" as the start of a tag.
-	local Clean = WrapJapanese((Message:gsub("[<>]", "")))
+	local Clean = SpeechText.WrapJapanese((Message:gsub("[<>]", "")), BubbleConfig.MaxWidth / BubbleConfig.TextSize - 1)
 	local Painted = Clean:gsub(WORD_PATTERN, function(Word: string): string?
 		if Names[Word] then
 			return `<color={ToTag(BubbleConfig.NameHighlight)}><weight=bold>{Word}</weight></color>`

@@ -143,7 +143,8 @@ local function WatchSource(Player: Player, State: { [string]: any })
 end
 
 local function FaceSpeaker(NPC: Model, Conversation: Conversation)
-	if NPC:GetAttribute("RoutineActivity") == "Stationary" or NpcRoutineService:IsSleeping(NPC) or NpcRoutineService:IsSeated(NPC) then
+	local Activity = NPC:GetAttribute("RoutineActivity")
+	if Activity == "Stationary" or Activity == "Meditating" or NpcRoutineService:IsSleeping(NPC) or NpcRoutineService:IsSeated(NPC) then
 		return
 	end
 
@@ -233,7 +234,7 @@ end
 
 type NPCDialogDefinition = {
 	DisplayName: string,
-	BuildTree: ((Player) -> { [number]: any })?,
+	BuildTree: ((Player, Model?) -> { [number]: any })?,
 	SetHumanoidDisplayName: boolean?,
 }
 
@@ -385,7 +386,7 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	local Definition = Dialogs[NPC]
 	local Tree
 	if Definition and Definition.BuildTree then
-		Tree = Definition.BuildTree(Player)
+		Tree = Definition.BuildTree(Player, NPCModel)
 	elseif Definition then
 		local TreeIndex = self:GetDialogTree(Player, NPC)
 		Tree = TreeIndex and (Definition.Trees or Definition)[TreeIndex]

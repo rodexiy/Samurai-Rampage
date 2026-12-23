@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
 
 -- How village NPCs take a player's ego flaring up (EgoService) during a talk, a case or nearby. The
 -- gap between the player's power level and the NPC's ("Level", NpcChatterService) decides it:
@@ -46,6 +47,7 @@ local FreezeSeconds = 2.5
 local Reacted: { [Model]: { [Player]: number } } = {}
 
 local EgoService
+local LayerService
 local NpcChatterService
 local NpcJusticeService
 local NpcMemoryService
@@ -53,6 +55,7 @@ local NpcRoninService
 local NpcSocialService
 local NpcSpeechService
 local NpcTemperService
+local YagyuTrainingService
 
 local function IsAlive(Npc: Model): boolean
 	return Npc:IsDescendantOf(workspace) and not Npc:GetAttribute("Died") and not Npc:GetAttribute("Downed")
@@ -96,6 +99,28 @@ local function CanReact(Npc: Model, Player: Player): boolean
 	end
 	Times[Player] = Now
 	return true
+end
+
+local function CanYagyuReact(Yagyu: Model, Player: Player, Character: Model): boolean
+	return Player.Character == Character and IsAlive(Character) and IsAlive(Yagyu)
+		and Yagyu:GetAttribute("RoutineActivity") ~= "Sleeping"
+		and Distance(Yagyu, Character) <= EgoConfig.Radius and LayerService:CanInteract(Player, Yagyu)
+end
+
+local function ReactYagyu(Player: Player, Character: Model): Model?
+	local NPCs = workspace:FindFirstChild("NPCs")
+	local Yagyu = YagyuTrainingService:GetOpponent(Player) or (NPCs and NPCs:FindFirstChild("Yagyu"))
+	if not Yagyu or not Yagyu:IsA("Model") or not CanYagyuReact(Yagyu, Player, Character) then
+		return nil
+	end
+	if CanReact(Yagyu, Player) then
+		task.delay(ReplyDelay, function()
+			if CanYagyuReact(Yagyu, Player, Character) then
+				NpcSpeechService:Say(Yagyu, "You have a strong presence, but you still have a long way to go.", EgoConfig.Radius, true, "Calm")
+			end
+		end)
+	end
+	return Yagyu
 end
 
 -- A villager is always cowed: it drops its grudge, and runs or walks off after its nature.
@@ -212,10 +237,14 @@ end
 local function OnEgo(Player: Player, Character: Model)
 	local PlayerLevel = EgoService:GetLevel(Character)
 	local Skip: { [Model]: boolean } = {}
+	local Yagyu = ReactYagyu(Player, Character)
+	if Yagyu then
+		Skip[Yagyu] = true
+	end
 
 	local Npc, Companion = NpcSocialService:GetTalk(Player)
 	for _, Talker in { Npc, Companion } do
-		if Talker and NpcChatterService:GetRole(Talker) and Distance(Talker, Character) <= TalkRadius then
+		if Talker and not Skip[Talker] and NpcChatterService:GetRole(Talker) and Distance(Talker, Character) <= TalkRadius then
 			Skip[Talker] = true
 			task.spawn(React, Talker, Player, PlayerLevel, Talker == Npc)
 		end
@@ -241,6 +270,7 @@ end
 
 function NpcIntimidationService.KnitInit()
 	EgoService = Knit.GetService("EgoService")
+	LayerService = Knit.GetService("LayerService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
@@ -248,6 +278,7 @@ function NpcIntimidationService.KnitInit()
 	NpcSocialService = Knit.GetService("NpcSocialService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
+	YagyuTrainingService = Knit.GetService("YagyuTrainingService")
 end
 
 function NpcIntimidationService.KnitStart()

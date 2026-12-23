@@ -48,7 +48,7 @@ type Cast = {
 }
 
 local Casts: { [Model]: Cast } = {}
-local Interrupted = { "Died", "Downed", "Ragdoll", "PostureBreak" }
+local Interrupted = { "Died", "Downed", "Ragdoll", "PostureBreak", "Clashed" }
 
 local function GetAvailableRoot(Character: Model): BasePart?
 	local Root = Character.PrimaryPart

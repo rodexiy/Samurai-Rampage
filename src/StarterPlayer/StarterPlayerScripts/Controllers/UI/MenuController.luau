@@ -34,6 +34,11 @@ local SavedPromptEnabled: boolean?
 local CursorMenuOpen = false
 local BoundMenus: { [ScreenGui]: RBXScriptConnection } = {}
 
+local StandaloneMenuNames = {
+	MainMenu = true,
+	BackpackUpgrade = true,
+}
+
 local TemporaryMenuNames = {
 	PrivateServer = true,
 	TradingSign = true,
@@ -137,8 +142,8 @@ function MenuController:GetMenu(MenuName: string): ScreenGui?
 		MenuName = "MainMenu"
 	end
 
-	if MenuName == "MainMenu" then
-		return (PlayerGui:FindFirstChild("MainMenu") or Menus:FindFirstChild(MenuName)) :: ScreenGui?
+	if StandaloneMenuNames[MenuName] then
+		return (PlayerGui:FindFirstChild(MenuName) or Menus:FindFirstChild(MenuName)) :: ScreenGui?
 	end
 
 	return Menus:FindFirstChild(MenuName) :: ScreenGui?
@@ -327,9 +332,11 @@ function MenuController:CloseAllMenus()
 		end
 	end
 
-	local MainMenu = self:GetMenu("MainMenu")
-	if MainMenu then
-		MainMenu.Enabled = false
+	for Name in StandaloneMenuNames do
+		local Menu = self:GetMenu(Name)
+		if Menu then
+			Menu.Enabled = false
+		end
 	end
 end
 
@@ -420,16 +427,18 @@ function MenuController.KnitStart()
 	for _, Menu in Menus:GetChildren() do
 		BindMenu(Menu)
 	end
-	local MainMenu = MenuController:GetMenu("MainMenu")
-	if MainMenu then
-		BindMenu(MainMenu)
+	for Name in StandaloneMenuNames do
+		local Menu = MenuController:GetMenu(Name)
+		if Menu then
+			BindMenu(Menu)
+		end
 	end
 	Menus.ChildAdded:Connect(BindMenu)
 	Menus.ChildRemoved:Connect(UnbindMenu)
 	PlayerGui.ChildAdded:Connect(function(Child: Instance)
 		if IsStandaloneHud(Child) then
 			FocusHudGui(Child :: ScreenGui)
-		elseif Child.Name == "MainMenu" then
+		elseif StandaloneMenuNames[Child.Name] then
 			BindMenu(Child)
 		end
 	end)

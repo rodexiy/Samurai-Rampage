@@ -110,6 +110,13 @@ local function GetProgress(Player: Player): Progress?
 	return Data and Data.FirstMission
 end
 
+local function PublishShipwreckVisibility(Player: Player)
+	local Progress = GetProgress(Player)
+	local Visible = Progress ~= nil and Progress.Stage ~= "Complete" and GetAssets() ~= nil
+		and not PlaceService:IsTrading() and not PlaceService:IsHub() and not PlaceService:IsArena()
+	Player:SetAttribute("FirstMissionShipwreckVisible", Visible)
+end
+
 local function IsActive(Scene: Scene): boolean
 	return Scenes[Scene.Player] == Scene and Scene.Player.Parent == Players and Scene.Progress.Stage ~= "Complete"
 end
@@ -589,7 +596,7 @@ local function Loot(Scene: Scene, Supply: Supply)
 	ChangeStage(Scene, "Return")
 end
 
-local function CreateSupply(Scene: Scene, Crate: Model, Index: number, CrateCount: number)
+local function CreateSupply(Scene: Scene, Anchors: Folder, Crate: Model, Index: number, CrateCount: number)
 	local Anchor = Instance.new("Part")
 	Anchor.Name = "Supply" .. Index
 	Anchor.Size = Vector3.one
@@ -599,7 +606,7 @@ local function CreateSupply(Scene: Scene, Crate: Model, Index: number, CrateCoun
 	Anchor.CanCollide = false
 	Anchor.CanQuery = false
 	Anchor.CanTouch = false
-	Anchor.Parent = Crate
+	Anchor.Parent = Anchors
 	Mark(Anchor.Name, Anchor)
 
 	local Rewards: RewardAmounts = {}
@@ -612,6 +619,35 @@ local function CreateSupply(Scene: Scene, Crate: Model, Index: number, CrateCoun
 	AddPrompt(Scene, "Crate", Anchor, "Search crate", function()
 		Loot(Scene, Supply)
 	end, Anchor.Name)
+end
+
+local function CreateSupplyAnchors(Scene: Scene)
+	local Crates: { Model } = {}
+	for _, Item in ReplicatedStorage.Assets.Quests.Shipwreck:GetChildren() do
+		if Item:IsA("Model") then
+			table.insert(Crates, Item)
+		end
+	end
+	assert(#Crates > 0, "Shipwreck needs a crate model")
+	-- Keep each crate's saved loot tied to the same location across sessions.
+	table.sort(Crates, function(Left: Model, Right: Model): boolean
+		local A, B = Left:GetPivot().Position, Right:GetPivot().Position
+		if A.X ~= B.X then
+			return A.X < B.X
+		end
+		if A.Z ~= B.Z then
+			return A.Z < B.Z
+		end
+		return A.Y < B.Y
+	end)
+
+	local Anchors = Instance.new("Folder")
+	Anchors.Name = "FirstMissionSupplyAnchors"
+	LayerService:RegisterTemporaryEntity(Anchors, Scene.Layer)
+	for Index, Crate in Crates do
+		CreateSupply(Scene, Anchors, Crate, Index, #Crates)
+	end
+	Anchors.Parent = workspace
 end
 
 local function TalkToBandit(Scene: Scene)
@@ -677,6 +713,7 @@ local function Finish(Scene: Scene)
 	local Assets = GetAssets()
 	local NextQuest = Assets and Assets:GetAttribute("NextQuest")
 	Scene.Progress.Stage = "Complete"
+	PublishShipwreckVisibility(Player)
 	QuestService:CompleteQuest(Player, QUEST)
 	ObjectiveService:ClearObjective(Player, QUEST, true)
 	FirstMission:Cleanup(Player)
@@ -793,39 +830,7 @@ local function CreateScene(Scene: Scene, Assets: Folder)
 		end)
 	end
 
-	local Shipwreck = ReplicatedStorage.Assets.Quests.Shipwreck:Clone()
-	local Wreck = Instance.new("Model")
-	Wreck.Name = "FirstMissionShipwreck"
-	local Crates: { Model } = {}
-	for _, Item in Shipwreck:GetChildren() do
-		Item.Parent = Wreck
-		if Item:IsA("Model") then
-			table.insert(Crates, Item)
-		end
-	end
-	assert(#Crates > 0, "Shipwreck needs a crate model")
-	-- Keep each crate's saved loot tied to the same location across sessions.
-	table.sort(Crates, function(Left: Model, Right: Model): boolean
-		local A, B = Left:GetPivot().Position, Right:GetPivot().Position
-		if A.X ~= B.X then
-			return A.X < B.X
-		end
-		if A.Z ~= B.Z then
-			return A.Z < B.Z
-		end
-		return A.Y < B.Y
-	end)
-	for Index, Crate in Crates do
-		CreateSupply(Scene, Crate, Index, #Crates)
-	end
-	Shipwreck:Destroy()
-	for _, Child in Wreck:QueryDescendants("BasePart") do
-		local Part = Child :: BasePart
-		Part.Anchored = true
-		Part.CanCollide = false
-	end
-	LayerService:RegisterTemporaryEntity(Wreck, Scene.Layer)
-	Wreck.Parent = workspace
+	CreateSupplyAnchors(Scene)
 
 	local Progress = Scene.Progress
 	if Progress.Stage == "Loot" or Progress.Stage == "Return" then
@@ -964,6 +969,7 @@ function FirstMission:PrepareIntroWeapon(Player: Player)
 end
 
 function FirstMission:PrepareWakeUp(Player: Player)
+	PublishShipwreckVisibility(Player)
 	if self:UsesIntroWeapon(Player) then
 		EnsureScene(Player)
 	end
@@ -1014,6 +1020,7 @@ function FirstMission:GetSpawnCFrame(Player: Player): (CFrame?, boolean)
 end
 
 function FirstMission:CharacterReady(Player: Player)
+	PublishShipwreckVisibility(Player)
 	local Scene = Scenes[Player]
 	if not Scene or not Scene.Progress.Stage then
 		return

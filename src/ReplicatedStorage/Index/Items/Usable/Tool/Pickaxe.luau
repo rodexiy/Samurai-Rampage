@@ -8,7 +8,7 @@ return {
 
 	MaxStack = 1,
 	BlueprintRequired = true,
-	RecipeType = "Forge",
+	RecipeType = "Crafting",
 	CraftingRequirements = {
 		{ { Stone = 4 } },
 		{ { WoodLog = 3 } },

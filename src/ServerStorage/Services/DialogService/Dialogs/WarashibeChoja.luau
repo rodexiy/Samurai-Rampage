@@ -1,10 +1,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local BackpackUpgradeService = Knit.GetService("BackpackUpgradeService")
 local TrinketService = Knit.GetService("TrinketService")
 
 local NPCName = "Warashibe Choja"
 
-local function BuildTree(): { [number]: any }
+local function BuildTree(_Player: Player, Merchant: Model?): { [number]: any }
 	local Offer
 
 	local function RequestOffer(Seller: Player): number
@@ -18,6 +19,12 @@ local function BuildTree(): { [number]: any }
 			npcText = "I collect trinkets from all over Mibu.",
 			answers = {
 				{ text = "Sell all trinkets", nextDialog = RequestOffer },
+				{
+					text = "Upgrade Bag",
+					callback = function(Player: Player)
+						BackpackUpgradeService:Open(Player, Merchant)
+					end,
+				},
 				{ text = "Maybe later." },
 			},
 		},

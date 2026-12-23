@@ -104,8 +104,9 @@ function RewardService:GiveRewards(Character: Model, Position: Vector3)
 		end
 		local Exp = MobData.Rewards.Exp
 
-		for _ in MobData.Rewards.Items or {} do
-			local ItemName, Amount = RewardService:GetRandomRewardFromWeight(MobData.Rewards.Items or {})
+		local Items = MobData.Rewards.Items or {}
+		for _ = 1, MobData.Rewards.ItemRolls or #Items do
+			local ItemName, Amount = RewardService:GetRandomRewardFromWeight(Items)
 			if ItemName == "Nothing" then
 				continue
 			end

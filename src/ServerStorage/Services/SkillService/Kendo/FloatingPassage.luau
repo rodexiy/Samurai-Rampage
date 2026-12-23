@@ -1,33 +1,47 @@
 local FloatingPassage = {}
 
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
 
 local DebounceService = Knit.GetService("DebounceService")
-local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 local SkillService = Knit.GetService("SkillService")
 local AnimationService = Knit.GetService("AnimationService")
 local RenderService = Knit.GetService("RenderService")
 local HitboxService = Knit.GetService("HitboxService")
 local HitService = Knit.GetService("HitService")
 local LagCompensationService = Knit.GetService("LagCompensationService")
-local TweenService = game:GetService("TweenService")
 local WeaponService = Knit.GetService("WeaponService")
 local SoundEffectService = Knit.GetService("SoundEffectService")
 local StaminaService = Knit.GetService("StaminaService")
 local SkillTreeService = Knit.GetService("SkillTreeService")
 local DamageService = Knit.GetService("DamageService")
-local MobService = Knit.GetService("MobService")
 
-local GetModelMass = require(game.ReplicatedStorage.Shared.Utils.GetModelMass)
+local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 
-local Validate = require(game.ReplicatedStorage.Shared.Validate)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 local Debounce = 25
 local Speed = 0.5
 
-local Assets = game.ReplicatedStorage.Assets.VFX.Skills.Kendo.FloatingPassage
+local Assets = ReplicatedStorage.Assets.VFX.Skills.Kendo.FloatingPassage
+type Cast = { Animation: AnimationTrack, UnlockAttack: () -> () }
+local Casts: { [Model]: Cast } = setmetatable({}, { __mode = "k" }) :: any
 
-function ChangeColor(CharacterToRender, VFX)
+local function FinishCast(Attacker: Model, Active: Cast)
+	if Casts[Attacker] ~= Active then
+		return
+	end
+	Casts[Attacker] = nil
+	if Attacker:IsDescendantOf(workspace) then
+		Active.UnlockAttack()
+		WeaponService:SwordTrailsEnabled(Attacker, false)
+		SkillService:SetSkillData(Attacker, "FloatingPassage", nil)
+	end
+end
+
+local function ChangeColor(CharacterToRender: Model, VFX: BasePart)
 	for _, Particle in VFX:GetDescendants() do
 		if Particle:IsA("ParticleEmitter") then
 			if CharacterToRender:GetAttribute("SwordOnFire") then
@@ -45,32 +59,43 @@ end
 function FloatingPassage.Charge(Attacker: Model, Data: { any })
 	SkillService:SetSkillData(Attacker, "FloatingPassage", "Charge")
 
-	local Animation: AnimationTrack = AnimationService:PlayAnimation(Attacker, "FloatingPassageRelease")
+	local Animation = AnimationService:PlayAnimation(Attacker, "FloatingPassageRelease") :: AnimationTrack?
+	if not Animation then
+		FloatingPassage.Cancel(Attacker)
+		return
+	end
+	local Active: Cast = {
+		Animation = Animation,
+		UnlockAttack = DebounceService:AddDebounce(Attacker, "UsingSkillCantAttack", 2.5),
+	}
+	Casts[Attacker] = Active
+	Animation.Stopped:Once(function()
+		FinishCast(Attacker, Active)
+	end)
 	Animation.Priority = Enum.AnimationPriority.Action4
 	Animation:AdjustSpeed(Speed)
 
 	RenderService:RenderNearby("Combat", "Kanji", { Character = Attacker })
-	DebounceService:AddDebounce(Attacker, "UsingSkillCantAttack", 2.5)
 	task.wait(0.25)
 
-	if SkillService:GetSkillState(Attacker, "FloatingPassage") ~= "Charge" then
-		FloatingPassage.Cancel(Attacker)
+	if Casts[Attacker] ~= Active or not Attacker:IsDescendantOf(workspace) then
 		return
 	end
 
-	FloatingPassage.Release(Attacker, Data)
+	FloatingPassage.Release(Attacker, Data, Active)
 end
 
-function FloatingPassage.Release(Attacker: Model, Data: { any })
-	SkillService:SetSkillData(Attacker, "FloatingPassage", "Release")
-	WeaponService:SwordTrailsEnabled(Attacker, true)
-	local Animation = AnimationService:GetAnimationFind(Attacker, "FloatingPassageRelease")
-	if not Animation or not Animation.IsPlaying then
+function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
+	local Animation = Active.Animation
+	local RootPart = Attacker.PrimaryPart
+	if not Animation.IsPlaying or not RootPart then
 		FloatingPassage.Cancel(Attacker)
 		return
 	end
-	local RootPart = Attacker:FindFirstChild("HumanoidRootPart")
-	local VFX = Assets.FloatingPassage:Clone()
+	SkillService:SetSkillData(Attacker, "FloatingPassage", "Release")
+	WeaponService:SwordTrailsEnabled(Attacker, true)
+
+	local VFX = Assets.FloatingPassage:Clone() :: BasePart
 	VFX:PivotTo(
 		RootPart:GetPivot() * CFrame.new(-0.126, -0.562, -2.254) * CFrame.Angles(0, math.rad(-180), math.rad(-15.14))
 	)
@@ -82,7 +107,7 @@ function FloatingPassage.Release(Attacker: Model, Data: { any })
 	local Current = 1
 	VFX.Parent = workspace.VFX
 	Animation:GetMarkerReachedSignal("StartHitbox"):Connect(function(duration)
-		if Attacker:GetAttribute("PostureBreak") or Attacker:GetAttribute("Ragdoll") then
+		if Attacker:GetAttribute("PostureBreak") or Attacker:GetAttribute("Ragdoll") or Attacker:GetAttribute("Clashed") then
 			FloatingPassage.Cancel(Attacker)
 			return
 		end
@@ -114,9 +139,12 @@ function FloatingPassage.Release(Attacker: Model, Data: { any })
 		local Swing = SoundEffectService:CustomSwordWoosh(Attacker, "M1")
 		SoundEffectService:AddPitchEffect(Swing, 0.9, 1.1)
 		local HeavyDeflect = SkillTreeService:IsSkillUnlocked(Attacker, "Heavy Deflect")
-		local function Hitted(Character, hit)
+		local function Hitted(Character: Model)
 			local Damage = DamageService:CalculateDamage(Attacker, Character, 5 + Current, { "Weapon" })
 			task.delay(LagCompensationService:GetCompensation(Character), function()
+				if Casts[Attacker] ~= Active then
+					return
+				end
 				HitService:NormalHit(
 					Character,
 					Attacker,
@@ -126,6 +154,9 @@ function FloatingPassage.Release(Attacker: Model, Data: { any })
 			end)
 		end
 		task.wait(0.1)
+		if not RootPart:IsDescendantOf(workspace) or Attacker:GetAttribute("Clashed") or not Animation.IsPlaying then
+			return
+		end
 		if Current == 5 or Current == 6 then
 			HitboxService:CreatePartHitbox(Attacker, {
 				Size = Vector3.new(15, 5.5, 13.5),
@@ -142,17 +173,18 @@ function FloatingPassage.Release(Attacker: Model, Data: { any })
 			)
 		end
 	end)
-	Animation.Ended:Connect(function()
-		WeaponService:SwordTrailsEnabled(Attacker, false)
-		SkillService:SetSkillData(Attacker, "FloatingPassage", nil)
-	end)
 	Debris:AddItem(VFX, 3)
 end
 
-function FloatingPassage.Cancel(Attacker)
+function FloatingPassage.Cancel(Attacker: Model)
 	DebounceService:RemoveDebounce(Attacker, "FloatingPassageDebounce")
-	DebounceService:RemoveDebounce(Attacker, "UsingSkillCantAttack")
-	AnimationService:StopAnimationFind(Attacker, "FloatingPassageRelease")
+	local Active = Casts[Attacker]
+	if Active then
+		FinishCast(Attacker, Active)
+		Active.Animation:Stop()
+	else
+		SkillService:SetSkillData(Attacker, "FloatingPassage", nil)
+	end
 end
 
 function FloatingPassage.Caller(Attacker: Model, Data: { any })

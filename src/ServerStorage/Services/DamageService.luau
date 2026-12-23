@@ -23,6 +23,7 @@ local TalentService
 local LayerService
 local QuestService
 local FirstMission
+local YagyuTrainingService
 
 function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
 	local Event = DamageApplied or Instance.new("BindableEvent")
@@ -31,6 +32,9 @@ function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScript
 end
 
 function DamageService:CanDamage(Character: Model, Attacker: Model?): boolean
+	if not YagyuTrainingService:AllowsDamage(Character, Attacker) then
+		return false
+	end
 	if Attacker and (not LayerService:CanInteract(Attacker, Character) or QuestService:BlocksPlayerDamage(Character, Attacker)) then
 		return false
 	end
@@ -87,6 +91,8 @@ function DamageService:CalculateDamage(
 ): number
 	local TotalStrength = 0
 	local TotalResistance = 0
+	-- Yagyu's training attacks scale to the student's maximum health and bypass level-based resistance.
+	local DefendingEnemy = if Attacker:GetAttribute("YagyuTrainingFighter") then nil else Enemy
 	for _, Multiplier in Multipliers do
 		local NodeIncrease = 0
 		if Multiplier == "Artifact" then
@@ -103,10 +109,10 @@ function DamageService:CalculateDamage(
 
 		BaseDamage += NodeIncrease
 
-		local Resistance = if Enemy then DamageService:GetMultiplierTotalFromEquipments(Enemy, Multiplier .. "Resistance") else 0
+		local Resistance = if DefendingEnemy then DamageService:GetMultiplierTotalFromEquipments(DefendingEnemy, Multiplier .. "Resistance") else 0
 		local Strength = DamageService:GetMultiplierTotalFromEquipments(Attacker, Multiplier .. "Strength")
-		if Multiplier == "Weapon" and Enemy then
-			Resistance += StatService:GetLevel(Enemy, "Resistance") * Progression.Bonuses.Resistance.WeaponResistance
+		if Multiplier == "Weapon" and DefendingEnemy then
+			Resistance += StatService:GetLevel(DefendingEnemy, "Resistance") * Progression.Bonuses.Resistance.WeaponResistance
 		elseif Multiplier == "Artifact" then
 			Strength += StatService:GetLevel(Attacker, "Spirit") * Progression.Bonuses.Spirit.ArtifactStrength
 		end
@@ -178,6 +184,11 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 	end
 
 	if IntroCutsceneService:TryInterceptHit(Character, Amount, Attacker) then
+		return
+	end
+
+	Amount = YagyuTrainingService:AdjustDamage(Character, Amount)
+	if Amount <= 0 then
 		return
 	end
 
@@ -257,6 +268,7 @@ function DamageService.KnitInit()
 	TalentService = Knit.GetService("TalentService")
 	LayerService = Knit.GetService("LayerService")
 	QuestService = Knit.GetService("QuestService")
+	YagyuTrainingService = Knit.GetService("YagyuTrainingService")
 	FirstMission = QuestService:GetQuestData("FirstMission")
 end
 

@@ -19,7 +19,7 @@ local Regions: { [string]: RegionConfig } = {
 			{ Name = "Tetsu", Weight = 125, Amount = { 1, 3 } },
 			{ Name = "Cloth", Weight = 175, Amount = { 1, 1 } },
 			{ Name = "StrongRope", Weight = 100, Amount = { 1, 1 } },
-			{ Name = "PlantFiber", Weight = 150, Amount = { 1, 2 } },
+			{ Name = "PlantFiber", Weight = 140, Amount = { 1, 2 } },
 			{ Name = "RicePaper", Weight = 75, Amount = { 1, 2 } },
 
 			-- More valuable trinkets have lower weights.
@@ -38,6 +38,7 @@ local Regions: { [string]: RegionConfig } = {
 			{ Name = "NobunagaTsuba", Weight = 10, Amount = { 1, 1 } },
 
 			{ Name = "WhiteOniMask", Weight = 5, Amount = { 1, 1 } },
+			{ Name = "ReinforcedBagBlueprint", Weight = 10, Amount = { 1, 1 } },
 		},
 	},
 }

@@ -1,5 +1,4 @@
 local CollectionService = game:GetService("CollectionService")
-local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -7,7 +6,10 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
+local HyperText = require(ReplicatedStorage.Shared.Vendor.HyperText)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local SpeechText = require(ReplicatedStorage.Shared.Utils.SpeechText)
 
 local DialogController = Knit.CreateController({ Name = "DialogController" })
 
@@ -33,11 +35,12 @@ type DialogState = {
 	Answers: { DialogAnswer },
 	IntimidationAnswer: DialogAnswer?,
 	EndConversationAnswer: DialogAnswer?,
-	AnswerPage: number,
+	FirstAnswerIndex: number,
 	Answering: boolean,
 	AnswersReady: boolean,
 	Closing: boolean,
 	SkipTyping: boolean,
+	Typing: boolean,
 	Tweens: { Tween },
 	Prompt: ProximityPrompt?,
 	DistanceConnection: RBXScriptConnection?,
@@ -45,7 +48,6 @@ type DialogState = {
 
 local Player = Players.LocalPlayer
 local MAX_DIALOG_DISTANCE = 12
-local TYPEWRITER_DELAY = { [","] = 0.1, ["."] = 0.25, ["-"] = 0.1 }
 local WAVES_ENTRANCE = TweenInfo.new(0.68, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local TEXT_ENTRANCE = TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.08)
 local WAVES_EXIT = TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
@@ -69,17 +71,18 @@ local TextContainer: Frame
 local WavesPosition: UDim2
 local HolderPosition: UDim2
 local DialogText: TextLabel
+local DialogWriter: HyperText.classType
+local MaxTextSize: number
 local NPCNameLabel: TextLabel
 local Answer1: ImageButton
 local Answer2: ImageButton
-local Answer1Label: TextLabel
-local Answer2Label: TextLabel
 local Intimidate: ImageButton
 local EndConversation: ImageButton
 local AnswerButtons: { ImageButton }
+local ReplyButtons: { ImageButton }
+local ReplyLabels: { TextLabel }
 local AnswerPositions: { [ImageButton]: UDim2 } = {}
 local ActiveDialog: DialogState?
-local TypewriterSound: Sound
 
 local function TweenPosition(State: DialogState, Object: GuiObject, Position: UDim2, Info: TweenInfo): Tween
 	local Tween = TweenService:Create(Object, Info, { Position = Position })
@@ -237,6 +240,8 @@ local function FinishDialog(NotifyServer: boolean?)
 	ActiveDialog = nil
 	DialogueUI.Enabled = false
 	CancelTweens(State)
+	DialogWriter:Clear(true)
+	DialogText.Text = ""
 	HideAnswers()
 	WavesFrame.Position = WavesPosition
 	Holder.Position = HolderPosition
@@ -280,6 +285,9 @@ local function EndDialog(NotifyServer: boolean?, Immediately: boolean?)
 
 	State.Closing = true
 	State.AnswersReady = false
+	if State.Typing then
+		DialogWriter:PauseRender()
+	end
 	if State.DistanceConnection then
 		State.DistanceConnection:Disconnect()
 		State.DistanceConnection = nil
@@ -297,44 +305,70 @@ local function EndDialog(NotifyServer: boolean?, Immediately: boolean?)
 end
 
 local function TypeDialogText(State: DialogState, Body: DialogBody)
-	if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
+	local function IsCurrent(): boolean
+		return ActiveDialog == State and not State.Closing and State.Body == Body
+	end
+	if not IsCurrent() then
 		return
 	end
 
-	local Text = DialogText.Text
-	local Graphemes = 0
-	for FirstByte, LastByte in utf8.graphemes(Text) do
-		if ActiveDialog ~= State or State.Closing or State.Body ~= Body then
+	local Text = LocalizationController:Translate(Body.npcText or "")
+	if Text == "" then
+		return
+	end
+	local Bounds = DialogText.AbsoluteSize
+	if Bounds.X <= 0 or Bounds.Y <= 0 then
+		DialogText.Text = Text
+		return
+	end
+
+	local Message = Text:gsub('<font color="rgb%(([0-9, ]+)%)">(.-)</font>', function(Color: string, Inner: string): string
+		return `<color={Color:gsub(" ", "")}>{Inner}</color>`
+	end)
+	local Tone = BubbleConfig.Tones.Calm
+	local HasMarkup = Message:find("<", 1, true) ~= nil
+	local Markup = ""
+	local Size = math.min(MaxTextSize, math.floor(Bounds.Y))
+	while Size > 0 do
+		local Wrapped = if HasMarkup then Message else SpeechText.WrapJapanese(Message, Bounds.X / Size - 1)
+		Markup = `<size={Size}>{Tone.Open}{Wrapped}{Tone.Close}</size>`
+		DialogWriter:Render(Markup, true, true, true)
+		if not IsCurrent() then
 			return
 		end
-		if State.SkipTyping then
+		local Measured = DialogWriter:GetConstructionSize()
+		if Measured and Measured.X <= Bounds.X and Measured.Y <= Bounds.Y then
 			break
 		end
-
-		Graphemes += 1
-		DialogText.MaxVisibleGraphemes = Graphemes
-		SoundService:PlayLocalSound(TypewriterSound)
-		task.wait(TYPEWRITER_DELAY[string.sub(Text, FirstByte, LastByte)] or 0.005)
+		Size = if Measured and Measured.Y > 0 then math.min(Size - 1, math.floor(Size * Bounds.Y / Measured.Y)) else 0
+	end
+	if Size < 1 then
+		DialogText.Text = Text
+		return
 	end
 
-	if ActiveDialog == State and not State.Closing and State.Body == Body then
-		DialogText.MaxVisibleGraphemes = -1
-	end
+	local Interval = if State.SkipTyping then 0 else Tone.Interval
+	State.Typing = true
+	DialogWriter:Render(`<interval={Interval}>{Markup}`, true)
+	State.Typing = false
+end
+
+local function GetAnswerSlots(State: DialogState): number
+	return if State.IntimidationAnswer then 2 else 3
 end
 
 local function RenderAnswers(State: DialogState)
-	local First = State.Answers[State.AnswerPage]
-	local Second = State.Answers[2]
-	local HasMore = #State.Answers > 2
-
-	Answer1.Visible = First ~= nil
-	if First then
-		Answer1Label.Text = First.text or ""
-	end
-
-	Answer2.Visible = Second ~= nil
-	if Second then
-		Answer2Label.Text = if HasMore then "More options" else Second.text or ""
+	local Slots = GetAnswerSlots(State)
+	local HasMore = #State.Answers > Slots
+	Intimidate.Visible = State.IntimidationAnswer ~= nil
+	for Slot, Button in ReplyButtons do
+		local IsMore = HasMore and Slot == Slots
+		local Answer = State.Answers[State.FirstAnswerIndex + Slot - 1]
+		Button.Visible = Slot <= Slots and (IsMore or Answer ~= nil)
+		if Button.Visible then
+			ReplyLabels[Slot].Text = LocalizationController:Translate(if IsMore then "More options" else (Answer and Answer.text) or "")
+		end
+		Button.Interactable = State.AnswersReady and Button.Visible
 	end
 end
 
@@ -346,7 +380,6 @@ end
 
 local function RevealAnswers(State: DialogState, Body: DialogBody)
 	RenderAnswers(State)
-	Intimidate.Visible = State.IntimidationAnswer ~= nil or Body.target == nil
 	EndConversation.Visible = true
 
 	local LastTween: Tween?
@@ -369,7 +402,7 @@ local function RevealAnswers(State: DialogState, Body: DialogBody)
 	table.clear(State.Tweens)
 	State.AnswersReady = true
 	for _, Button in AnswerButtons do
-		Button.Interactable = Button.Visible and (Button ~= Intimidate or State.IntimidationAnswer ~= nil)
+		Button.Interactable = Button.Visible
 	end
 end
 
@@ -399,9 +432,10 @@ end
 
 local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tween?)
 	State.Body = Body
-	State.AnswerPage = 1
+	State.FirstAnswerIndex = 1
 	State.AnswersReady = false
 	State.SkipTyping = false
+	State.Typing = false
 	State.IntimidationAnswer = nil
 	State.EndConversationAnswer = nil
 	table.clear(State.Answers)
@@ -425,8 +459,8 @@ local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tw
 	end
 
 	NPCNameLabel.Text = Body.npcName or ""
-	DialogText.MaxVisibleGraphemes = 0
-	DialogText.Text = LocalizationController:Translate(Body.npcText or "")
+	DialogWriter:Clear(true)
+	DialogText.Text = ""
 	task.spawn(function()
 		if Entrance then
 			Entrance.Completed:Wait()
@@ -475,11 +509,12 @@ local function StartDialog(Body: DialogBody)
 	local State: DialogState = {
 		Body = Body,
 		Answers = {},
-		AnswerPage = 1,
+		FirstAnswerIndex = 1,
 		Answering = false,
 		AnswersReady = false,
 		Closing = false,
 		SkipTyping = false,
+		Typing = false,
 		Tweens = {},
 	}
 	ActiveDialog = State
@@ -519,14 +554,38 @@ function DialogController.KnitStart()
 	TextContainer = Holder:WaitForChild("Text") :: Frame
 	NPCNameLabel = NPCHeader:WaitForChild("NPCName") :: TextLabel
 	DialogText = TextContainer:WaitForChild("TextLabel") :: TextLabel
+	DialogText.Text = ""
+	DialogText:SetAttribute("NoTranslate", true)
+	local TextLimit = DialogText:FindFirstChildWhichIsA("UITextSizeConstraint")
+	MaxTextSize = if TextLimit then math.min(TextLimit.MaxTextSize, 100) else DialogText.TextSize
+	local Markups = HyperText.newMarkups()
+	Markups.font.value = DialogText.FontFace.Family
+	Markups.weight.value = DialogText.FontFace.Weight
+	Markups.color.value = DialogText.TextColor3
+	Markups.ZIndex.value = DialogText.ZIndex
+	local Stroke = DialogText:FindFirstChildWhichIsA("UIStroke")
+	if Stroke and Stroke.Enabled then
+		Markups.stroke.value = true
+		Markups.stroke.attributes.color = Stroke.Color
+		Markups.stroke.attributes.thickness = Stroke.Thickness
+		Markups.stroke.attributes.trans = Stroke.Transparency
+	end
+	local TypewriterSound = SoundService.SoundServicePackage.UI.Dialog.DialogTypewriter :: Sound
+	Markups.soundId.value = TypewriterSound.SoundId
+	Markups.soundId.attributes.volume = 0.25
+	DialogWriter = HyperText.new(DialogText, Markups)
 
 	Answer1 = Holder:WaitForChild("Answer1") :: ImageButton
 	Answer2 = Holder:WaitForChild("Answer2") :: ImageButton
-	Answer1Label = Answer1:WaitForChild("TextLabel") :: TextLabel
-	Answer2Label = Answer2:WaitForChild("TextLabel") :: TextLabel
+	local Answer3 = Holder:WaitForChild("Answer3") :: ImageButton
 	Intimidate = Holder:WaitForChild("Intimidate") :: ImageButton
 	EndConversation = Holder:WaitForChild("EndConversation") :: ImageButton
-	AnswerButtons = { Intimidate, EndConversation, Answer1, Answer2 }
+	ReplyButtons = { Answer1, Answer2, Answer3 }
+	ReplyLabels = {}
+	for Slot, Button in ReplyButtons do
+		ReplyLabels[Slot] = Button:WaitForChild("TextLabel") :: TextLabel
+	end
+	AnswerButtons = { Intimidate, Answer3, EndConversation, Answer1, Answer2 }
 	WavesPosition = WavesFrame.Position
 	HolderPosition = Holder.Position
 	for _, Button in AnswerButtons do
@@ -537,38 +596,29 @@ function DialogController.KnitStart()
 	HideAnswers()
 	BindWaveAnimation(WavesFrame)
 
-	TypewriterSound = SoundService.SoundServicePackage.UI.Dialog.DialogTypewriter:Clone()
-	TypewriterSound.Volume = 0.25
-	TypewriterSound.Parent = SoundService
-	task.spawn(function()
-		ContentProvider:PreloadAsync({ TypewriterSound })
-	end)
-
 	DialogService = Knit.GetService("DialogService")
 	HotbarController = Knit.GetController("HotbarController")
 	LocalizationController = Knit.GetController("LocalizationController")
 	CameraController = Knit.GetController("CameraController")
 	MenuController = Knit.GetController("MenuController")
 
-	Answer1.Activated:Connect(function()
-		local State = ActiveDialog
-		if State then
-			ChooseAnswer(State, State.Answers[State.AnswerPage])
-		end
-	end)
-	Answer2.Activated:Connect(function()
-		local State = ActiveDialog
-		if not State or State.Answering or not State.AnswersReady then
-			return
-		end
+	for Slot, Button in ReplyButtons do
+		Button.Activated:Connect(function()
+			local State = ActiveDialog
+			if not State or State.Answering or not State.AnswersReady or not Button.Visible then
+				return
+			end
 
-		if #State.Answers > 2 then
-			State.AnswerPage = State.AnswerPage % #State.Answers + 1
-			RenderAnswers(State)
-		else
-			ChooseAnswer(State, State.Answers[2])
-		end
-	end)
+			local Slots = GetAnswerSlots(State)
+			if Slot == Slots and #State.Answers > Slots then
+				local NextIndex = State.FirstAnswerIndex + Slots - 1
+				State.FirstAnswerIndex = if NextIndex <= #State.Answers then NextIndex else 1
+				RenderAnswers(State)
+			else
+				ChooseAnswer(State, State.Answers[State.FirstAnswerIndex + Slot - 1])
+			end
+		end)
+	end
 	Intimidate.Activated:Connect(function()
 		local State = ActiveDialog
 		if State then
@@ -591,6 +641,9 @@ function DialogController.KnitStart()
 	Player:GetMouse().Button1Down:Connect(function()
 		if ActiveDialog then
 			ActiveDialog.SkipTyping = true
+			if ActiveDialog.Typing and not ActiveDialog.Closing then
+				DialogWriter:CompleteRender()
+			end
 		end
 	end)
 	Player.CharacterRemoving:Connect(function()

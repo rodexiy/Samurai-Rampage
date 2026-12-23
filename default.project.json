@@ -10,6 +10,19 @@
           "$className": "Folder",
           "$ignoreUnknownInstances": true
         },
+        "Tools": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Leather": {
+            "$path": "assets/items/Leather.rbxm"
+          },
+          "ReinforcedLeather": {
+            "$path": "assets/items/ReinforcedLeather.rbxm"
+          },
+          "ReinforcedBagBlueprint": {
+            "$path": "assets/items/ReinforcedBagBlueprint.rbxm"
+          }
+        },
         "AnimalSpawnZones": {
           "$className": "Folder",
           "$ignoreUnknownInstances": true

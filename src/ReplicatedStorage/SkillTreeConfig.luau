@@ -1,7 +1,7 @@
 local Config = {
 	Version = 1,
 	Names = { "Strength", "Resistance", "Vitality", "Agility", "Dexterity" },
-	StarterSkills = { "Up Slash", "Barrage", "Floating Passage" },
+	StarterSkills = { "Up Slash" },
 	LegacyPermanentSkills = {
 		"Oni Health Recovery", "Lightning Dash", "Heavens Recall", "Grapple",
 		"Up Slash Block Break", "Longer Barrage", "Heavy Deflect",

@@ -42,7 +42,7 @@ local function IsCurrent(Routine: Routine, Revision: number): boolean
 	return not Routine.Paused and Routine.Revision == Revision and Routine.Character:IsDescendantOf(workspace)
 end
 
-local function SetRoutineAnimation(Character: Model, Activity: string, Animation: string?, Looped: boolean?, Speed: number?)
+function NpcRoutineService:SetAnimation(Character: Model, Activity: string, Animation: string?, Looped: boolean?, Speed: number?)
 	Character:SetAttribute("RoutineActivity", Activity)
 	Character:SetAttribute("RoutineAnimationLooped", Looped)
 	Character:SetAttribute("RoutineAnimationSpeed", Speed)
@@ -52,7 +52,7 @@ end
 
 local function SetActivity(Routine: Routine, Activity: string)
 	local Animations = Routine.Definition.Animations
-	SetRoutineAnimation(Routine.Character, Activity, Animations and Animations[Activity])
+	NpcRoutineService:SetAnimation(Routine.Character, Activity, Animations and Animations[Activity])
 end
 
 local function Visit(Routine: Routine, Revision: number, Stop: CFrame, Activity: string, FaceMarker: boolean): boolean
@@ -138,7 +138,7 @@ local function LeaveSeat(Routine: Routine, Revision: number): boolean
 		return true
 	end
 
-	SetRoutineAnimation(Character, "StandingUp", Seat.Start.AnimationId, false, -1)
+	NpcRoutineService:SetAnimation(Character, "StandingUp", Seat.Start.AnimationId, false, -1)
 	task.wait(Seat.Duration)
 	if not IsCurrent(Routine, Revision) then
 		return false
@@ -179,7 +179,7 @@ local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
 				return IsCurrent(Routine, Revision) and Visit(Routine, Revision, Frame, Activity, FaceMarker)
 			end,
 			Animate = function(Activity: string, Animation: string?, Looped: boolean?)
-				SetRoutineAnimation(Routine.Character, Activity, Animation, Looped)
+				NpcRoutineService:SetAnimation(Routine.Character, Activity, Animation, Looped)
 			end,
 		})
 		return
@@ -206,10 +206,10 @@ local function RunStage(Routine: Routine, Revision: number, Stage: Stage)
 	if Sitting and Root then
 		Routine.Seat = Sitting
 		Root.Anchored = true
-		SetRoutineAnimation(Routine.Character, "SittingDown", Sitting.Start.AnimationId, false)
+		NpcRoutineService:SetAnimation(Routine.Character, "SittingDown", Sitting.Start.AnimationId, false)
 		task.delay(Sitting.Duration, function()
 			if IsCurrent(Routine, Revision) then
-				SetRoutineAnimation(Routine.Character, Definition.Activity, Sitting.Loop.AnimationId)
+				NpcRoutineService:SetAnimation(Routine.Character, Definition.Activity, Sitting.Loop.AnimationId)
 			end
 		end)
 	end
@@ -288,6 +288,18 @@ end
 function NpcRoutineService:IsSeated(Character: Model): boolean
 	local Routine = Routines[Character]
 	return Routine ~= nil and Routine.Seat ~= nil
+end
+
+function NpcRoutineService:GetActivityStop(Character: Model, Activity: string): CFrame?
+	local Routine = Routines[Character]
+	if Routine then
+		for _, Stage in Routine.Stages do
+			if Stage.Definition.Activity == Activity then
+				return Stage.Stops[1]
+			end
+		end
+	end
+	return nil
 end
 
 function NpcRoutineService:SetDialogPaused(Character: Model, Paused: boolean)
@@ -382,7 +394,7 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 		Character.PrimaryPart = Root
 		Root.Anchored = true
 		Humanoid.AutoRotate = false
-		SetRoutineAnimation(Character, "Stationary", Definition)
+		NpcRoutineService:SetAnimation(Character, "Stationary", Definition)
 		CharacterService:PrepareNpc(Character)
 		return true
 	end
