@@ -162,7 +162,7 @@ return {
 	["A scar on his lip? So he is still alive. Thank {N} for me. I will sleep lightly."] = "唇に傷……まだ生きていたか。{N}に礼を言ってくれ。今夜は眠りを浅くしておこう。",
 	["We lose men at night, {Sir}. What they learned in the barracks is not enough."] = "夜になると仲間が死ぬ、{Sir}。屯所で習った剣では足りん。",
 	["Master Yagyu teaches {Direction} of here. Put this letter in his hands."] = "柳生先生がここから{Direction}で教えている。この手紙を手渡してくれ。",
-	["Master Yagyu,\n\nMy men know how to strike, but not how to wait. On the night road, that gets them killed.\n\nCome and teach them your counter, even for a single morning. The Shinsengumi will not forget it."] = "柳生先生\n\n部下は打つことは知っていても、待つことを知りません。夜の街道では、それが命取りになります。\n\n一朝だけでも、先生の返し技を教えてやってください。新選組はこの恩を忘れません。",
+	["Master Yagyu,\n\nMy men know how to strike, but not how to wait. On the night road, that gets them killed.\n\nCome and teach them your counter, even for a single morning. The Doshin will not forget it."] = "柳生先生\n\n部下は打つことは知っていても、待つことを知りません。夜の街道では、それが命取りになります。\n\n一朝だけでも、先生の返し技を教えてやってください。同心はこの恩を忘れません。",
 	["One morning will not save them. Ten might. Tell {N} I will come."] = "一朝では救えん。十朝なら、あるいは。{N}に、行くと伝えてくれ。",
 	["My father's sickle broke in the field, {Sir}, and the harvest will not wait."] = "父の鎌が畑で折れたんです、{Sir}。刈り入れは待ってくれません。",
 	["Kotetsu's forge is {Direction} of here. Would you take him this letter?"] = "コテツさんの鍛冶場はここから{Direction}です。この手紙を届けてもらえませんか？",

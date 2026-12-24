@@ -70,7 +70,7 @@ local Conversations: { Conversation } = {
 			{ "A", "{Someone} hasn't come back from the mountain." },
 			{ "B", "How long?" },
 			{ "A", "Four days. He said he'd be home for supper." },
-			{ "B", "Tell the Shinsengumi. And don't go up alone to look for him, {A}." },
+			{ "B", "Tell the Doshin. And don't go up alone to look for him, {A}." },
 		},
 	},
 	{
@@ -949,8 +949,8 @@ local Conversations: { Conversation } = {
 	{
 		Lines = {
 			{ "A", "Be careful on the mountain road, {B}. Bandits were seen near the pass." },
-			{ "B", "Again? The Shinsengumi should do something." },
-			{ "A", "The Shinsengumi only walks the village. Out there, you're on your own." },
+			{ "B", "Again? The Doshin should do something." },
+			{ "A", "The Doshin only walks the village. Out there, you're on your own." },
 			{ "B", "Then I'll wait for a pack-horse train and walk with them." },
 		},
 	},
@@ -1133,14 +1133,14 @@ local Conversations: { Conversation } = {
 			{ "A", "Watchman, any word on those bandits by the pass?" },
 			{ "B", "They haven't come down yet. Keep your doors barred at night anyway." },
 			{ "A", "{A.Spouse} hasn't slept properly in days." },
-			{ "B", "Tell {A.Spouse.Him} the Shinsengumi is awake so {A.Spouse.He} doesn't have to be." },
+			{ "B", "Tell {A.Spouse.Him} the Doshin is awake so {A.Spouse.He} doesn't have to be." },
 		},
 	},
 	{
 		Roles = { "Villager", "Guard" },
 		Lines = {
 			{ "A", "{B}, my neighbour's chickens keep wandering into my garden." },
-			{ "B", "And you want the Shinsengumi to arrest chickens?" },
+			{ "B", "And you want the Doshin to arrest chickens?" },
 			{ "A", "...When you put it like that." },
 			{ "B", "Talk to him, {A}. Or build a fence." },
 		},
@@ -1151,7 +1151,7 @@ local Conversations: { Conversation } = {
 			{ "A", "Long watch, {B}?" },
 			{ "B", "Since dawn. My feet have forgotten what sitting feels like." },
 			{ "A", "Come by {A.Workplace} later. I'll find you something to drink." },
-			{ "B", "Careful, {A}. That sounds like bribing the Shinsengumi." },
+			{ "B", "Careful, {A}. That sounds like bribing the Doshin." },
 			{ "A", "Ha! Only with tea." },
 		},
 	},
@@ -1166,7 +1166,7 @@ local Conversations: { Conversation } = {
 	{
 		Roles = { "Villager", "Guard" },
 		Lines = {
-			{ "A", "Is it true Magistrate {Magistrate} wants more men in the Shinsengumi?" },
+			{ "A", "Is it true Magistrate {Magistrate} wants more men in the Doshin?" },
 			{ "B", "He wants more men. He doesn't want to pay them. You see the trouble." },
 		},
 	},
@@ -1239,7 +1239,7 @@ local Conversations: { Conversation } = {
 	{
 		Roles = { "Ronin", "Ronin" },
 		Lines = {
-			{ "A", "Did the Shinsengumi take you?" },
+			{ "A", "Did the Doshin take you?" },
 			{ "B", "They asked if I follow orders." },
 			{ "A", "And?" },
 			{ "B", "I'm here, aren't I?" },
@@ -1360,7 +1360,7 @@ local Conversations: { Conversation } = {
 	{
 		Roles = { "Guard", "Guard" },
 		Lines = {
-			{ "A", "Did the headman pay the Shinsengumi's rice this month?" },
+			{ "A", "Did the headman pay the Doshin's rice this month?" },
 			{ "B", "Half. The rest after the harvest, he says." },
 			{ "A", "The bandits won't wait for the harvest." },
 			{ "B", "Then let's pray they haven't heard we're only half paid." },
@@ -1389,7 +1389,7 @@ local Conversations: { Conversation } = {
 		Roles = { "Guard", "Guard" },
 		Lines = {
 			{ "A", "If a samurai cuts down a villager in the street, what do we do?" },
-			{ "B", "Bow, report it, and live. We're Shinsengumi, not his lord." },
+			{ "B", "Bow, report it, and live. We're Doshin, not his lord." },
 			{ "A", "That sits badly with me." },
 			{ "B", "With me too. But a spear against two swords sits even worse." },
 		},
@@ -1597,7 +1597,7 @@ local Conversations: { Conversation } = {
 			{ "A", "Do I walk strangely, {B}?" },
 			{ "B", "A little. What happened?" },
 			{ "A", "{Culprit} happened. A kick, right in front of everyone." },
-			{ "B", "Tell the Shinsengumi. And sit on something soft." },
+			{ "B", "Tell the Doshin. And sit on something soft." },
 		},
 	},
 	{
@@ -1746,7 +1746,7 @@ local Conversations: { Conversation } = {
 			{ "A", "{P} drank at {Okami}'s and walked out without paying." },
 			{ "B", "Without paying {Okami}? Nobody does that twice." },
 			{ "A", "That one might. Did you see the sword?" },
-			{ "B", "I saw. Let the Shinsengumi deal with it. Not us." },
+			{ "B", "I saw. Let the Doshin deal with it. Not us." },
 		},
 	},
 	{

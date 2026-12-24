@@ -1,6 +1,6 @@
 -- What NpcSocialService itself has NPCs say.
 return {
-	["Shinsengumi"] = "Shinsengumi",
+	["Doshin"] = "Doshin",
 	["As I said before... "] = "Como eu já disse... ",
 	["Like I told you... "] = "Como eu te falei... ",
 	["We spoke of this already. "] = "Já falamos disso. ",

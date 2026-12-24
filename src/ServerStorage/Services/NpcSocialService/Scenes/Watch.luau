@@ -272,7 +272,7 @@ local Pack: Dialogue.Pack = {
 				{ Text = "...I saw a pass. Clearly. Move along.", When = { Nature = { "Coward", "Gossip", "Timid" } }, Sets = { "WT_BribeTaken" } },
 				{ Text = "Oh... I shouldn't. But my mother's sick, so... go. Quickly.", When = { Nature = { "Meek" } }, Sets = { "WT_BribeTaken" } },
 				{ Text = "This goes in the shrine box. And you go nowhere near trouble.", When = { Nature = { "Stoic", "Proud", "Brave" } }, Sets = { "WT_BribeRefused" } },
-				{ Text = "You'd buy the Shinsengumi for ten Tetsu? Insulting. I'm keeping it for the insult.", When = { Nature = { "Proud" } }, Sets = { "WT_BribeRefused" } },
+				{ Text = "You'd buy the Doshin for ten Tetsu? Insulting. I'm keeping it for the insult.", When = { Nature = { "Proud" } }, Sets = { "WT_BribeRefused" } },
 			},
 		},
 
@@ -302,12 +302,12 @@ local Pack: Dialogue.Pack = {
 		},
 
 		WT_JobWatch = {
-			Label = "Join the Shinsengumi?",
+			Label = "Join the Doshin?",
 			Once = "WT_AskedJoin",
 			Next = "WT_CheckJob",
-			Player = { "Could the Shinsengumi use another blade?", "Does the Shinsengumi hire?" },
+			Player = { "Could the Doshin use another blade?", "Does the Doshin hire?" },
 			Replies = {
-				{ Text = "The Shinsengumi is sworn village folk, not hired swords. Prove yourself first.", When = { Nature = { "Proud", "Stoic" } }, Sets = { "WT_ProveSelf" } },
+				{ Text = "The Doshin is sworn village folk, not hired swords. Prove yourself first.", When = { Nature = { "Proud", "Stoic" } }, Sets = { "WT_ProveSelf" } },
 				{ Text = "The captain says we need hands. He'll never hire a stranger, though. Earn a name.", When = { Nature = { "Gossip", "Brave" } }, Sets = { "WT_ProveSelf" } },
 				{ Text = "Oh, you'd have to ask the captain. He... doesn't like strangers. Or me.", When = { Nature = Shy }, Sets = { "WT_ProveSelf" } },
 			},
@@ -414,7 +414,7 @@ local Pack: Dialogue.Pack = {
 			Player = { "I brought a little sake. For the cold.", "*holds out a small gourd* Warms the bones." },
 			Replies = {
 				{ Text = "Not on watch. ...Pour it, though. I'll have it at dawn.", When = { Nature = { "Stoic", "Proud" } } },
-				{ Text = "Ha! A friend of the Shinsengumi. *drinks* Ah. That reached my toes.", When = { Nature = { "Brave", "Gossip" } } },
+				{ Text = "Ha! A friend of the Doshin. *drinks* Ah. That reached my toes.", When = { Nature = { "Brave", "Gossip" } } },
 				{ Text = "Just a sip... if the captain smells it, I'll say it was you.", When = { Nature = Shy } },
 			},
 		},
@@ -743,7 +743,7 @@ local Pack: Dialogue.Pack = {
 			Replies = {},
 			Branches = {
 				Enough = {
-					"That's all I know, {Sir}. The Shinsengumi sees more than it hears.",
+					"That's all I know, {Sir}. The Doshin sees more than it hears.",
 					"Nothing more worth telling. Ask {Okami}. She hears everything.",
 				},
 			},
@@ -1054,18 +1054,18 @@ local Pack: Dialogue.Pack = {
 		-- Life on the watch (from GuardTalk)
 		---------------------------------------------------------------------------------------------
 		WT_TalkWatch = {
-			Label = "Life in the Shinsengumi",
+			Label = "Life in the Doshin",
 			Show = { Standing = Civil },
 			Trust = 1,
 			Next = "WT_Topics",
-			Player = { "How goes the Shinsengumi?", "Tell me about the Shinsengumi.", "Long day at the post?" },
+			Player = { "How goes the Doshin?", "Tell me about the Doshin.", "Long day at the post?" },
 			Replies = {
 				-- What the guard remembers of the player, now and then
 				{ Text = "Hm. Will I get the truth out of you this time?", When = { Flag = "WT_Lied", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "You gave me straight answers at the post. I'll do the same. Ask.", When = { Flag = "WT_Honest", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "Oh, it's the one with no business. Found some manners since?", When = { Flag = "WT_Rude", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "*glances around* We don't speak of the coin. What do you want to know?", When = { Flag = "WT_BribeTaken", NoFlag = "WT_Recalled" }, Sets = Recalled },
-				{ Text = "Here to buy the Shinsengumi again? No? Then ask.", When = { Flag = "WT_BribeRefused", NoFlag = "WT_Recalled" }, Sets = Recalled },
+				{ Text = "Here to buy the Doshin again? No? Then ask.", When = { Flag = "WT_BribeRefused", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "My go partner! I've replayed that game in my head all week.", When = { Flag = "WT_GoPartner", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "The tea-bringer! Ask whatever you like.", When = { Flag = "WT_BroughtTea", NoFlag = "WT_Recalled" }, Sets = Recalled },
 				{ Text = "Seen any more armies of forty lately? Ha. Go on, ask.", When = { Flag = "WT_ToldTall", NoFlag = "WT_Recalled" }, Sets = Recalled },
@@ -1074,13 +1074,13 @@ local Pack: Dialogue.Pack = {
 				{ Text = "Still think the magistrate's rotten? So do I. Quietly. What is it?", When = { Flag = "WT_Doubter", NoFlag = "WT_Recalled" }, Sets = Recalled },
 
 				-- Anyone else
-				{ Text = "The Shinsengumi? Long hours, short pay, and travelers asking that. What would you know?", When = { Standing = { "Stranger" } } },
+				{ Text = "The Doshin? Long hours, short pay, and travelers asking that. What would you know?", When = { Standing = { "Stranger" } } },
 				{ Text = "A stranger curious about guard duty. That's new. ...Ask, then.", When = { Standing = { "Stranger" } } },
 				{ Text = "Same as ever, {Sir}. Sit on the bench a while. Ask away.", When = { Standing = Known } },
 				{ Text = "Nights are the worst. Ask me something to keep me awake.", When = { Time = { "Night" } } },
 				{ Text = "Wet. Ask your questions before I drown.", When = { Weather = { "Rain" } } },
 				{ Text = "Cold enough to freeze spit. Ask, quickly.", When = { Weather = { "Snow" } } },
-				"The Shinsengumi? Ask what you like. I'll answer what I can.",
+				"The Doshin? Ask what you like. I'll answer what I can.",
 			},
 		},
 
@@ -1096,7 +1096,7 @@ local Pack: Dialogue.Pack = {
 				{ Text = "I knew. ...But you said it. That counts for something.", When = { Nature = { "Proud" } } },
 				{ Text = "*nods* Noted. Forgotten.", When = { Nature = { "Stoic" } } },
 				{ Text = "I KNEW it! ...Thank you for saying so. Truly.", When = { Nature = { "Gossip" } } },
-				{ Text = "Takes spine to admit a lie to the Shinsengumi. Clean slate, {Sir}.", When = { Nature = { "Brave" } } },
+				{ Text = "Takes spine to admit a lie to the Doshin. Clean slate, {Sir}.", When = { Nature = { "Brave" } } },
 				{ Text = "You... lied? Oh. Well... thank you for telling me now.", When = { Nature = Shy } },
 			},
 		},
@@ -1104,7 +1104,7 @@ local Pack: Dialogue.Pack = {
 		WT_TDuty = {
 			Label = "The work itself?",
 			Next = "WT_Duty",
-			Player = { "What does a day in the Shinsengumi look like?", "What do you actually do all day?" },
+			Player = { "What does a day in the Doshin look like?", "What do you actually do all day?" },
 			Replies = {
 				{ Text = "Stand. Watch. Eat. Stand. Sleep.", When = { Nature = { "Stoic" } } },
 				{ Text = "Gate at dawn. Rounds at noon. Lanterns at dusk. Again tomorrow.", When = { Nature = { "Stoic" } } },
@@ -1126,7 +1126,7 @@ local Pack: Dialogue.Pack = {
 			Player = { "What's the strangest thing you've seen on watch?", "Any odd nights on duty?" },
 			Replies = {
 				{
-					Text = "A heron on the shrine roof, in fog. Half the Shinsengumi swore it was a tengu.",
+					Text = "A heron on the shrine roof, in fog. Half the Doshin swore it was a tengu.",
 					When = { Nature = { "Stoic", "Proud" } },
 					More = { "The captain loosed an arrow. Missed. The heron looked offended and flew off." },
 				},
@@ -1154,7 +1154,7 @@ local Pack: Dialogue.Pack = {
 			Label = "Why the spear?",
 			Once = "WT_StoryWhy",
 			Next = "WT_Why",
-			Player = { "Why did you take up the spear?", "How did you end up in the Shinsengumi?" },
+			Player = { "Why did you take up the spear?", "How did you end up in the Doshin?" },
 			Replies = {
 				{ Text = "My father held this post. And his father. Who else would they trust?", When = { Nature = { "Proud" } } },
 				{
@@ -1222,7 +1222,7 @@ local Pack: Dialogue.Pack = {
 				{ Text = "If the captain gives leave. He never gives leave.", When = { Nature = AnyNature } },
 				{ Text = "Maybe.", When = { Nature = { "Stoic" } } },
 				{ Text = "I'll walk all night if I must.", When = { Nature = { "Brave" } } },
-				{ Text = "The festival's the busiest night for the Shinsengumi. So, no. Never.", When = { Nature = { "Gossip", "Proud" } } },
+				{ Text = "The festival's the busiest night for the Doshin. So, no. Never.", When = { Nature = { "Gossip", "Proud" } } },
 			},
 		},
 
@@ -1242,7 +1242,7 @@ local Pack: Dialogue.Pack = {
 		WT_TCaptain = {
 			Label = "Your captain?",
 			Next = "WT_Captain",
-			Player = { "What's your captain like?", "Who commands the Shinsengumi here?" },
+			Player = { "What's your captain like?", "Who commands the Doshin here?" },
 			Replies = {
 				{ Text = "A fine soldier, once. Now he counts rice for the magistrate.", When = { Nature = { "Proud" } } },
 				{ Text = "Fair. Hard. Fair.", When = { Nature = { "Stoic" } } },
@@ -1363,7 +1363,7 @@ local Pack: Dialogue.Pack = {
 			Label = "Why not clear them?",
 			Once = "WT_CampsWhy",
 			Next = "WT_Camps",
-			Player = { "Why doesn't the Shinsengumi clear them out?", "Why are they still there?" },
+			Player = { "Why doesn't the Doshin clear them out?", "Why are they still there?" },
 			Replies = {
 				{ Text = "Twelve guards. Forty miles of road. The magistrate sends promises, not men.", When = { Nature = AnyNature } },
 				{ Text = "We tried, in spring. Three came back with arrows in them. The captain won't try again.", When = { Nature = { "Brave", "Stoic" } } },
@@ -1390,7 +1390,7 @@ local Pack: Dialogue.Pack = {
 				{ Text = "You. Stop. Nobody walks past my post armed without a word to me.", When = { Nature = { "Proud" } } },
 				{ Text = "Halt. Name your business.", When = { Nature = { "Stoic" } } },
 				{ Text = "A stranger! Where from, where to, and what's that sword for? I'm listening.", When = { Nature = { "Gossip" } } },
-				{ Text = "H-hold there! ...Please. The Shinsengumi must ask your business. It's the rule.", When = { Nature = { "Coward" } } },
+				{ Text = "H-hold there! ...Please. The Doshin must ask your business. It's the rule.", When = { Nature = { "Coward" } } },
 				{ Text = "Um. Halt, please? I'm to ask everyone... your business here, {Sir}?", When = { Nature = { "Timid" } } },
 				{ Text = "Forgive the trouble, {Sir}. I'm obliged to ask your business in the village.", When = { Nature = { "Meek" } } },
 				{ Text = "Armed and walking after dark. You'll answer a few questions, stranger.", When = { Nature = AnyNature, Time = Late } },
@@ -1475,7 +1475,7 @@ local Pack: Dialogue.Pack = {
 				{ Text = "Rain down my collar since dawn. These straw capes drink water like sponges.", When = { Nature = AnyNature, Weather = { "Rain" } } },
 				{ Text = "Can't feel my toes. Can't feel my spear hand. Can still feel my opinion of the captain.", When = { Nature = AnyNature, Weather = { "Snow" } } },
 				{ Text = "*water drips from the brim of a straw hat* ...Wet.", When = { Nature = { "Stoic" }, Weather = { "Rain" } } },
-				{ Text = "A guard of the Shinsengumi does not shiver. This is... vigorous vigilance.", When = { Nature = { "Proud" }, Weather = { "Snow" } } },
+				{ Text = "A guard of the Doshin does not shiver. This is... vigorous vigilance.", When = { Nature = { "Proud" }, Weather = { "Snow" } } },
 				{ Text = "The others are dry in the guardhouse playing dice while I stand here. Remember that.", When = { Nature = { "Gossip" } } },
 				{ Text = "Snow hides footprints. Bandits love snow. I hate snow.", When = { Nature = { "Coward" }, Weather = { "Snow" } } },
 				{ Text = "Ha! Rain's good. Washes the road and keeps the thieves home.", When = { Nature = { "Brave" }, Weather = { "Rain" } } },

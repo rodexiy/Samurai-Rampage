@@ -132,7 +132,7 @@ BubbleConfig.KeywordGroups = {
 	},
 	{
 		Color = Color3.fromRGB(128, 172, 232),
-		Words = { "guard", "guards", "magistrate", "watch", "law", "lord", "captain", "guarda", "guardas", "magistrado", "lei", "senhor", "capitão", "shinsengumi", "oda", "nobunaga", "lorde" },
+		Words = { "guard", "guards", "magistrate", "watch", "law", "lord", "captain", "guarda", "guardas", "magistrado", "lei", "senhor", "capitão", "doshin", "oda", "nobunaga", "lorde" },
 	},
 	{
 		Color = Color3.fromRGB(132, 206, 150),

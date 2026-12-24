@@ -27,7 +27,7 @@ return {
 	["You dare lecture ME? Draw, and I'll show you what is left of it."] = "Ousa ME dar lição? Saque, e eu mostro o que sobrou dela.",
 	["A sermon! I burned my beads over less!"] = "Um sermão! Já queimei meu rosário por menos!",
 	["Warn him about the guards"] = "Avisar sobre os guardas",
-	["The Shinsengumi will hear of this. They won't come to talk, and they won't come alone."] = "O Shinsengumi vai ficar sabendo. Eles não virão para conversar, nem virão sozinhos.",
+	["The Doshin will hear of this. They won't come to talk, and they won't come alone."] = "O Doshin vai ficar sabendo. Eles não virão para conversar, nem virão sozinhos.",
 	["Leave today and it's a quiet road. Tomorrow there will be a patrol on it."] = "Saia hoje e a estrada está tranquila. Amanhã vai ter patrulha nela.",
 	["Mm. I can count, and they are many. I'll be gone before dark."] = "Hum. Sei contar, e eles são muitos. Vou embora antes de escurecer.",
 	["I don't run from guards. ...I simply never liked this place."] = "Eu não fujo de guardas. ...Só nunca gostei deste lugar.",

@@ -97,7 +97,7 @@ local function Draw()
 		return
 	end
 
-	local Title = if Talk.Title ~= "" then ` <font color="{TITLE_COLOR}">· {Escape(Talk.Title)}</font>` else ""
+	local Title = if Talk.Title ~= "" then ` <font color="{TITLE_COLOR}"> {Escape(Talk.Title)}</font>` else ""
 	NameLabel.Text = Escape(Talk.Name) .. Title
 	LeaveButton.Visible = Talk.Leave ~= nil
 	if Talk.Leave then

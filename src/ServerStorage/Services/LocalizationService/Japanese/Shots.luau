@@ -22,7 +22,7 @@ return {
 	["It was them! It's still in their hands!"] = "あいつの仕業だ！　まだ手に持ってる！",
 	["Argh! I'm hit! Find the shooter!"] = "ぐっ！　やられた！　射手を探せ！",
 	["Show yourself, coward!"] = "姿を見せろ、卑怯者！",
-	["You dare shoot at the Shinsengumi?!"] = "新選組を狙うとはいい度胸だ！",
+	["You dare shoot at the Doshin?!"] = "同心を狙うとはいい度胸だ！",
 	["It came from the {Direction}! Search there!"] = "{Direction}からだ！　あっちを探せ！",
 	["Someone's shooting at people! Spread out!"] = "誰かが人を狙ってる！　散れ！",
 	["Find whoever fired that! Move!"] = "撃った奴を見つけろ！　急げ！",

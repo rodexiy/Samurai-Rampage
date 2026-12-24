@@ -22,7 +22,7 @@ return {
 	["It was them! It's still in their hands!"] = "Foi essa pessoa! Ainda está com a arma na mão!",
 	["Argh! I'm hit! Find the shooter!"] = "Argh! Me acertaram! Achem quem atirou!",
 	["Show yourself, coward!"] = "Apareça, covarde!",
-	["You dare shoot at the Shinsengumi?!"] = "Você ousa atirar no Shinsengumi?!",
+	["You dare shoot at the Doshin?!"] = "Você ousa atirar no Doshin?!",
 	["It came from the {Direction}! Search there!"] = "Veio do {Direction}! Procurem por lá!",
 	["Someone's shooting at people! Spread out!"] = "Estão atirando nas pessoas! Espalhem-se!",
 	["Find whoever fired that! Move!"] = "Achem quem atirou! Vamos!",

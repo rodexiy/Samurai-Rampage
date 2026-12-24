@@ -98,7 +98,7 @@ Options.LS_From = {
 		{ Text = "The valley past the ridge. The river took our fields when I was small, so we came here.", When = { Role = Villager, Nature = { "Brave" } }, More = { "And you, {Sir}? You walk like someone a long way from home." } },
 		{ Text = "From a village two days east. I came here at fourteen to work, and cried the whole road.", When = { Role = Villager, Gender = Female, Nature = AnyNature }, More = { "Now I scold the new girls for crying. And you, {Sir}? Where's home?" } },
 		{ Text = "From the coast. My father boiled salt. I left the sea for reasons I'll tell you another day.", When = { Role = Villager, Gender = Male, Nature = AnyNature }, More = { "And you, {Sir}? Where were you born?" } },
-		{ Text = "A farm three villages east. Third son: no land, so the Shinsengumi took me.", When = { Role = Guard, Nature = AnyNature }, More = { "And you? Where does a sword like yours come from?" } },
+		{ Text = "A farm three villages east. Third son: no land, so the Doshin took me.", When = { Role = Guard, Nature = AnyNature }, More = { "And you? Where does a sword like yours come from?" } },
 		{ Text = "Kyoto. I was sent out here after I talked back to a captain.", When = { Role = Guard, Nature = AnyNature }, More = { "Your turn, {Sir}. Where are you from?" } },
 	},
 }
@@ -381,9 +381,9 @@ Options.LS_SettleProtect = {
 		{ Text = "We couldn't pay you much, {Sir}. But we'd feed you.", When = { Nature = { "Meek" } } },
 		{ Text = "Oh, the whole village would talk! The old women loudest.", When = { Nature = { "Gossip" } } },
 		{ Text = "Good.", When = { Nature = { "Stoic" } } },
-		{ Text = "We have the Shinsengumi. But... a real blade wouldn't hurt.", When = { Nature = { "Proud" } } },
+		{ Text = "We have the Doshin. But... a real blade wouldn't hurt.", When = { Nature = { "Proud" } } },
 		{ Text = "Then I'd stand beside you when they came.", When = { Nature = { "Brave" } } },
-		{ Text = "Hm. The Shinsengumi could use you. Don't tell the captain I said so.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "Hm. The Doshin could use you. Don't tell the captain I said so.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -507,7 +507,7 @@ Options.LS_Trade = {
 		{ Text = "I mended my brothers' rags so often I decided to be paid for it.", When = { Job = { "seamstress" } }, More = { "And who taught you your craft, {Sir}?" } },
 		{ Text = "{Okami} took me in when I had nowhere else. Pouring tea is easy. Smiling at drunks is the art.", When = { Job = { "teahouse maid" } }, More = { "Who taught you, {Sir}? The sword, I mean. Not the smiling." } },
 		{ Text = "My grandmother knew every weed on the hill. I followed her with a basket.", When = { Job = { "herb seller" } }, More = { "Half the cures in this village are hers. Who taught you the sword?" } },
-		{ Text = "Third son, no land. It was the Shinsengumi or the monastery, and I like meat.", When = { Job = { "guard" } }, More = { "Who trained you, {Sir}? You stand like someone trained." } },
+		{ Text = "Third son, no land. It was the Doshin or the monastery, and I like meat.", When = { Job = { "guard" } }, More = { "Who trained you, {Sir}? You stand like someone trained." } },
 	},
 }
 
@@ -773,7 +773,7 @@ Options.LS_BestDay = {
 		{ Text = "The summer flood. I carried {Someone}'s grandmother out on my back, water to my chest.", When = { Nature = { "Brave" } }, More = { "She bit my ear the whole way. Best day of my life. And yours?" } },
 		{ Text = "My first Bon dance in a new yukata. Indigo, with white cranes. I've never felt so beautiful.", When = { Role = Villager, Gender = Female, Nature = AnyNature }, More = { "Don't laugh. And yours, {Sir}?" } },
 		{ Text = "The day I threw {Someone} at the shrine sumo. He was twice my size. Everyone cheered.", When = { Role = Villager, Gender = Male, Nature = AnyNature }, More = { "He still says I cheated. What was yours?" } },
-		{ Text = "My first day in the Shinsengumi coat. My mother cried. I strutted like a rooster.", When = { Role = Guard, Nature = AnyNature }, More = { "What about you, {Sir}?" } },
+		{ Text = "My first day in the Doshin coat. My mother cried. I strutted like a rooster.", When = { Role = Guard, Nature = AnyNature }, More = { "What about you, {Sir}?" } },
 	},
 }
 

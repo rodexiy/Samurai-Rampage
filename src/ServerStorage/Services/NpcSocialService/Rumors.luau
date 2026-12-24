@@ -53,7 +53,7 @@ local Rumors: Rumors = {
 		},
 		{
 			Text = "A man turned at the market, {Sir}. In plain daylight. A demon where a person had been.",
-			More = "The Shinsengumi ended it in three breaths. The turnips are still where he dropped them.",
+			More = "The Doshin ended it in three breaths. The turnips are still where he dropped them.",
 			Where = "By the vegetable stalls. People walk round the spot now.",
 			Who = "Half the market saw it. The other half was already running.",
 		},
@@ -78,7 +78,7 @@ local Rumors: Rumors = {
 		{
 			When = { Season = { "Autumn" } },
 			Text = "The hyakki yagyo is coming, {Sir}. People are already mending their masks.",
-			More = "The Shinsengumi has doubled its arrows. Last year they ran out before midnight.",
+			More = "The Doshin has doubled its arrows. Last year they ran out before midnight.",
 			Where = "Everywhere. When hell opens, there's no good street to be on.",
 			Who = "The mask maker. He's asked for more clay twice.",
 		},
@@ -103,7 +103,7 @@ local Rumors: Rumors = {
 		},
 		{
 			Text = "Ittosai cut a falling leaf in four, {Sir}. Someone asked him why. He said it was in the way.",
-			More = "The Shinsengumi's own captains come to watch him practise. They leave looking thoughtful.",
+			More = "The Doshin's own captains come to watch him practise. They leave looking thoughtful.",
 			Where = "Go early and stand well back.",
 			Who = "Every boy in Mibu. They've all been cutting leaves since. And fingers.",
 		},
@@ -193,7 +193,7 @@ local Rumors: Rumors = {
 		{
 			When = { Season = { "Winter" } },
 			Text = "Wolves came down to the village edge last night, {Sir}. Tracks all around the well.",
-			More = "Hungry winter. The hunters want to go after them, but the Shinsengumi says no one leaves at night.",
+			More = "Hungry winter. The hunters want to go after them, but the Doshin says no one leaves at night.",
 			Where = "The north edge, by the woodcutters' houses.",
 			Who = "The woodcutter's wife. She heard them breathing at the door.",
 		},
@@ -329,7 +329,7 @@ local Rumors: Rumors = {
 		},
 		{
 			Text = "The children of the charcoal burners are hungry, {Sir}. The ronin took their winter rice.",
-			More = "The Shinsengumi says it cannot prove who took it. Everyone knows who took it.",
+			More = "The Doshin says it cannot prove who took it. Everyone knows who took it.",
 			Where = "Up the hill, at the kiln huts.",
 			Who = "The charcoal burner's wife, weeping at the well.",
 		},
@@ -364,12 +364,12 @@ local Rumors: Rumors = {
 			Text = "A thief is working the highway inns, {Sir}. Takes purses from sleeping travelers.",
 			More = "Small, quick, leaves no tracks. The captain thinks he is hiding in the village.",
 			Where = "The inns along the highway, north and south of here.",
-			Who = "The innkeepers have complained to the Shinsengumi three times this month.",
+			Who = "The innkeepers have complained to the Doshin three times this month.",
 		},
 		{
 			When = { Role = { "Guard" } },
 			Text = "The captain has word that ronin will come down for the harvest rice, {Sir}.",
-			More = "We do not know when. Every man in the Shinsengumi sleeps in his armor now.",
+			More = "We do not know when. Every man in the Doshin sleeps in his armor now.",
 			Where = "The village storehouse, where the tax rice waits.",
 			Who = "An informer at the camp. I can say no more.",
 			Hook = "Ronin",
@@ -411,7 +411,7 @@ local Rumors: Rumors = {
 		},
 		{
 			Text = "A young woman with no pass was turned back at the barrier, {Sir}. She is in the village now.",
-			More = "She says she is going to her dying father. The Shinsengumi keeps an eye on her.",
+			More = "She says she is going to her dying father. The Doshin keeps an eye on her.",
 			Where = "She sleeps in the shed behind the teahouse.",
 			Who = "The guards brought her in themselves.",
 		},
@@ -454,7 +454,7 @@ local Rumors: Rumors = {
 		},
 		RobberKilled = {
 			{
-				Text = "{Culprit} tried to rob {Victim}, {Sir}. The Shinsengumi cut him down for it.",
+				Text = "{Culprit} tried to rob {Victim}, {Sir}. The Doshin cut him down for it.",
 				More = "{Guard} struck the last blow. {Culprit} never even asked for mercy.",
 				Where = "In the street. They've washed the stones, but I still walk around them.",
 				Who = "The guards say it themselves. They want the other ronin to hear.",
@@ -491,7 +491,7 @@ local Rumors: Rumors = {
 		Murder = {
 			{
 				Text = "Did you hear, {Sir}? {Victim} was cut down at {Place}. By {Culprit}, they say.",
-				More = "In broad daylight. The Shinsengumi found the blood still warm on the ground.",
+				More = "In broad daylight. The Doshin found the blood still warm on the ground.",
 				Where = "At {Place}. Nobody walks past it now without a prayer.",
 				Who = "Those who saw it ran to the guards. The whole village knows by now.",
 			},
@@ -509,7 +509,7 @@ local Rumors: Rumors = {
 			},
 			{
 				When = { Role = { "Guard" } },
-				Text = "A murder at {Place}, {Sir}. {Victim}. The Shinsengumi is seeking {Culprit}.",
+				Text = "A murder at {Place}, {Sir}. {Victim}. The Doshin is seeking {Culprit}.",
 				More = "Anyone who shelters {Culprit} will share the punishment. The five-family law applies.",
 				Where = "{Place}. We have posted a man there.",
 				Who = "Witnesses gave the name. The captain has written it down.",
@@ -531,16 +531,16 @@ local Rumors: Rumors = {
 			},
 			{
 				Text = "There was a beating, {Sir}. {Culprit} laid hands on {Victim}. Over nothing, they say.",
-				More = "{Victim}'s family wants the Shinsengumi to act. The Shinsengumi says it is looking into it.",
+				More = "{Victim}'s family wants the Doshin to act. The Doshin says it is looking into it.",
 				Where = "Near the well. The women saw it all.",
 				Who = "The women at the well, {Sir}. Nothing escapes them.",
 			},
 			{
 				When = { Role = { "Guard" } },
-				Text = "{Culprit} assaulted {Victim}, {Sir}. The Shinsengumi has taken note.",
+				Text = "{Culprit} assaulted {Victim}, {Sir}. The Doshin has taken note.",
 				More = "A man who raises his hand in this village answers to the captain.",
 				Where = "In the village. The exact place is in the report.",
-				Who = "{Victim} complained to the Shinsengumi. Witnesses confirmed it.",
+				Who = "{Victim} complained to the Doshin. Witnesses confirmed it.",
 			},
 			{
 				When = { Nature = { "Gossip" } },
@@ -593,9 +593,9 @@ local Rumors: Rumors = {
 			},
 			{
 				When = { Role = { "Guard" } },
-				Text = "A duel, {Sir}. {Winner} over {Loser}. The Shinsengumi observed it.",
+				Text = "A duel, {Sir}. {Winner} over {Loser}. The Doshin observed it.",
 				More = "Fair fights are not forbidden here. But the captain watches what comes after.",
-				Where = "In the village. The Shinsengumi stood by.",
+				Where = "In the village. The Doshin stood by.",
 				Who = "I saw it myself, {Sir}.",
 			},
 			{
@@ -609,9 +609,9 @@ local Rumors: Rumors = {
 		Bounty = {
 			{
 				Text = "There is a price on {Name}, {Sir}. {Amount} Tetsu, they say. A fortune.",
-				More = "Wanted by the Shinsengumi. Anyone who brings {Name} in gets the reward.",
+				More = "Wanted by the Doshin. Anyone who brings {Name} in gets the reward.",
 				Where = "The notice is posted at the guardhouse.",
-				Who = "The Shinsengumi put it up. Everyone has read it, even those who cannot read.",
+				Who = "The Doshin put it up. Everyone has read it, even those who cannot read.",
 			},
 			{
 				Text = "{Amount} Tetsu for {Name}, {Sir}. I have never seen so much money in my life.",
@@ -621,7 +621,7 @@ local Rumors: Rumors = {
 			},
 			{
 				When = { Role = { "Guard" } },
-				Text = "{Name} is wanted, {Sir}. {Amount} Tetsu to whoever brings them to the Shinsengumi.",
+				Text = "{Name} is wanted, {Sir}. {Amount} Tetsu to whoever brings them to the Doshin.",
 				More = "Dead or alive is not our way. Alive, to stand before the magistrate.",
 				Where = "The notice hangs at the guardhouse.",
 				Who = "By order of the captain, {Sir}.",
@@ -636,7 +636,7 @@ local Rumors: Rumors = {
 		},
 		Arrest = {
 			{
-				Text = "{Name} caught {Culprit}, {Sir}! Dragged to the Shinsengumi, they say.",
+				Text = "{Name} caught {Culprit}, {Sir}! Dragged to the Doshin, they say.",
 				More = "{Culprit} put up a struggle, but {Name} would not let go.",
 				Where = "In the village. Then on to the guardhouse.",
 				Who = "Everyone saw {Culprit} being taken. Hard to miss.",
@@ -814,7 +814,7 @@ local Rumors: Rumors = {
 				Text = "There is a price of {Amount} Tetsu on someone, {Sir}. The name is... I forget the name.",
 				More = "I have no wish to earn it, {Sir}. None at all. I am only a humble person.",
 				Where = "The notice is at the guardhouse. Not that you should go there.",
-				Who = "The Shinsengumi. They are looking everywhere. Perhaps they will not look here.",
+				Who = "The Doshin. They are looking everywhere. Perhaps they will not look here.",
 			},
 			{
 				Text = "{Amount} Tetsu for {Name}, {Sir}. I would never... I mean, I am not that sort of person.",
@@ -837,7 +837,7 @@ local Rumors: Rumors = {
 				Who = "The guards themselves are telling it, {Sir}.",
 			},
 			{
-				Text = "They say {Culprit} was dragged to the Shinsengumi, {Sir}. By {Name}. That is you, is it not?",
+				Text = "They say {Culprit} was dragged to the Doshin, {Sir}. By {Name}. That is you, is it not?",
 				More = "I would not want to be on the wrong side of you, {Sir}. I mean that kindly.",
 				Where = "Through the village, to the guardhouse. Everyone watched.",
 				Who = "Everyone. You are much talked about now.",
@@ -902,7 +902,7 @@ local Rumors: Rumors = {
 		{ Text = "No news is the best news, {Sir}. My grandmother used to say so, and she lived to eighty." },
 		{
 			When = { Role = { "Guard" } },
-			Text = "Nothing to report, {Sir}. The Shinsengumi keeps the peace, and the peace keeps itself today.",
+			Text = "Nothing to report, {Sir}. The Doshin keeps the peace, and the peace keeps itself today.",
 		},
 		{
 			When = { Weather = { "Rain" } },

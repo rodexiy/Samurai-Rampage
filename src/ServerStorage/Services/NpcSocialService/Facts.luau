@@ -248,7 +248,7 @@ local Facts: Facts = {
 			Tags = { "Married", "Son" },
 			Lines = {
 				"My wife and son live by the east gate, {Sir}. {N.Son} practices with a wooden sword every dawn.",
-				"He wants to serve in the Shinsengumi like his father. {N.Spouse} wants him to be a clerk. She is wiser.",
+				"He wants to serve in the Doshin like his father. {N.Spouse} wants him to be a clerk. She is wiser.",
 			},
 			Recall = "My boy {N.Son} still swings his wooden sword, {Sir}. {N.Spouse} still frowns at it.",
 		},
@@ -740,7 +740,7 @@ local Facts: Facts = {
 			Role = Guard,
 			Hook = "Ronin",
 			Lines = {
-				"The ronin camp grows by two or three each month, {Sir}. The Shinsengumi does not grow at all.",
+				"The ronin camp grows by two or three each month, {Sir}. The Doshin does not grow at all.",
 				"One night they will come down together, and we will be six men with spears against them.",
 			},
 			Recall = "More ronin at the camp again, {Sir}. Still six of us.",
@@ -912,7 +912,7 @@ local Facts: Facts = {
 			Needs = { "Brother" },
 			Lines = {
 				"My brother {N.Brother} is not away working, {Sir}. He is one of the ronin up at the camp.",
-				"He served a lord who fell. I bring him rice when no one sees. If the Shinsengumi learns, they hang us both.",
+				"He served a lord who fell. I bring him rice when no one sees. If the Doshin learns, they hang us both.",
 			},
 			Recall = "{N.Brother} is still up at the camp, {Sir}. I still bring him rice.",
 		},
@@ -1024,7 +1024,7 @@ local Facts: Facts = {
 			Job = { "blacksmith" },
 			Lines = {
 				"The ronin bring me their blades to sharpen, {Sir}. At night, through the back.",
-				"They pay well. The Shinsengumi would call it arming bandits. I call it feeding my children.",
+				"They pay well. The Doshin would call it arming bandits. I call it feeding my children.",
 			},
 			Recall = "The ronin blades, {Sir}. Through the back, at night.",
 		},
@@ -1042,7 +1042,7 @@ local Facts: Facts = {
 				"Some travelers have no pass, {Sir}. For a price I take them across downstream, around the barrier.",
 				"Breaking the barrier is death for them and for me. But a mother with a sick child, how do I say no?",
 			},
-			Recall = "The crossing downstream, {Sir}. Not a word to the Shinsengumi.",
+			Recall = "The crossing downstream, {Sir}. Not a word to the Doshin.",
 		},
 		{
 			Lines = {
@@ -1055,7 +1055,7 @@ local Facts: Facts = {
 			Job = { "tofu maker", "cook" },
 			Lines = {
 				"The ronin camp buys from me, {Sir}. Every third day, at the back door.",
-				"The Shinsengumi says nobody may feed them. But their coin is good and their swords are sharp.",
+				"The Doshin says nobody may feed them. But their coin is good and their swords are sharp.",
 			},
 			Recall = "The back door, every third day, {Sir}. You understand.",
 		},
@@ -1077,8 +1077,8 @@ local Facts: Facts = {
 		{
 			Role = Guard,
 			Lines = {
-				"The dice house behind the teahouse pays the Shinsengumi to look away, {Sir}. I take my share.",
-				"Everyone in the Shinsengumi does. The captain too. The one who refuses is the one who gets watched.",
+				"The dice house behind the teahouse pays the Doshin to look away, {Sir}. I take my share.",
+				"Everyone in the Doshin does. The captain too. The one who refuses is the one who gets watched.",
 			},
 			Recall = "The dice house, {Sir}. Everyone takes a share.",
 		},
@@ -1097,7 +1097,7 @@ local Facts: Facts = {
 				"I have never drawn my sword in earnest, {Sir}. Blood makes me faint. I fainted at a pig slaughter.",
 				"If a real fight comes, the others will see what I am.",
 			},
-			Recall = "My sword stays sheathed, {Sir}. Please never tell the Shinsengumi why.",
+			Recall = "My sword stays sheathed, {Sir}. Please never tell the Doshin why.",
 		},
 		{
 			Gender = "Female",
@@ -1214,8 +1214,8 @@ local Facts: Facts = {
 			},
 			{
 				Role = Guard,
-				Lines = { "{Headman} keeps the village registers in order, {Sir}. That makes the Shinsengumi's work easier." },
-				Recall = "{Headman}'s registers are in order, {Sir}. Good for the Shinsengumi.",
+				Lines = { "{Headman} keeps the village registers in order, {Sir}. That makes the Doshin's work easier." },
+				Recall = "{Headman}'s registers are in order, {Sir}. Good for the Doshin.",
 			},
 		},
 		Priest = {
@@ -1283,7 +1283,7 @@ local Facts: Facts = {
 			},
 			{
 				Role = Guard,
-				Lines = { "{Doctor} stitches up the Shinsengumi without asking how we got hurt, {Sir}. A wise man." },
+				Lines = { "{Doctor} stitches up the Doshin without asking how we got hurt, {Sir}. A wise man." },
 				Recall = "{Doctor} stitches and asks nothing, {Sir}. Wise.",
 			},
 		},
@@ -1317,8 +1317,8 @@ local Facts: Facts = {
 			},
 			{
 				Role = Guard,
-				Lines = { "{Magistrate} is the lord's hand here, {Sir}. The Shinsengumi answers to him, and I do not question it." },
-				Recall = "The Shinsengumi answers to {Magistrate}, {Sir}. That is all.",
+				Lines = { "{Magistrate} is the lord's hand here, {Sir}. The Doshin answers to him, and I do not question it." },
+				Recall = "The Doshin answers to {Magistrate}, {Sir}. That is all.",
 			},
 		},
 		Lender = {
@@ -1349,7 +1349,7 @@ local Facts: Facts = {
 			},
 			{
 				Role = Guard,
-				Lines = { "{Lender} complains to the Shinsengumi about every late payer, {Sir}. We are not his debt collectors." },
+				Lines = { "{Lender} complains to the Doshin about every late payer, {Sir}. We are not his debt collectors." },
 				Recall = "We are not {Lender}'s collectors, {Sir}.",
 			},
 		},
@@ -1388,8 +1388,8 @@ local Facts: Facts = {
 		Guards = {
 			{
 				Role = Villager,
-				Lines = { "The Shinsengumi keeps the ronin off our doors, {Sir}. Mostly. When they are awake." },
-				Recall = "The Shinsengumi keeps us safe, {Sir}. When awake.",
+				Lines = { "The Doshin keeps the ronin off our doors, {Sir}. Mostly. When they are awake." },
+				Recall = "The Doshin keeps us safe, {Sir}. When awake.",
 			},
 			{
 				Role = Villager,
@@ -1415,7 +1415,7 @@ local Facts: Facts = {
 				Role = Guard,
 				Lines = {
 					"Our captain fought at the siege of Osaka, {Sir}. He has a scar from ear to chin.",
-					"He is hard, but no man in the Shinsengumi has died under him.",
+					"He is hard, but no man in the Doshin has died under him.",
 				},
 				Recall = "Our captain is hard, {Sir}, but he keeps us alive.",
 			},
@@ -1427,7 +1427,7 @@ local Facts: Facts = {
 			{
 				Role = Guard,
 				Nature = Bold,
-				Lines = { "Six men to guard a whole village, {Sir}. We do it, because we must. The Shinsengumi does not complain." },
+				Lines = { "Six men to guard a whole village, {Sir}. We do it, because we must. The Doshin does not complain." },
 				Recall = "Six men, {Sir}. We do not complain.",
 			},
 		},
@@ -1461,7 +1461,7 @@ local Facts: Facts = {
 			},
 			{
 				Role = Guard,
-				Lines = { "The ronin camp is a fire waiting for wind, {Sir}. The Shinsengumi keeps count of every man in it." },
+				Lines = { "The ronin camp is a fire waiting for wind, {Sir}. The Doshin keeps count of every man in it." },
 				Recall = "We count them every day, {Sir}. Every one.",
 			},
 		},
@@ -2300,7 +2300,7 @@ local Facts: Facts = {
 		-- guard
 		{
 			Job = { "guard" },
-			Lines = { "Patrols at dawn and dusk, {Sir}, the gate by night. The Shinsengumi does not rest, only changes faces." },
+			Lines = { "Patrols at dawn and dusk, {Sir}, the gate by night. The Doshin does not rest, only changes faces." },
 			Recall = "The watch continues, {Sir}.",
 		},
 		{

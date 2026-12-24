@@ -794,7 +794,7 @@ local Crafts: { Craft } = {
 			{ "Taking down a notice from the magistrate. Someone drew a pig on it." },
 		},
 		Lesson = {
-			{ "The Shinsengumi carries the jitte, not the sword. An iron rod with a hook. It catches a blade and breaks a wrist.", "We take them alive. The magistrate wants a confession, not a corpse." },
+			{ "The Doshin carries the jitte, not the sword. An iron rod with a hook. It catches a blade and breaks a wrist.", "We take them alive. The magistrate wants a confession, not a corpse." },
 			{ "Night patrol: two wooden clappers, struck at every corner. 'Mind the fire!'", "A fire in a village of straw roofs takes everything. Thieves come second." },
 		},
 		Ask = { "Why not carry a real sword?", "Why the iron rod instead of a blade?" },
@@ -1057,8 +1057,8 @@ local Pack: Dialogue.Pack = {
 				"Tell me about your trade.",
 				"What keeps you busy these days?",
 				"What are you working on?",
-				{ Text = "What does the Shinsengumi do all day?", When = { Job = { "guard" } } },
-				{ Text = "What keeps the Shinsengumi busy?", When = { Job = { "guard" } } },
+				{ Text = "What does the Doshin do all day?", When = { Job = { "guard" } } },
+				{ Text = "What keeps the Doshin busy?", When = { Job = { "guard" } } },
 			},
 			Replies = Join(TradeCallbacks, Speak("Now", NowLeads, { NoFlag = "TR_Callback" }), {
 				"Same work as ever, {Sir}. It never ends.",
@@ -1078,7 +1078,7 @@ local Pack: Dialogue.Pack = {
 				"Would you teach me something of your craft?",
 				"How is it done, your work? Show me.",
 				"I'd like to learn how you do it.",
-				{ Text = "Teach me how the Shinsengumi works.", When = { Job = { "guard" } } },
+				{ Text = "Teach me how the Doshin works.", When = { Job = { "guard" } } },
 			},
 			Replies = Join(Speak("Lesson", TeachLeads, { NoFlag = "TR_Mocked" }), Speak("Lesson", MockedLeads, { Flag = "TR_Mocked" }), {
 				"It's not much to learn, {Sir}. You watch, and you do it for twenty years.",
@@ -1768,7 +1768,7 @@ local Pack: Dialogue.Pack = {
 			Label = "Show me yours first",
 			Trust = 2,
 			Next = "Chat",
-			Player = { "You first.", "Show me how the Shinsengumi stands." },
+			Player = { "You first.", "Show me how the Doshin stands." },
 			Replies = {
 				"*raises the jitte* Like this. Catch, twist, take them alive. Different work.",
 				{ Text = "*plants the staff* Like this. I learned it from a master. You'd not get it.", When = { Nature = { "Proud" } } },

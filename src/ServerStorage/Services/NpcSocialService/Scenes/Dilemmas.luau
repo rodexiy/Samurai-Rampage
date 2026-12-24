@@ -128,7 +128,7 @@ local Callbacks: { Callback } = {
 		Opener = true,
 		Lines = {
 			{
-				Text = "The Shinsengumi came to my door about the water. Someone talked.",
+				Text = "The Doshin came to my door about the water. Someone talked.",
 				More = { "Was it you, {Sir}? Look at me and say it." },
 			},
 		},
@@ -236,7 +236,7 @@ local Callbacks: { Callback } = {
 		Opener = true,
 		Lines = {
 			{
-				Text = "The Shinsengumi kept that child a night in the cell. The mother hasn't spoken to me since.",
+				Text = "The Doshin kept that child a night in the cell. The mother hasn't spoken to me since.",
 				More = { "It was the law. I know it was the law. Then why do I feel like this, {Sir}?" },
 			},
 		},
@@ -257,7 +257,7 @@ local Callbacks: { Callback } = {
 		Lines = {
 			{
 				Text = "The merchant took your coin and shut up. The child stares at every sword now.",
-				More = { "Wants to join the Shinsengumi someday. Heaven help us." },
+				More = { "Wants to join the Doshin someday. Heaven help us." },
 			},
 		},
 	},
@@ -408,7 +408,7 @@ local Callbacks: { Callback } = {
 		Opener = true,
 		Lines = {
 			{
-				Text = "The Shinsengumi searched the back road the very night you and I spoke. Strange timing.",
+				Text = "The Doshin searched the back road the very night you and I spoke. Strange timing.",
 				More = { "Did you talk, {Sir}?" },
 			},
 		},
@@ -517,7 +517,7 @@ local Openers: { Dialogue.Opener } = {
 			{
 				Text = "{Sir}, a word. Quietly. Last night I opened {Neighbor}'s sluice into my paddy.",
 				More = {
-					"Only an hour! My seedlings were yellowing. But {Neighbor}'s field dried up.", "And {Neighbor.He} called the Shinsengumi.",
+					"Only an hour! My seedlings were yellowing. But {Neighbor}'s field dried up.", "And {Neighbor.He} called the Doshin.",
 					"If a guard asks... would you say you saw me at the teahouse last night?",
 				},
 			},
@@ -526,14 +526,14 @@ local Openers: { Dialogue.Opener } = {
 				When = { Nature = Bold },
 				More = {
 					"I let {Neighbor}'s water into my paddy last night. Mine was cracking like an old bowl.",
-					"Now the Shinsengumi asks questions. You'll say I was at the teahouse with you. Won't you?",
+					"Now the Doshin asks questions. You'll say I was at the teahouse with you. Won't you?",
 				},
 			},
 			{
 				Text = "{Sir}! Oh, please, you have to help me. I did something stupid.",
 				When = { Nature = Shy },
 				More = {
-					"I opened {Neighbor}'s sluice at night. Just for a little. And {Neighbor.He} called the Shinsengumi!",
+					"I opened {Neighbor}'s sluice at night. Just for a little. And {Neighbor.He} called the Doshin!",
 					"Could you... say you saw me at the teahouse? Please?",
 				},
 			},
@@ -1020,9 +1020,9 @@ local Options: { [string]: Dialogue.Option } = {
 		Label = "Make it right instead",
 		Trust = 2,
 		Next = "DL_WaterPush",
-		Player = { "Go to {Neighbor}. Give back the water, and a sack of rice for the trouble.", "Don't lie. Make it right with {Neighbor} before the Shinsengumi comes." },
+		Player = { "Go to {Neighbor}. Give back the water, and a sack of rice for the trouble.", "Don't lie. Make it right with {Neighbor} before the Doshin comes." },
 		Replies = {
-			{ Text = "Apologize? To {Neighbor}? I'd sooner face the Shinsengumi.", When = { Nature = Proud } },
+			{ Text = "Apologize? To {Neighbor}? I'd sooner face the Doshin.", When = { Nature = Proud } },
 			{ Text = "You're right. I'll go tonight and say it to {Neighbor.His} face.", When = { Nature = Brave }, Next = "Chat", Sets = Outcome("DL_MadeAmends") },
 			{ Text = "But {Neighbor.He}'s so angry... would you come? Just stand nearby?", When = { Nature = Shy }, Next = "DL_WaterCome" },
 			{ Text = "Confess? Then everyone will know! ...Though everyone will know anyway, won't they.", When = { Nature = Gossip } },
@@ -1056,7 +1056,7 @@ local Options: { [string]: Dialogue.Option } = {
 		Label = "I won't lie for you",
 		Mood = -3,
 		Next = "Chat",
-		Player = { "I won't lie to the Shinsengumi. But I won't run to them either.", "Your secret's safe from me. But don't ask me to lie." },
+		Player = { "I won't lie to the Doshin. But I won't run to them either.", "Your secret's safe from me. But don't ask me to lie." },
 		Replies = {
 			{ Text = "...Fair. Forget I said anything.", When = { Nature = AnyNature } },
 			{ Text = "Then what good is a stranger? Hmph.", When = { Nature = Proud } },
@@ -1064,15 +1064,15 @@ local Options: { [string]: Dialogue.Option } = {
 		},
 	},
 	DL_WaterReport = {
-		Label = "Shinsengumi will hear",
+		Label = "Doshin will hear",
 		Bond = -10,
 		Mood = -12,
 		Sets = Outcome("DL_Betrayed"),
 		Next = "Chat",
-		Player = { "Stealing water in a dry season? The Shinsengumi should hear of this.", "You'll confess to the Shinsengumi, or I'll tell them myself." },
+		Player = { "Stealing water in a dry season? The Doshin should hear of this.", "You'll confess to the Doshin, or I'll tell them myself." },
 		Replies = {
 			{ Text = "No! Please, {Sir}... my children...", When = { Nature = Shy } },
-			{ Text = "Go on, then. See whose word the Shinsengumi believes.", When = { Nature = Proud }, Next = "End" },
+			{ Text = "Go on, then. See whose word the Doshin believes.", When = { Nature = Proud }, Next = "End" },
 			{ Text = "Then do it. I'll not beg.", When = { Nature = Brave }, Next = "End" },
 			{ Text = "You wouldn't! ...You would. I should've kept my mouth shut.", When = { Nature = Gossip } },
 			{ Text = "So be it.", When = { Nature = Stoic }, Next = "End" },
@@ -1148,11 +1148,11 @@ local Options: { [string]: Dialogue.Option } = {
 		Bond = 4,
 		Sets = Outcome("DL_PurseReturned"),
 		Next = "Chat",
-		Player = { "Take it to the Shinsengumi. Someone's missing it badly.", "Find the owner. That crest will lead you." },
+		Player = { "Take it to the Doshin. Someone's missing it badly.", "Find the owner. That crest will lead you." },
 		Replies = {
 			{ Text = "Of course. I only wanted to hear you say it.", When = { Nature = Proud } },
 			{ Text = "Yes. Taxes twice... but it would sit on my chest like a stone. I'll go.", When = { Nature = { "Brave", "Stoic", "Meek", "Timid" } } },
-			{ Text = "The Shinsengumi? They'll count it twice and hand back half. ...Fine. I'll go.", When = { Nature = Gossip } },
+			{ Text = "The Doshin? They'll count it twice and hand back half. ...Fine. I'll go.", When = { Nature = Gossip } },
 			{ Text = "Yes! Get it out of my sleeve! Right now!", When = { Nature = { "Coward" } } },
 		},
 	},
@@ -1203,7 +1203,7 @@ local Options: { [string]: Dialogue.Option } = {
 		Sets = Outcome("DL_PurseReturned"),
 		Clears = { "DL_PurseKept" },
 		Next = "Chat",
-		Player = { "No. Forget what I said. Take it to the Shinsengumi.", "I spoke badly. Someone's searching for that purse." },
+		Player = { "No. Forget what I said. Take it to the Doshin.", "I spoke badly. Someone's searching for that purse." },
 		Replies = { "...Yes. Thank the kami. It was burning a hole in my sleeve.", "Oh, good. I'd never have slept again." },
 	},
 	DL_PurseLeave = {
@@ -1255,16 +1255,16 @@ local Options: { [string]: Dialogue.Option } = {
 		},
 	},
 	DL_ThiefWatch = {
-		Label = "Call the Shinsengumi",
+		Label = "Call the Doshin",
 		Bond = -1,
 		Sets = Outcome("DL_ChildPunished"),
 		Next = "Chat",
-		Player = { "A thief is a thief. Call the Shinsengumi.", "Let the Shinsengumi deal with it. That's what they're for." },
+		Player = { "A thief is a thief. Call the Doshin.", "Let the Doshin deal with it. That's what they're for." },
 		Replies = {
-			{ Text = "Exactly. The Shinsengumi can teach what the mother didn't.", When = { Nature = Proud } },
-			{ Text = "The Shinsengumi? For three rice balls? ...You're colder than you look.", When = { Nature = Brave } },
-			{ Text = "The Shinsengumi... they'll cane the child. But... if you say so.", When = { Nature = Shy } },
-			{ Text = "Ooh, the Shinsengumi! The mother will hear of this. Everyone will.", When = { Nature = Gossip } },
+			{ Text = "Exactly. The Doshin can teach what the mother didn't.", When = { Nature = Proud } },
+			{ Text = "The Doshin? For three rice balls? ...You're colder than you look.", When = { Nature = Brave } },
+			{ Text = "The Doshin... they'll cane the child. But... if you say so.", When = { Nature = Shy } },
+			{ Text = "Ooh, the Doshin! The mother will hear of this. Everyone will.", When = { Nature = Gossip } },
 			{ Text = "...If that's the law.", When = { Nature = Stoic } },
 		},
 	},
@@ -1295,7 +1295,7 @@ local Options: { [string]: Dialogue.Option } = {
 			{ Text = "Hmph. Spoken like a magistrate. Very well.", When = { Nature = Proud } },
 			{ Text = "...That's what the book says. I'd hoped you'd say otherwise.", When = { Nature = Brave } },
 			{ Text = "R-right. The captain would want it so. Come along, little one.", When = { Nature = Shy } },
-			{ Text = "Duty. Yes. Everyone will hear the Shinsengumi was firm today.", When = { Nature = Gossip } },
+			{ Text = "Duty. Yes. Everyone will hear the Doshin was firm today.", When = { Nature = Gossip } },
 			{ Text = "Duty, then.", When = { Nature = Stoic } },
 		},
 	},
@@ -1338,7 +1338,7 @@ local Options: { [string]: Dialogue.Option } = {
 	DL_GThiefLeave = {
 		Label = "Your call, guard",
 		Next = "Chat",
-		Player = { "That's the Shinsengumi's call, not mine.", "You wear the badge. You decide." },
+		Player = { "That's the Doshin's call, not mine.", "You wear the badge. You decide." },
 		Replies = { "Hm. Everyone says that. Then they complain about what I decide.", "Fine. I'll flip a coin. Joking." },
 	},
 
@@ -1645,12 +1645,12 @@ local Options: { [string]: Dialogue.Option } = {
 		},
 	},
 	DL_BribeReport = {
-		Label = "Shinsengumi will hear",
+		Label = "Doshin will hear",
 		Bond = -10,
 		Mood = -10,
 		Sets = Outcome("DL_Informed"),
 		Next = "Chat",
-		Player = { "Smuggling under the {Magistrate}'s nose? The Shinsengumi will hear of this.", "I'll tell the Shinsengumi exactly which road." },
+		Player = { "Smuggling under the {Magistrate}'s nose? The Doshin will hear of this.", "I'll tell the Doshin exactly which road." },
 		Replies = {
 			{ Text = "You'd starve a village for a pat on the head from the {Magistrate}? Go, then.", When = { Nature = Bold }, Next = "End" },
 			{ Text = "No... no, please. Half the village is counting on that cart.", When = { Nature = Shy } },

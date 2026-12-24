@@ -27,7 +27,7 @@ return {
 	["You dare lecture ME? Draw, and I'll show you what is left of it."] = "この俺に説教だと？抜け。誇りの残りを見せてやる。",
 	["A sermon! I burned my beads over less!"] = "説教か！数珠を焼いたのは、もっとつまらん話のせいだぞ！",
 	["Warn him about the guards"] = "番兵のことを忠告する",
-	["The Shinsengumi will hear of this. They won't come to talk, and they won't come alone."] = "新選組の耳に入るぞ。話をしに来るのではないし、一人で来るのでもない。",
+	["The Doshin will hear of this. They won't come to talk, and they won't come alone."] = "同心の耳に入るぞ。話をしに来るのではないし、一人で来るのでもない。",
 	["Leave today and it's a quiet road. Tomorrow there will be a patrol on it."] = "今日発てば道は静かだ。明日には見回りがいる。",
 	["Mm. I can count, and they are many. I'll be gone before dark."] = "うむ。数は数えられる。向こうは多い。日暮れ前には消えよう。",
 	["I don't run from guards. ...I simply never liked this place."] = "番兵から逃げるのではない。…もともとこの土地が気に入らんだけだ。",

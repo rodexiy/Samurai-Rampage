@@ -63,7 +63,7 @@ local Lines: { [string]: Category } = {
 			"Guards! Someone is cutting people down!",
 			"Run! A madman with a blade!",
 			"I saw it! In broad daylight!",
-			"Call the Shinsengumi! Hurry!",
+			"Call the Doshin! Hurry!",
 			"Get the children inside!",
 			"A ronin! A ronin gone mad!",
 			"Somebody stop that swordsman!",
@@ -85,7 +85,7 @@ local Lines: { [string]: Category } = {
 			"Did you hear? Blades drawn near the road!",
 			"Close the shutters! There's danger!",
 			"Run first, ask later!",
-			"Fetch the Shinsengumi, quick!",
+			"Fetch the Doshin, quick!",
 			"What's happening? Never mind, just run!",
 			"Not again... not in our village!",
 			"Hide the rice, hide yourselves!",
@@ -121,8 +121,8 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0.5,
 		Radius = 120,
 		Lines = {
-			"You dare strike the Shinsengumi?!",
-			"Resisting the Shinsengumi? You'll regret it.",
+			"You dare strike the Doshin?!",
+			"Resisting the Doshin? You'll regret it.",
 			"Lay down your weapon!",
 			"You'll rot in the magistrate's lockup for that!",
 			"Is that all you have?",
@@ -148,7 +148,7 @@ local Lines: { [string]: Category } = {
 			"Close the roads!",
 			"Armed criminal! Draw your blades!",
 			"Reinforcements! Now!",
-			"Sound the clappers! Rouse the Shinsengumi!",
+			"Sound the clappers! Rouse the Doshin!",
 			"Bring the catching poles!",
 		},
 	},
@@ -345,7 +345,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Please, sir, stop staring at me!",
 			"Go stare at someone else, swordsman!",
-			"Keep looking and I'll call the Shinsengumi.",
+			"Keep looking and I'll call the Doshin.",
 			"What do you want from me?!",
 			"I've done nothing! Stop staring!",
 			"Is a mere farmer so interesting? Leave me be!",
@@ -358,7 +358,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Something you need, sir?",
 			"Is there something you want, swordsman?",
-			"You have business with the Shinsengumi?",
+			"You have business with the Doshin?",
 			"Hm? Speak up or move along.",
 			"Sir. You've been looking a while.",
 			"Eyes front, swordsman. I'm on duty.",
@@ -447,7 +447,7 @@ local Lines: { [string]: Category } = {
 		Radius = 80,
 		Lines = {
 			"So you want to fight? Then draw, fool!",
-			"Steel against the Shinsengumi? So be it!",
+			"Steel against the Doshin? So be it!",
 			"You'll regret drawing that blade.",
 			"So that is your true face. Come, then!",
 		},
@@ -570,7 +570,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Nothing to say? Then stay out of trouble. I'll be watching you.",
 			"Silence. Figures. Move along, and don't let me see you again.",
-			"Not a word? Fine. Go, but the Shinsengumi remembers faces.",
+			"Not a word? Fine. Go, but the Doshin remembers faces.",
 		},
 	},
 	VillagerGrumble = {
@@ -578,7 +578,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 50,
 		Lines = {
-			"Tch... the Shinsengumi always takes the samurai's side.",
+			"Tch... the Doshin always takes the samurai's side.",
 			"Hmph. Fine. But I'm watching you.",
 			"Unbelievable...",
 			"Two swords, and the law bows. Of course.",
@@ -643,7 +643,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Now. What do you have to say for yourself?",
-			"Running from the Shinsengumi? Explain yourself.",
+			"Running from the Doshin? Explain yourself.",
 			"Well? I'm listening, swordsman.",
 		},
 	},
@@ -745,8 +745,8 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"...They're gone. Then you'll answer to me instead. Well?",
-			"No one left to apologize to. So you answer to the Shinsengumi. Well?",
-			"Gone, are they? Then the Shinsengumi hears your answer. Speak.",
+			"No one left to apologize to. So you answer to the Doshin. Well?",
+			"Gone, are they? Then the Doshin hears your answer. Speak.",
 		},
 	},
 	GuardStop = {
@@ -786,9 +786,9 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"You're the one who ran from the Shinsengumi. Explain yourself.",
+			"You're the one who ran from the Doshin. Explain yourself.",
 			"I know your face. You ran from one of ours. Why?",
-			"Hold there. The Shinsengumi has been looking for you. Why did you run?",
+			"Hold there. The Doshin has been looking for you. Why did you run?",
 		},
 	},
 	GuardVictimAsk = {
@@ -807,7 +807,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Enough. You're not worth my time. But every watchman in {Village} will hear of you.",
-			"That's it. I'm done with you. Pray you never need the Shinsengumi's help.",
+			"That's it. I'm done with you. Pray you never need the Doshin's help.",
 			"Go. But the magistrate will hear your name, swordsman.",
 		},
 	},
@@ -826,7 +826,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Good. Don't run from the Shinsengumi again.",
+			"Good. Don't run from the Doshin again.",
 			"Hmph. Next time, stop when I tell you to.",
 			"Very well. Run from us again and it won't end with words.",
 		},
@@ -956,7 +956,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Honest, at least. Don't run from the Shinsengumi again.",
+			"Honest, at least. Don't run from the Doshin again.",
 			"Hmph. Fine. Next time, stop when you're told.",
 			"Owning it is a start. Don't make me chase you again.",
 		},
@@ -996,7 +996,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 50,
 		Lines = {
-			"Oh, my back... the Shinsengumi will hear about this.",
+			"Oh, my back... the Doshin will hear about this.",
 			"Ugh... you'll see...",
 			"Samurai or not... this isn't right...",
 		},
@@ -1331,7 +1331,7 @@ local Lines: { [string]: Category } = {
 		Radius = 50,
 		Lines = {
 			"Did that swordsman just threaten {V}?!",
-			"Someone call the Shinsengumi!",
+			"Someone call the Doshin!",
 			"Kami preserve us, that one's dangerous...",
 			"Poor {V}... a samurai can cut a commoner down and walk away.",
 			"Don't look. Don't look, or we're next.",
@@ -1342,7 +1342,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 4,
 		Radius = 50,
 		Lines = {
-			"Mad? Mocking the Shinsengumi like that...",
+			"Mad? Mocking the Doshin like that...",
 			"Talk like that ends in the magistrate's lockup.",
 			"Insulting a watchman? Bold... or foolish.",
 			"The post that sticks out gets hammered down.",
@@ -1376,7 +1376,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Talk to him like that again and you deal with me too.",
 			"Careful. He's not alone.",
-			"Insult one of the Shinsengumi, insult us all, swordsman.",
+			"Insult one of the Doshin, insult us all, swordsman.",
 		},
 	},
 	GuardOverhearsThreatenGuard = {
@@ -1384,7 +1384,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 3,
 		Radius = 50,
 		Lines = {
-			"Threatening the Shinsengumi? I'm right here, fool.",
+			"Threatening the Doshin? I'm right here, fool.",
 			"Lay a finger on him and you'll regret it.",
 			"Hand off that hilt, swordsman. There are two of us.",
 		},
@@ -1416,8 +1416,8 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Word from the others: {Who} ran from the Shinsengumi, headed {Direction}. Keep an eye out.",
-			"Mark this. {Who} is dodging the Shinsengumi. Went {Direction}, last anyone saw.",
+			"Word from the others: {Who} ran from the Doshin, headed {Direction}. Keep an eye out.",
+			"Mark this. {Who} is dodging the Doshin. Went {Direction}, last anyone saw.",
 			"Pass it on: {Who} ran from one of ours. Stop them on sight.",
 		},
 	},
@@ -1677,11 +1677,11 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"Something to report, sir?",
-			"Hm? Need the Shinsengumi?",
+			"Hm? Need the Doshin?",
 			"Make it quick. We're on duty.",
 			"Speak, swordsman. What's the matter?",
 			"Sir? Is there trouble?",
-			"State your business with the Shinsengumi.",
+			"State your business with the Doshin.",
 		},
 	},
 	InterruptGuardPartner = {
@@ -1765,7 +1765,7 @@ local Lines: { [string]: Category } = {
 		CrowdGap = 0,
 		Radius = 60,
 		Lines = {
-			"Hmph. At least you own it. Don't run from the Shinsengumi again.",
+			"Hmph. At least you own it. Don't run from the Doshin again.",
 			"Honest, at least. Next time, stand your ground.",
 			"Fall seven times, rise eight. Just don't run again.",
 		},
@@ -1788,7 +1788,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Lines = {
 			"...They're gone. I have to tell someone.",
-			"Th-the Shinsengumi. I need the Shinsengumi...",
+			"Th-the Doshin. I need the Doshin...",
 			"Kami... I need to find a guard.",
 		},
 	},
@@ -1848,7 +1848,7 @@ local Lines: { [string]: Category } = {
 		Urgent = true,
 		Lines = {
 			"A sword's drawn! Guards!",
-			"A blade! Someone get the Shinsengumi!",
+			"A blade! Someone get the Doshin!",
 			"Kami save us, he's armed! Run!",
 			"Steel in the street! Run!",
 			"The swordsman drew! Get inside!",
@@ -2147,7 +2147,7 @@ local Lines: { [string]: Category } = {
 		Radius = 60,
 		Urgent = true,
 		Lines = {
-			"You just kicked a man of the Shinsengumi.",
+			"You just kicked a man of the Doshin.",
 			"That was a mistake.",
 			"Did you just... kick me?",
 		},
@@ -2173,7 +2173,7 @@ local Lines: { [string]: Category } = {
 			"Leave {V} alone, you brute!",
 			"Did you see that? {V} just got kicked!",
 			"Kicking {V} like a stray dog? Shameful!",
-			"Someone fetch the Shinsengumi! {V} was kicked!",
+			"Someone fetch the Doshin! {V} was kicked!",
 		},
 	},
 	VillagerAccuseKick = {
@@ -2623,7 +2623,7 @@ local Lines: { [string]: Category } = {
 		Radius = 80,
 		Tone = "Angry",
 		Lines = {
-			"The Shinsengumi! Good. I was getting bored.",
+			"The Doshin! Good. I was getting bored.",
 			"One guard? Send for more. I'll wait.",
 			"Come on, then! I've nothing to lose!",
 		},
@@ -2659,7 +2659,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Robber! Drop that and get on your knees!",
 			"You! Step away from {Victim.Him}!",
-			"In broad view of the Shinsengumi?! Seize him!",
+			"In broad view of the Doshin?! Seize him!",
 		},
 	},
 	GuardKilledRobber = {
@@ -2692,7 +2692,7 @@ local Lines: { [string]: Category } = {
 			"Thief! Thief! Somebody stop him!",
 			"Guards! There's a robbery!",
 			"He's robbing people! The ronin! Help!",
-			"Shinsengumi! Over here! Quick!",
+			"Doshin! Over here! Quick!",
 		},
 	},
 	VillagerRumorRobbery = {
@@ -2967,7 +2967,7 @@ local Lines: { [string]: Category } = {
 			"{P}. Keeping out of trouble?",
 			"Ah, {P}. A quiet day, thankfully.",
 			"{P}! Good to see a familiar face.",
-			"{P}. If you see anything odd, tell the Shinsengumi.",
+			"{P}. If you see anything odd, tell the Doshin.",
 			"Ah, {P}. {Village} is safer with you around.",
 			{ Text = "{P}. Late patrol for me. Mind the dark.", When = { Time = { "Night" } } },
 			{ Text = "{P}. Miserable weather for a patrol, eh?", When = { Weather = { "Rain" } } },
@@ -3071,7 +3071,7 @@ local Lines: { [string]: Category } = {
 		Lines = {
 			"Argh! I'm hit! Find the shooter!",
 			"Show yourself, coward!",
-			"You dare shoot at the Shinsengumi?!",
+			"You dare shoot at the Doshin?!",
 		},
 	},
 

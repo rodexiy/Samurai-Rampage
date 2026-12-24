@@ -477,7 +477,7 @@ Options.ST_BlossomPlant = {
 		{ Text = "Planting means tools break. Tools break means me. Busy, yes.", When = { Job = { "blacksmith", "carpenter" } } },
 		{ Text = "Everyone's busy, {Sir}. Even the ones who say they aren't.", When = { Nature = AnyNature } },
 		{ Text = "Soon. The field god comes down from the mountain to watch us plant.", When = { Role = Villager, Nature = AnyNature } },
-		{ Text = "Busy for them. For the Shinsengumi, it's quarrels over water. Every year.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "Busy for them. For the Doshin, it's quarrels over water. Every year.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -683,7 +683,7 @@ Options.ST_FrostStores = {
 		{ Text = "They'll last.", When = { Nature = Stoic } },
 		{ Text = "My family has never gone hungry in winter. Never.", When = { Nature = Proud } },
 		{ Text = "If they don't, I'll hunt. There's boar in the hills.", When = { Nature = Brave } },
-		{ Text = "The Shinsengumi eats from the headman's store. So yes, unless he's lying.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "The Doshin eats from the headman's store. So yes, unless he's lying.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -726,7 +726,7 @@ Options.ST_FestSpring = {
 			More = { "And Boys' Day, carp streamers over every house with a son. Swimming up the wind." },
 		},
 		{ Text = "The planting rites. Drums, and the field god carried down from the hills.", When = { Role = Villager, Nature = AnyNature } },
-		{ Text = "Festivals mean sake, and sake means fights. Spring is busy for the Shinsengumi.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "Festivals mean sake, and sake means fights. Spring is busy for the Doshin.", When = { Role = Guard, Nature = AnyNature } },
 		{ Text = "Have you forgotten? We're viewing the blossoms together, {Sir}!", When = { Flag = "ST_Hanami" } },
 		{ Text = "I like Girls' Day. My {N.Mother}'s old dolls come out of their box.", When = { Gender = { "Female" }, Nature = { "Timid", "Meek" } } },
 	},
@@ -842,7 +842,7 @@ Options.ST_SummerObon = {
 		{ Text = "Everyone! And my great-aunt, who'll complain about the food. Even dead.", When = { Nature = Gossip } },
 		{ Text = "My ancestors, {Sir}. All of them, back to the founding. It's a large lantern.", When = { Nature = Proud } },
 		{ Text = "I... I'd rather not say. But thank you for asking. Truly.", When = { Nature = Timid } },
-		{ Text = "Comrades of the Shinsengumi. Two of them, from the bandit winter.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "Comrades of the Doshin. Two of them, from the bandit winter.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -1456,7 +1456,7 @@ Options.ST_Omens = {
 		{ Text = "A tea stalk floated upright in my cup. Good luck. Or a stalk.", When = { Nature = Stoic } },
 		{ Text = "I don't fret over omens. But I don't whistle at night, either. Snakes come.", When = { Nature = Proud } },
 		{ Text = "Someone whistled after dark and a snake did come. I killed it. Omen solved.", When = { Nature = Brave } },
-		{ Text = "The Shinsengumi has its own: never hang your spear on the north wall. Never.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "The Doshin has its own: never hang your spear on the north wall. Never.", When = { Role = Guard, Nature = AnyNature } },
 		{ Text = "A potter never fires on an unlucky day. The kiln knows, {Sir}.", When = { Job = { "potter" } } },
 		{ Text = "You said my omen was chance, {Sir}. Next morning my well bucket broke. Explain that.", When = { Flag = "ST_ChanceOmen" } },
 	},
@@ -1768,7 +1768,7 @@ local JokeReplies: { Entry } = {
 	Joke("The headman made the scarecrow head of the field. Best worker he ever had.", { "Timid", "Gossip", "Brave" }, nil, "ST_J5", {
 		"Never once asked for rice. Never once talked back. Never once moved, mind you.",
 	}),
-	Joke("Why does the Shinsengumi carry lanterns at night, {Sir}?", AnyNature, nil, "ST_J6", {
+	Joke("Why does the Doshin carry lanterns at night, {Sir}?", AnyNature, nil, "ST_J6", {
 		"So the thieves know exactly where not to be. *sighs* That's not a joke, that's my job.",
 	}, Guard),
 	Joke("A joke. Hm. A man once asked me for a joke. I said nothing.", Stoic, nil, "ST_J7", {
@@ -1929,7 +1929,7 @@ Options.ST_TaxGuardPay = {
 	Trust = 1,
 	Mood = 1,
 	Next = "ST_Topics",
-	Player = { "Does the Shinsengumi get its share, at least?", "Do they pay you well for this?" },
+	Player = { "Does the Doshin get its share, at least?", "Do they pay you well for this?" },
 	Replies = {
 		{ Text = "Pay? Rice, a roof and a spear. And blame, whenever something goes wrong.", When = { Nature = AnyNature } },
 		{ Text = "Enough to eat, not enough to drink. Which is probably wise.", When = { Nature = AnyNature } },

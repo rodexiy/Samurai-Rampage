@@ -95,7 +95,7 @@ Options.LR_Talk = {
 		{ Text = "Stranger every year.", When = { Nature = Stoic } },
 		{ Text = "Mibu is the finest town in the land. That's why it draws trouble.", When = { Nature = Proud } },
 		{ Text = "Strange, yes. I say face it with open eyes. What did you hear?", When = { Nature = Brave } },
-		{ Text = "The Shinsengumi has it in hand, {Sir}. But ask.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "The Doshin has it in hand, {Sir}. But ask.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -243,7 +243,7 @@ Options.LR_Night = {
 		{ Text = "One night. The gate of hell opens. Stay inside.", When = { Role = Villager, Nature = Stoic } },
 		{ Text = "The night hell opens. My house has stood through every one of them.", When = { Role = Villager, Nature = Proud }, More = { "Good doors, good masks, and nobody foolish enough to look outside." } },
 		{ Text = "The one night a year hell comes to visit. I've looked out. Once.", When = { Role = Villager, Nature = Brave }, More = { "A thing with no face looked back. I haven't opened that shutter since." } },
-		{ Text = "The night the Shinsengumi was made for, {Sir}. Hell opens, and we hold the streets.", When = { Role = Guard, Nature = AnyNature }, More = { "The rest of the year we're only guards. That night we find out who we are." } },
+		{ Text = "The night the Doshin was made for, {Sir}. Hell opens, and we hold the streets.", When = { Role = Guard, Nature = AnyNature }, More = { "The rest of the year we're only guards. That night we find out who we are." } },
 		{ Text = "Every year there are more of them. Last year we ran out of arrows before midnight.", When = { Role = Guard, Nature = AnyNature } },
 		{ Text = "You swore you'd stand in the street that night. I haven't forgotten, {Sir}.", When = { Flag = "LR_NightBoast" } },
 	},
@@ -300,7 +300,7 @@ Options.LR_Corrupted = {
 	Replies = {
 		{ Text = "In the middle of the day, {Sir}! He was buying radishes! And then he wasn't... he.", When = { Nature = Coward } },
 		{ Text = "It was someone I greeted every morning. I don't want to say the name.", When = { Nature = Timid } },
-		{ Text = "Good people, {Sir}. One day they turn, in plain daylight. The Shinsengumi ends it.", When = { Nature = Meek } },
+		{ Text = "Good people, {Sir}. One day they turn, in plain daylight. The Doshin ends it.", When = { Nature = Meek } },
 		{ Text = "It started a few years ago. A person, then a demon, just like that! In the sun!", When = { Nature = Gossip } },
 		{ Text = "People who turn. In daylight. Nobody knows why.", When = { Nature = Stoic } },
 		{ Text = "Demons. They wear a neighbour's face until the day they don't.", When = { Nature = Proud } },
@@ -411,7 +411,7 @@ Options.LR_MissingTrust = {
 	Label = "And the guards?",
 	Show = { Role = Villager },
 	Next = "LR_MissingNode",
-	Player = { "What does the Shinsengumi do about it?", "Do you trust the guards to find them?" },
+	Player = { "What does the Doshin do about it?", "Do you trust the guards to find them?" },
 	Replies = {
 		{ Text = "They keep us safe, {Sir}. If I stopped believing that, I couldn't step outside.", When = { Nature = Shy } },
 		{ Text = "They do what they can. And Okita always stops to ask how we are. Always!", When = { Nature = Gossip } },
@@ -722,10 +722,10 @@ Options.LR_SwordsLegend = {
 }
 
 Options.LR_SwordsOkita = {
-	Label = "The Shinsengumi?",
+	Label = "The Doshin?",
 	Trust = 1,
 	Next = "LR_SwordsNode",
-	Player = { "And the Shinsengumi? Are they any good?", "What of the Shinsengumi's fighters?" },
+	Player = { "And the Doshin? Are they any good?", "What of the Doshin's fighters?" },
 	Replies = {
 		{ Text = "They stand between us and that night, {Sir}. I never pass one without bowing.", When = { Role = Villager, Nature = AnyNature } },
 		{ Text = "Okita is the gentlest soul in town. Carried my shopping once, sword and all.", When = { Role = Villager, Nature = AnyNature } },
@@ -840,7 +840,7 @@ Options.LR_OpSawGuard = {
 	Label = "Tell the guards",
 	Trust = 1,
 	Next = "Chat",
-	Player = { "Tell the Shinsengumi. Today.", "The guards should know of this." },
+	Player = { "Tell the Doshin. Today.", "The guards should know of this." },
 	Replies = {
 		{ Text = "Yes. Yes, I'll go. Okita won't laugh at me, at least.", When = { Nature = AnyNature } },
 		{ Text = "You're right. Better a fool at the guardhouse than a name on the list.", When = { Nature = AnyNature } },

@@ -664,8 +664,8 @@ local function IsOffered(Session: Session, Player: Player, Id: string): boolean
 	return false
 end
 
--- The guards of the village are the Shinsengumi.
-local GuardTitle = "Shinsengumi"
+-- The guards of the village are the Doshin.
+local GuardTitle = "Doshin"
 -- The name of an NPC the player was never introduced to.
 local UnknownName = "???"
 

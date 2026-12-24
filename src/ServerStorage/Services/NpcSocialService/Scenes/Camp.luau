@@ -100,7 +100,7 @@ local Options: { [string]: Option } = {
 		Once = "CampGuards",
 		Next = "CampReason",
 		Player = {
-			"The Shinsengumi will hear of this. They won't come to talk, and they won't come alone.",
+			"The Doshin will hear of this. They won't come to talk, and they won't come alone.",
 			"Leave today and it's a quiet road. Tomorrow there will be a patrol on it.",
 		},
 		Replies = {},

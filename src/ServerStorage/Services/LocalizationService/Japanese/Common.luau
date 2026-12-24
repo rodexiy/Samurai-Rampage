@@ -1,6 +1,6 @@
 -- What NpcSocialService itself has NPCs say.
 return {
-	["Shinsengumi"] = "新選組",
+	["Doshin"] = "同心",
 	["As I said before... "] = "前にも言ったが……",
 	["Like I told you... "] = "言ったとおり……",
 	["We spoke of this already. "] = "その話はもうしたよ。",

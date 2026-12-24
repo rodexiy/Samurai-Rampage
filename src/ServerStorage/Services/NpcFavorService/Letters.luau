@@ -79,7 +79,7 @@ local Letters: { Recipient } = {
 					"We lose men at night, {Sir}. What they learned in the barracks is not enough.",
 					"Master Yagyu teaches {Direction} of here. Put this letter in his hands.",
 				},
-				Message = "Master Yagyu,\n\nMy men know how to strike, but not how to wait. On the night road, that gets them killed.\n\nCome and teach them your counter, even for a single morning. The Shinsengumi will not forget it.",
+				Message = "Master Yagyu,\n\nMy men know how to strike, but not how to wait. On the night road, that gets them killed.\n\nCome and teach them your counter, even for a single morning. The Doshin will not forget it.",
 				Reply = "One morning will not save them. Ten might. Tell {N} I will come.",
 			},
 		},
