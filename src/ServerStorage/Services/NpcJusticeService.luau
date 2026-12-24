@@ -27,8 +27,9 @@ local NpcJusticeService = Knit.CreateService({
 })
 
 -- Dispute: a guard saw a villager kick the player. Reported: a villager ran to a guard about them.
--- Armed: the player drew a blade in the village.
-export type Kind = "Dispute" | "Reported" | "Sought" | "Fled" | "Wanted" | "Armed"
+-- Armed: the player drew a blade in the village. Archer: someone was shot and the player carries a bow
+-- or a gun (NpcShotService); the one asking may also be the ronin that was shot, who answers to nobody.
+export type Kind = "Dispute" | "Reported" | "Sought" | "Fled" | "Wanted" | "Armed" | "Archer"
 export type Answer = "Blame" | "Sorry" | "Defy" | "Lie" | "Excuse" | "Confess" | "Explain" | "Insult" | "Apologize" | "Mumble" | "Refuse" | "TalkBack" | "Threaten" | "Plead"
 type Phase = "Gathering" | "Asking" | "Chasing" | "Escorting" | "Amends" | "Closed"
 
@@ -55,6 +56,10 @@ type Case = {
 	Elapsed: number,
 	-- The guard's last line asking for something, which the player's comebacks answer.
 	Prompt: string?,
+	-- Archer: what the player carries, whether it was seen in their hands, and whether they owned up.
+	Weapon: string?,
+	Drawn: boolean?,
+	Confessed: boolean?,
 	-- Every step takes a new token; a step still running with an old one stops.
 	Token: number,
 }
@@ -109,6 +114,8 @@ local GrudgeWaitSeconds = 20
 -- (a kick sends them flying a bit).
 local FleeMargin = 8
 local CaseLinger = 4
+-- How likely a ronin takes the player's word that it wasn't them who shot it, by nature.
+local RoninBelief: { [string]: number } = { Stoic = 0.75, Proud = 0.45, Brave = 0.3 }
 local KickRecover = KickConfig.HitDelay + KickConfig.Duration + 0.6
 -- How bad the reason a villager gives sounds to a guard.
 local Severity: { [string]: number } = { Stare = 0.5, Follow = 1, Insult = 1, Threaten = 1.5, Kick = 1.5 }
@@ -147,6 +154,7 @@ local NpcMemoryService
 local NpcNewsService
 local NpcPathService
 local NpcRoninService
+local NpcShotService
 local NpcSpeechService
 local NpcTemperService
 
@@ -184,6 +192,9 @@ local function GetValues(Case: Case): { [string]: string }
 		Values["V.Gender"] = NpcChatterService:GetGender(Victim)
 	end
 	Values.P = Case.Player.DisplayName
+	if Case.Weapon then
+		Values.Weapon = Case.Weapon
+	end
 	return Values
 end
 
@@ -319,6 +330,9 @@ local function CloseCase(Case: Case, Release: boolean?)
 		Cases[Case.Player] = nil
 	end
 	DelayLookouts(Case.Player)
+	if Case.Kind == "Archer" then
+		NpcShotService:Settle(Case.Guard, Case.Player, Case.Drawn == true or Case.Confessed == true)
+	end
 
 	local Guard = Case.Guard
 	NpcPathService:Cancel(Guard)
@@ -347,13 +361,27 @@ local function After(Case: Case, Seconds: number, Step: (Case) -> ())
 	end)
 end
 
--- The guard sees through the player: a wanted one is a criminal again.
+-- The guard sees through the player: a wanted one is a criminal again, and one with a bow is the
+-- shooter. A ronin fights them itself.
 local function Accuse(Case: Case)
 	local Character = Case.Player.Character
+	local Guard, Victim = Case.Guard, Case.Victim
 	CloseCase(Case, true)
-	if Character then
-		CrimeService:Accuse(Case.Guard, Character)
+	if NpcChatterService:GetRole(Guard) == "Ronin" then
+		NpcRoninService:Attack(Guard, Case.Player)
+	elseif Character then
+		if Case.Kind == "Archer" and Victim then
+			CrimeService:SetVictim(Character, Victim)
+		end
+		CrimeService:Accuse(Guard, Character)
 	end
+end
+
+-- Asked about a shot, running off with the weapon still in hand says it all, and a ronin takes any
+-- answer but a word as a yes.
+local function IsGuilty(Case: Case): boolean
+	return Case.Kind == "Wanted"
+		or (Case.Kind == "Archer" and (Case.Drawn == true or NpcChatterService:GetRole(Case.Guard) == "Ronin"))
 end
 
 local function NewCase(Guard: Model, Player: Player, Kind: Kind, Victim: Model?): Case
@@ -488,6 +516,15 @@ local function Silent(Case: Case)
 	if Case.Node == "Dispute" then
 		Say(Case.Guard, "GuardDisputeSilent", Case)
 		After(Case, 2, ProceedToVictim)
+	elseif Case.Kind == "Archer" and Case.Node == "Archer" then
+		if IsGuilty(Case) then
+			Say(Case.Guard, if NpcChatterService:GetRole(Case.Guard) == "Ronin" then "RoninArcherDoubts" else "GuardArcherAccuses", Case)
+			After(Case, 1.5, Accuse)
+		else
+			Say(Case.Guard, "GuardSilence", Case)
+			NpcMemoryService:AddTrust(Case.Guard, Case.Player, -5)
+			CloseCase(Case)
+		end
 	elseif Case.Kind == "Wanted" then
 		Say(Case.Guard, "GuardQuestionedSilent", Case)
 		After(Case, 1.5, Accuse)
@@ -512,10 +549,19 @@ local function WatchAnswer(Case: Case, Token: number, Speaker: Model, OnSilence:
 			CloseCase(Case)
 			return
 		end
+		-- Aiming at whoever asks is an answer.
+		if Case.Kind == "Archer" and Case.Node == "Archer" and Character:GetAttribute("BowDrawing") then
+			Accuse(Case)
+			return
+		end
 		if Distance(Speaker, Character) > Limit then
-			if Case.Kind == "Wanted" then
+			if IsGuilty(Case) then
 				Accuse(Case)
 			else
+				-- All it has on them is that they ran.
+				if Case.Node == "Archer" then
+					Case.Victim = nil
+				end
 				Chase(Case)
 			end
 			return
@@ -963,6 +1009,66 @@ local function AnswerQuestioned(Case: Case, Answer: Answer): (string?, { [string
 	return Draw("GuardInsulted", Case)
 end
 
+-- The ronin that was shot asks the player with a bow about it: whether it believes them is up to its
+-- nature. Owning up or talking back gets steel for an answer.
+local function AnswerRonin(Case: Case, Answer: Answer): (string?, { [string]: string }?)
+	local Ronin, Player = Case.Guard, Case.Player
+	if Answer == "Lie" or Answer == "Excuse" then
+		local Belief = RoninBelief[NpcTemperService:GetNature(Ronin) or ""] or 0.4
+		if Rolls:NextNumber() < Belief + NpcMemoryService:GetTrust(Ronin, Player) / 150 then
+			After(Case, 2.5, LetGo)
+			return Draw("RoninArcherBelieves", Case)
+		end
+	end
+
+	Case.Confessed = Answer == "Confess"
+	After(Case, 2, Accuse)
+	return Draw(if Answer == "Confess" then "RoninArcherConfessed" else "RoninArcherDoubts", Case)
+end
+
+-- Someone was shot, and the player has a bow or a gun. On their back it is only a question, and any
+-- answer to it will do; still in their hands, nobody believes a word.
+local function AnswerArcher(Case: Case, Answer: Answer): (string?, { [string]: string }?)
+	local Guard, Player, Victim = Case.Guard, Case.Player, Case.Victim
+	if NpcChatterService:GetRole(Guard) == "Ronin" then
+		return AnswerRonin(Case, Answer)
+	end
+
+	if Answer == "Confess" then
+		Case.Confessed = true
+		NpcMemoryService:AddTrust(Guard, Player, 3)
+		if not Victim then
+			After(Case, 2.5, Closing(nil))
+			return Draw("GuardArcherWarned", Case)
+		elseif IsAlive(Victim) then
+			After(Case, 2.5, ProceedToVictim)
+			return Draw(if Victim == Guard then "GuardConfessToVictim" else "GuardConfessEscort", Case)
+		end
+		After(Case, 1.5, Accuse)
+		return Draw("GuardArcherAccuses", Case)
+	elseif Answer == "Lie" or Answer == "Excuse" then
+		if not Case.Drawn then
+			After(Case, 2.5, LetGo)
+			return Draw("GuardArcherLetGo", Case)
+		elseif not Victim then
+			After(Case, 2.5, LetGo)
+			return Draw("GuardArcherWarned", Case)
+		end
+		After(Case, 1.5, Accuse)
+		return Draw("GuardArcherRejects", Case)
+	elseif Case.Drawn then
+		After(Case, 1.5, Accuse)
+		return Draw("GuardDefyWanted", Case)
+	end
+
+	-- Mouthing off is no proof of anything else.
+	Case.Victim = nil
+	Case.Defiance += 1
+	NpcMemoryService:AddTrust(Guard, Player, -10)
+	After(Case, 1.5, Punish)
+	return Draw("GuardInsulted", Case)
+end
+
 -- The victim's own reply comes from the dialogue; the guard has the last word.
 local function AnswerAmends(Case: Case, Answer: Answer): (string?, { [string]: string }?)
 	local Victim, Player = Case.Victim :: Model, Case.Player
@@ -1130,6 +1236,7 @@ local Handlers: { [string]: Handler } = {
 	Amends = AnswerAmends,
 	AmendsRedo = AnswerRedo,
 	Recognized = AnswerRecognized,
+	Archer = AnswerArcher,
 }
 
 -- A guard who saw the villager kick the player walks over and breaks it up; the villager tells its
@@ -1546,7 +1653,8 @@ end
 -- Remembers who knocked a character down, until it gets up.
 local function OnDamaged(Character: Model, Attacker: Model?)
 	local Player = if Attacker then Players:GetPlayerFromCharacter(Attacker) else nil
-	if not Player then
+	-- Shot from hiding, it never knew who it was.
+	if not Player or NpcShotService:IsUnseen(Character, Attacker :: Model) then
 		return
 	end
 
@@ -1675,6 +1783,54 @@ function NpcJusticeService:StartArmed(Guard: Model, Player: Player): boolean
 	end)
 
 	return true
+end
+
+-- Npc (a guard, or the ronin that was shot) goes up to the player about the shot that hit Victim, or
+-- that only came close when there is none. Drawn: they were seen with Weapon in their hands.
+function NpcJusticeService:StartArcher(Npc: Model, Player: Player, Victim: Model?, Drawn: boolean, Weapon: string)
+	local Character = Player.Character
+	local IsRonin = NpcChatterService:GetRole(Npc) == "Ronin"
+	if not Character or Cases[Player] or not IsAlive(Npc) then
+		return
+	elseif IsRonin and Drawn then
+		NpcRoninService:Attack(Npc, Player, "RoninArcherSees")
+		return
+	elseif not NpcChatterService:Engage(Npc, Character) then
+		return
+	end
+
+	NpcTemperService:SetActing(Npc, true)
+	local Case = NewCase(Npc, Player, "Archer", Victim)
+	Case.Weapon = Weapon
+	Case.Drawn = Drawn
+	Cases[Player] = Case
+	local Token = Case.Token
+	task.spawn(function()
+		if not IsRonin then
+			Say(Npc, "GuardArcherStop", Case)
+		end
+		local Reached = WalkUp(Npc, Character, StopReach, function(): boolean
+			return IsCurrent(Case, Token)
+		end, Drawn)
+		MovementService:SetNpcRunning(Npc, false)
+		if not IsCurrent(Case, Token) then
+			return
+		end
+		if not Reached then
+			-- They made off: suspicious enough with the weapon in hand, and not worth a chase otherwise.
+			if Drawn and GetCharacter(Case) then
+				Accuse(Case)
+			else
+				CloseCase(Case)
+			end
+			return
+		end
+
+		SayNow(Npc, if IsRonin then "RoninArcherAsk" elseif Drawn then "GuardArcherAskDrawn" else "GuardArcherAsk", Case)
+		if IsCurrent(Case, Token) then
+			Ask(Case, "Archer")
+		end
+	end)
 end
 
 -- The guard's last demand in the player's case, for comebacks that answer it.
@@ -1828,6 +1984,7 @@ function NpcJusticeService.KnitInit()
 	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcPathService = Knit.GetService("NpcPathService")
 	NpcRoninService = Knit.GetService("NpcRoninService")
+	NpcShotService = Knit.GetService("NpcShotService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 end

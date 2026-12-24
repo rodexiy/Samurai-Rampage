@@ -22,7 +22,7 @@ local CALLOUT_ICON_SIZE = 52
 local TEXT_COLOR = Color3.new(1, 1, 1)
 local HIGHLIGHT_COLOR = Color3.fromRGB(160, 131, 82)
 -- The bar hides while these player attributes are set; the tutorial callout stays.
-local HIDING_ATTRIBUTES = { "InDialog", "InIntroCutscene" }
+local HIDING_ATTRIBUTES = { "InDialog", "InIntroCutscene", "ReadingLetter" }
 local PULSE = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 -- While any of these character attributes is set, the sword and the bow can't be drawn.
 local BUSY_ATTRIBUTES = {

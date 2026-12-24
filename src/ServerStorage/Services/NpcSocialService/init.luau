@@ -7,6 +7,7 @@ local Localization = require(ReplicatedStorage.Shared.Localization)
 local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
 local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialogue)
 local NpcRumorService = require(ServerStorage.Services.Services.NpcRumorService)
+local ReceivedLetters = require(ServerStorage.Services.Services.NpcSocialService.ReceivedLetters)
 
 -- More of the dialogue, written apart by theme (NpcSocialService/Scenes), merged into Dialogue below.
 local ScenePacks: { Dialogue.Pack } = {
@@ -18,6 +19,7 @@ local ScenePacks: { Dialogue.Pack } = {
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.SmallTalk),
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Strangers),
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Lore),
+	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Camp),
 }
 
 -- Talking to village NPCs. An unarmed player focuses on an NPC (holding the block input), which stops
@@ -48,7 +50,9 @@ local NpcSocialService = Knit.CreateService({
 
 export type OptionInfo = { Id: string, Label: string }
 export type FocusInfo = { Name: string, Title: string, Options: { OptionInfo }, Busy: boolean }
-export type ChoiceResult = { Name: string, Title: string, Options: { OptionInfo } }
+-- Letter is one the NPC just handed over: the player reads it before going on.
+export type LetterInfo = { Recipient: string, Message: string, Signature: string }
+export type ChoiceResult = { Name: string, Title: string, Options: { OptionInfo }, Letter: LetterInfo? }
 
 type Values = { [string]: string }
 
@@ -93,6 +97,9 @@ type Session = {
 	Answers: { string }?,
 	-- Another villager it may mention as {Neighbor}, the same one for the whole talk.
 	Neighbor: Model?,
+	-- The letter it gave the player to read, and what it says once they put it down.
+	Letter: LetterInfo?,
+	LetterAsks: { string }?,
 }
 
 -- What an action changes in the exchange; anything left out is done as Dialogue says. Replies are
@@ -108,6 +115,8 @@ type ActionResult = {
 	Values: Values?,
 	Next: string?,
 	End: boolean?,
+	-- Coin changes hands: "ToNpc" as the player speaks, "ToPlayer" once the NPC answered.
+	Coin: string?,
 }
 type ActionContext = { Player: Player, Session: Session, Npc: Model, Values: Values, Option: Dialogue.Option }
 type Picked = { Text: string, Next: string?, Opens: string?, Then: string?, More: { string }?, Sets: { string }? }
@@ -118,7 +127,7 @@ local LineRadius = 50
 local ThenDelay = 0.8
 local EndDelay = 2
 -- How a reply's bubble looks when the NPC is about to act on it (BubbleConfig.Tones).
-local ReplyTones: { [string]: string } = { Threatened = "Scared", Dare = "Angry" }
+local ReplyTones: { [string]: string } = { Threatened = "Scared", Dare = "Angry", Attacks = "Angry" }
 local MaxOptions = 4
 local MoreId = "More"
 local MoreLabel = "More..."
@@ -133,6 +142,8 @@ local NameExchanges = 2
 local BubbleSeconds = NumberRange.new(2.2, 5.5)
 local BubblePerLetter = 0.045
 -- What an NPC says before repeating itself, when it has nothing new to say.
+-- Where the talk with a ronin camped by the village starts (Scenes/Camp).
+local CampNode = "CampStart"
 local RepeatLeads = { "As I said before... ", "Like I told you... ", "We spoke of this already. ", "Again? Well... " }
 -- How many rumors an NPC tells a player in one talk, by how well it knows them.
 local RumorsPerTalk = { Stranger = 1, Acquaintance = 2, Friend = 3, Confidant = 3 }
@@ -172,8 +183,18 @@ local BusyFavorLines = {
 	"One promise at a time, {Sir}. Come back when your hands are free.",
 }
 local TooLateLine = "Never mind. It's too late now."
+-- Where the one a message is for was last seen.
+local WhereLine = "Last I saw, {T} was {Direction} of here. The {T.Job}, remember?"
 -- The objective of a message errand.
 local ErrandObjective = "NpcErrand"
+-- How far from a guard the one its message is for has to be, in studs: nobody sends a stranger to the
+-- next post over.
+local GuardErrandDistance = 250
+-- The node where the NPC that asked a favor asks how it is going, and the flag that keeps it from
+-- asking again right after the player took the favor or answered.
+local FavorCheckNode = "FavorCheckIn"
+local FavorCheckedFlag = "FavorChecked"
+local FavorCheckSeconds = 30
 -- Conditions that make a line or option specific; such lines win over generic ones.
 local SpecificKeys = { "Job", "Wanted", "Heard", "Hurt", "Beaten", "Case", "Nature", "Flag" }
 
@@ -255,6 +276,7 @@ local NpcJusticeService
 local NpcMemoryService
 local NpcNewsService
 local NpcRoninService
+local RoninCampService
 local NpcSpeechService
 local NpcTemperService
 local ReputationService
@@ -281,18 +303,21 @@ local function GetRole(Target: Model): string?
 end
 
 -- Anyone on the ground can be talked to even sword in hand, straight out of the fight that put them
--- there; anyone else only by someone unarmed.
+-- there, once nobody else is still on the player; anyone else only by someone unarmed.
+-- So can a guard asking about the bow in their hands be answered with it still there.
 local function CanTalk(Player: Player, Target: Model): boolean
 	local Character = Player.Character
 	local Downed = Target:GetAttribute("Downed") == true
-	if not Character or Character == Target or Character:GetAttribute("Died") or not (Downed or IsUnarmed(Character))
+	local Asked = NpcJusticeService:GetKind(Player) == "Archer" and NpcJusticeService:GetNode(Target, Player) ~= nil
+	if not Character or Character == Target or Character:GetAttribute("Died")
+		or not (Downed or IsUnarmed(Character) or (Asked and not Character:GetAttribute("WeaponEquipped")))
 		or not Target:IsDescendantOf(workspace) or Target:GetAttribute("Died") or not LayerService:CanSee(Target, Character)
 		or (Target:GetPivot().Position - Character:GetPivot().Position).Magnitude > FocusRange then
 		return false
 	end
 
-	if Target:GetAttribute("Downed") then
-		return GetRole(Target) ~= nil
+	if Downed then
+		return GetRole(Target) ~= nil and not Character:GetAttribute("UnderAttack")
 	end
 	if not NpcChatterService:IsMember(Target) or Target:GetAttribute("InCombat") then
 		return false
@@ -730,11 +755,14 @@ local function GetNeighbor(Npc: Model): Model?
 	return Picked
 end
 
--- Another village NPC the errand can be for: alive, of the same village, not the giver.
+-- Another village NPC the errand can be for: alive, of the same village, not the giver, and far off if
+-- the giver is a guard.
 local function PickErrandTarget(Giver: Model): Model?
+	local Origin = Giver:GetPivot().Position
+	local MinDistance = if GetRole(Giver) == "Guard" then GuardErrandDistance else 0
 	local Candidates: { Model } = {}
 	for _, Npc in NpcChatterService:GetMembers(NpcChatterService:GetVillage(Giver)) do
-		if Npc ~= Giver and Npc:IsDescendantOf(workspace) and not Npc:GetAttribute("Died") then
+		if Npc ~= Giver and IsAlive(Npc) and (Npc:GetPivot().Position - Origin).Magnitude >= MinDistance then
 			table.insert(Candidates, Npc)
 		end
 	end
@@ -921,6 +949,7 @@ function Actions.AcceptFavor(Context: ActionContext): ActionResult?
 		if not Reply then
 			return { Reply = TooLateLine, Next = "Chat" }
 		end
+		NpcMemoryService:SetFlag(Context.Npc, Context.Player, FavorCheckedFlag, FavorCheckSeconds)
 		return { Reply = Reply, After = SwapNames(Context) }
 	end
 
@@ -938,9 +967,29 @@ function Actions.AcceptFavor(Context: ActionContext): ActionResult?
 		Message = Offer.Message :: number,
 		State = "Active",
 	}
+	NpcMemoryService:SetFlag(Context.Npc, Context.Player, FavorCheckedFlag, FavorCheckSeconds)
 	ShowErrand(Context.Player, `Take the message to {TargetName}`, `Message for {TargetName}`, Target)
 
 	return { After = SwapNames(Context) }
+end
+
+-- The player forgot what the NPC asked for: it says so again, and where or how to go about it.
+function Actions.FavorRecall(Context: ActionContext): ActionResult?
+	local Memory = NpcMemoryService:Peek(Context.Npc, Context.Player)
+	local Errand = Memory and Memory.Favor
+	if Errand then
+		local Line = PickLine(Dialogue.Greetings.ErrandRecall, Context.Npc, Context.Player)
+		local Replies = { if Line then Line.Text else "..." }
+		if Errand.Target.Parent then
+			AddErrandValues(Context.Values, Context.Npc, Errand.Target)
+			table.insert(Replies, WhereLine)
+		end
+		return { Replies = Replies }
+	end
+
+	local Recall = TakeText(Context, NpcFavorService:Recall(Context.Npc, Context.Player))
+	local Hint = TakeText(Context, NpcFavorService:Hint(Context.Npc, Context.Player))
+	return if Recall then { Replies = { Recall, Hint } } else nil
 end
 
 function Actions.FavorWhere(Context: ActionContext): ActionResult?
@@ -951,7 +1000,7 @@ function Actions.FavorWhere(Context: ActionContext): ActionResult?
 	end
 
 	AddErrandValues(Context.Values, Context.Npc, Favor.Target)
-	return { Reply = "Last I saw, {T} was {Direction} of here. The {T.Job}, remember?" }
+	return { Reply = WhereLine }
 end
 
 -- Asking about one of NpcFavorService's favors: done if the player brings what it needs, else a hint.
@@ -959,7 +1008,7 @@ function Actions.FavorCheck(Context: ActionContext): ActionResult?
 	local Thanks = TakeText(Context, NpcFavorService:Complete(Context.Npc, Context.Player))
 	if Thanks then
 		Rewarded(Context)
-		return { Reply = Thanks, Branch = "Done", Next = "Talk" }
+		return { Reply = Thanks, Branch = "Done", Next = "Talk", Coin = "ToPlayer" }
 	end
 
 	local Hint = TakeText(Context, NpcFavorService:Hint(Context.Npc, Context.Player))
@@ -984,7 +1033,7 @@ function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 		return nil
 	end
 	Rewarded(Context)
-	return { Reply = Thanks }
+	return { Reply = Thanks, Coin = "ToPlayer" }
 end
 
 -- The player tells it the favor failed, or gives it up.
@@ -1235,7 +1284,7 @@ function Actions.GiveCoin(Context: ActionContext): ActionResult?
 		Target = NpcChatterService:GetName(Npc) or "a villager",
 		["Target.Gender"] = NpcChatterService:GetGender(Npc),
 	})
-	return { Branch = "Accepted" }
+	return { Branch = "Accepted", Coin = "ToNpc" }
 end
 
 -- Buying the NPC a cup of sake. A guard won't drink on watch unless it's a friend; one who drinks
@@ -1268,6 +1317,18 @@ function Actions.RoninDuel(Context: ActionContext): ActionResult?
 		return { Branch = "Rest" }
 	end
 	return nil
+end
+
+-- Something put to the ronin camped by the village, to have it leave (Scenes/Camp).
+function Actions.CampPlea(Context: ActionContext): ActionResult?
+	local Option = Context.Option
+	local Answer: string = RoninCampService:Plead(Context.Npc, Option.Plea :: any)
+	if Answer ~= "Agrees" or Option.Plea ~= "Pay" then
+		return { Branch = Answer }
+	elseif not TetsuService:RemoveTetsu(Context.Player, Option.Cost or 0) then
+		return { Branch = "Refuses" }
+	end
+	return { Branch = Answer, Coin = "ToNpc" }
 end
 
 -- A hand on the hilt: the fearful remember it for a while, and answer what they are asked.
@@ -1339,6 +1400,39 @@ local function SetFlags(Npc: Model, Player: Player, Flags: { string }?)
 		local Name, Seconds = Flag:match("^(.-)@(%d+)$")
 		NpcMemoryService:SetFlag(Npc, Player, Name or Flag, if Seconds then tonumber(Seconds) else nil)
 	end
+end
+
+-- One of the letters of that kind that someone like the NPC could get.
+local function PickLetter(Kind: string, Npc: Model, Player: Player): ReceivedLetters.Letter?
+	local Fitting: { ReceivedLetters.Letter } = {}
+	for _, Letter in ReceivedLetters[Kind] or {} do
+		if Fits(Letter.When, Npc, Player) then
+			table.insert(Fitting, Letter)
+		end
+	end
+	return if #Fitting > 0 then Fitting[Picker:NextInteger(1, #Fitting)] else nil
+end
+
+-- The NPC hands the player one of its letters, which says who it is for: that is how they learn its name.
+function Actions.ReadLetter(Context: ActionContext): ActionResult?
+	local Kinds: { string } = {}
+	for Kind in Context.Option.Letters or {} do
+		table.insert(Kinds, Kind)
+	end
+	local Kind = Kinds[Picker:NextInteger(1, #Kinds)]
+	local Letter = PickLetter(Kind, Context.Npc, Context.Player)
+	if not Letter then
+		return { End = true }
+	end
+
+	local Values = table.clone(Context.Values)
+	Values.Recipient = NpcChatterService:GetName(Context.Npc) or Context.Npc.Name
+	local Parts = { Recipient = "To {Recipient}", Message = Letter.Message, Signature = Letter.Signature }
+	Context.Session.Letter = NpcSpeechService:WriteLetter(Context.Npc, Context.Player, Parts, Values)
+	Context.Session.LetterAsks = Letter.Asks
+	NpcMemoryService:LearnName(Context.Npc, Context.Player)
+
+	return { Next = (Context.Option.Letters :: any)[Kind] }
 end
 
 -- What the option does beyond words, once the NPC answered: flags, trust that counts in full, coin
@@ -1528,6 +1622,12 @@ local function PickQuestion(Session: Session, Player: Player): Dialogue.Question
 	return nil
 end
 
+-- One hands coin over and the other takes it.
+local function HandCoin(Giver: Model, Taker: Model)
+	NpcSpeechService:Gesture(Giver, "GiveCoin", LineRadius)
+	NpcSpeechService:Gesture(Taker, "GetCoin", LineRadius)
+end
+
 -- Has the player say the option and the NPC answer it; returns what comes next, or nil once the
 -- conversation is over.
 local function Choose(Player: Player, Session: Session, Option: Dialogue.Option): ChoiceResult?
@@ -1552,7 +1652,15 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 	local PlayerLine = (Result and Result.PlayerLine) or (PlayerPick and PlayerPick.Text)
 	if PlayerLine then
 		HearName(Npc, Player, PlayerLine)
+		-- The line's own stage direction, if it has one, takes over from the option's gesture.
+		if Option.Gesture then
+			NpcSpeechService:Gesture(Character, Option.Gesture, LineRadius)
+		end
 		NpcSpeechService:Say(Character, PlayerLine, LineRadius, nil, "Player", Values, GetGroup(Session, Player))
+	end
+	local Coin = Result and Result.Coin
+	if Option.Spend or Coin == "ToNpc" then
+		HandCoin(Character, Npc)
 	end
 	-- The NPC lets the player finish.
 	NpcSpeechService:WaitTurn(GetGroup(Session, Player))
@@ -1585,6 +1693,9 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 		end
 	end
 	ApplyEffects(Npc, Player, Option, Reply)
+	if Option.Pay or Coin == "ToPlayer" then
+		HandCoin(Npc, Character)
+	end
 
 	-- The NPC is done talking and goes off to do something about the player; leaving the talk lets the
 	-- player's focus go.
@@ -1603,6 +1714,26 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 		if IsCurrent(Player, Session) then
 			EndSession(Player, true)
 			NpcRoninService:Challenge(Npc, Player, nil, false)
+		end
+		return nil
+	end
+
+	-- Words are over: the ronin draws first, once it has said its piece.
+	if Reply and Reply.Then == "Attacks" then
+		task.wait(NpcSpeechService:GetWriteWait({ Npc }) + ThenDelay)
+		if IsCurrent(Player, Session) then
+			EndSession(Player, true)
+			NpcRoninService:Attack(Npc, Player)
+		end
+		return nil
+	end
+
+	-- The ronin camped by the village gives in, and goes.
+	if Reply and Reply.Then == "Leaves" then
+		task.wait(NpcSpeechService:GetWriteWait({ Npc }) + ThenDelay)
+		if IsCurrent(Player, Session) then
+			EndSession(Player, true)
+			task.spawn(RoninCampService.GiveWay, RoninCampService, Npc)
 		end
 		return nil
 	end
@@ -1659,15 +1790,22 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 
 	SetNode(Session, Next)
 	local Name, Title = GetHeader(Npc, Player)
-	return { Name = Name, Title = Title, Options = GetOptions(Session, Player) }
+	return {
+		Name = Name,
+		Title = Title,
+		Options = GetOptions(Session, Player),
+		Letter = if Option.Action == "ReadLetter" then Session.Letter else nil,
+	}
 end
 
--- Opening a menu, paging it or going back: nothing is said and it costs no turn.
+-- Opening a menu, paging it, going back or reading a letter again: nothing is said and it costs no turn.
 local function Browse(Player: Player, Session: Session, Id: string): ChoiceResult
+	local Letter: LetterInfo? = nil
 	if Id == MoreId then
 		Session.Page += 1
 	else
 		local Option = Dialogue.Options[Id]
+		Letter = if Option.Rereads then Session.Letter else nil
 		local Next = if IsUpset(Session.Npc, Player) and Option.NextWhenUpset then Option.NextWhenUpset else Option.Next
 		local Node = Next and ResolveNode(Session.Npc, Next)
 		if Node then
@@ -1676,7 +1814,7 @@ local function Browse(Player: Player, Session: Session, Id: string): ChoiceResul
 	end
 
 	local Name, Title = GetHeader(Session.Npc, Player)
-	return { Name = Name, Title = Title, Options = GetOptions(Session, Player) }
+	return { Name = Name, Title = Title, Options = GetOptions(Session, Player), Letter = Letter }
 end
 
 local function MakeFocusInfo(Session: Session, Player: Player): FocusInfo
@@ -1698,6 +1836,11 @@ local function GetStart(Target: Model, Player: Player): (string?, boolean, boole
 	local Forced = NpcJusticeService:GetNode(Target, Player)
 	if Forced then
 		return ResolveNode(Target, Forced), true, false
+	end
+
+	-- One the player was sent to drive off, however it feels about them.
+	if RoninCampService:IsWaitingFor(Target, Player) then
+		return CampNode, false, false
 	end
 
 	-- An NPC already upset with the player has no small talk for them: it is tense from the start.
@@ -1813,6 +1956,10 @@ end
 -- player to answer; the fourth the node an opener starts the talk on.
 local function PickGreeting(Session: Session, Player: Player): ({ string }?, Values?, string?, string?, { string }?)
 	local Npc = Session.Npc
+	if Session.Node == CampNode then
+		local Line = PickLine(Dialogue.Greetings.Camp, Npc, Player, true)
+		return if Line then { Line.Text } else nil, nil, nil, nil, nil
+	end
 	if not NpcChatterService:IsMember(Npc) or Session.Forced or IsUpset(Npc, Player) then
 		return nil, nil, nil, nil, nil
 	end
@@ -1832,6 +1979,26 @@ local function PickGreeting(Session: Session, Player: Player): ({ string }?, Val
 	end
 	local Lines, Node = PickOpener(Session, Player)
 	return Lines, nil, nil, Node, nil
+end
+
+-- The NPC the player owes a favor asks how it went as soon as they come back; the answers to it open the
+-- talk. Nothing while it is upset with them, or when it asked a moment ago and nothing changed.
+local function PickFavorCheck(Session: Session, Player: Player): (string?, Values?)
+	local Npc = Session.Npc
+	local State = GetFavorState(Npc, Player)
+	if State == "None" or Session.Forced or IsUpset(Npc, Player) then
+		return nil, nil
+	end
+	if (State == "Active" or State == "Task") and NpcMemoryService:HasFlag(Npc, Player, FavorCheckedFlag) then
+		return nil, nil
+	end
+
+	local Check = NpcFavorService:Check(Npc, Player)
+	if Check then
+		return Check.Text, Check.Values
+	end
+	local Line = PickLine(Dialogue.Greetings.ErrandCheck, Npc, Player)
+	return if Line then Line.Text else nil, nil
 end
 
 local function Greet(Session: Session, Player: Player, Lines: { string }, Extra: Values?)
@@ -1901,7 +2068,18 @@ function NpcSocialService.Client:Focus(Player: Player, Target: Model?): FocusInf
 		NpcMemoryService:BeginTalk(Target, Player)
 	end
 
-	if Previous and NpcChatterService:Engage(Previous, Character) then
+	local FavorCheck, FavorValues = nil, nil
+	if Engaged then
+		FavorCheck, FavorValues = PickFavorCheck(Session, Player)
+	end
+
+	if FavorCheck then
+		if Previous and NpcChatterService:Engage(Previous, Character) then
+			Session.Companion = Previous
+		end
+		SetNode(Session, FavorCheckNode)
+		task.spawn(Greet, Session, Player, { FavorCheck }, FavorValues)
+	elseif Previous and NpcChatterService:Engage(Previous, Character) then
 		Session.Companion = Previous
 	elseif Engaged and Partner then
 		Interrupt(Session, Player, Partner)
@@ -1958,7 +2136,7 @@ function NpcSocialService.Client:Choose(Player: Player, Target: Model?, Id: stri
 
 	-- Opening a menu or turning its page says nothing.
 	local Option = Dialogue.Options[Id]
-	if Id == MoreId or (Option and Option.Menu) then
+	if Id == MoreId or (Option and (Option.Menu or Option.Rereads)) then
 		return Browse(Player, Session, Id)
 	end
 
@@ -1979,6 +2157,19 @@ function NpcSocialService.Client:Choose(Player: Player, Target: Model?, Id: stri
 	Session.Busy = false
 
 	return Result
+end
+
+-- The player put down the letter the NPC gave them: it asks what the letter says, once.
+function NpcSocialService.Client:PutDownLetter(Player: Player)
+	local Session = Sessions[Player]
+	local Asks = Session and Session.LetterAsks
+	if not Session or not Asks or Session.Busy then
+		return
+	end
+
+	Session.LetterAsks = nil
+	local Ask = Asks[Picker:NextInteger(1, #Asks)]
+	NpcSpeechService:Say(Session.Npc, Ask, LineRadius, nil, nil, BuildValues(Session, Player), GetGroup(Session, Player))
 end
 
 -- Who the player is talking to, and the NPC standing in on the talk.
@@ -2023,6 +2214,7 @@ function NpcSocialService.KnitInit()
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcRoninService = Knit.GetService("NpcRoninService")
+	RoninCampService = Knit.GetService("RoninCampService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 	TetsuService = Knit.GetService("TetsuService")

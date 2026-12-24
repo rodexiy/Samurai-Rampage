@@ -25,6 +25,16 @@ local function LoadTrack(Animator: Animator, Animation: Animation): AnimationTra
 	return Track
 end
 
+-- How long the player's pose takes to become the one the animation starts in.
+local function GetSettleTime(Character: Model, Side: string): number
+	local Settle = HorseConfig.MountSettle
+	local Entry = Character:GetAttribute("HorseMountEntry")
+	local Stand = HorseRiderStateController.GetStandFrame(Side)
+	local Distance = if typeof(Entry) == "CFrame" and Stand then (Entry.Position - Stand.Position).Magnitude else 0
+
+	return math.clamp(Distance / Settle.GlideSpeed, Settle.MinimumTime, Settle.MaximumTime)
+end
+
 function HorseMountedAnimationController.Create(): State
 	return {}
 end
@@ -62,17 +72,26 @@ function HorseMountedAnimationController.Update(State: State, Character: Model?,
 	end
 
 	if not State.Mount then
-		local Clip = HorseRiderStateController.GetMountAnimation(Character:GetAttribute("HorseMountSide"))
+		local Side = Character:GetAttribute("HorseMountSide")
+		local Clip = HorseRiderStateController.GetMountAnimation(Side)
 		if Clip then
 			local Mount = Animator:LoadAnimation(Clip)
 			Mount.Looped = false
 			Mount.Priority = Enum.AnimationPriority.Action4
 			State.Mount = Mount
-			Mount:Play(0)
+			-- Held on its first frame while it fades in (HorseRiderController brings the body along).
+			Mount:Play(GetSettleTime(Character, Side), 1, 0)
 		end
 	end
 
 	local Mounting = State.Mount ~= nil and State.Mount.IsPlaying
+	if Mounting and State.Mount and State.Mount.Speed == 0 then
+		if State.Mount.WeightCurrent < 0.999 then
+			return true
+		end
+		State.Mount:AdjustSpeed(1)
+	end
+
 	local Track = if Running and not Mounting then State.Running else State.Idle
 	if State.Active ~= Track then
 		if State.Active then

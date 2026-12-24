@@ -1,6 +1,7 @@
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -13,6 +14,7 @@ local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local HorseSteeringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseSteeringController)
 local HorseGaitController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseGaitController)
 local HorseAvoidanceController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseAvoidanceController)
+local HorseApproachController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseApproachController)
 local HorseMountedAnimationController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseMountedAnimationController)
 local HorseReinController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseReinController)
 
@@ -39,8 +41,40 @@ local function UpdatePrompt(Model: Model)
 		local OwnHorse = Owner == LocalPlayer.UserId
 		local Slot = if OwnHorse then "RiderUserId" else "PassengerUserId"
 		Prompt.ActionText = if OwnHorse then "Mount" else ""
-		Prompt.Enabled = MountedHorse == nil and Owner ~= nil and Model:GetAttribute(Slot) == nil
+		Prompt.Enabled = MountedHorse == nil and not HorseApproachController.IsActive() and Owner ~= nil and Model:GetAttribute(Slot) == nil
 			and LayerUtil.CanLocalPlayerSee(Model)
+	end
+end
+
+local function UpdatePrompts()
+	for Horse in HorseConnections do
+		UpdatePrompt(Horse)
+	end
+end
+
+-- The player walks up to the horse first; the server seats them once they are there.
+local function OnPromptTriggered(Prompt: ProximityPrompt)
+	local Model = Prompt:FindFirstAncestorWhichIsA("Model")
+	local Root = Model and Model.PrimaryPart
+	if Prompt.Name ~= "MountPrompt" or not Model or not Root or not HorseConnections[Model] or MountedHorse then
+		return
+	end
+
+	local function Mount()
+		local Character = LocalPlayer.Character
+		HorseService.Request:Fire("Mount", Model, Character and Character:GetPivot())
+	end
+	local Speed = (Root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
+	if Model:GetAttribute("RiderUserId") and Speed > HorseConfig.Approach.MovingSpeed then
+		Mount()
+		return
+	end
+
+	local IsOwner = Model:GetAttribute("OwnerUserId") == LocalPlayer.UserId
+	local Seat = if IsOwner then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
+	if HorseApproachController.Start(Model, Seat, Mount, UpdatePrompts) then
+		HorseService.Request:Fire("Approach", Model)
+		UpdatePrompts()
 	end
 end
 
@@ -127,9 +161,7 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 		end, "Gallop", UDim2.fromScale(0.625, 0.9), true)
 	end
 
-	for Horse in HorseConnections do
-		UpdatePrompt(Horse)
-	end
+	UpdatePrompts()
 end
 
 local function TrackHorse(Instance: Instance)
@@ -281,14 +313,12 @@ function HorseController.KnitStart()
 		TrackHorse(Model)
 	end
 
+	ProximityPromptService.PromptTriggered:Connect(OnPromptTriggered)
 	LocalPlayer.CharacterRemoving:Connect(function()
+		HorseApproachController.Cancel()
 		SetMountedHorse(nil)
 	end)
-	LocalPlayer:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(function()
-		for Horse in HorseConnections do
-			UpdatePrompt(Horse)
-		end
-	end)
+	LocalPlayer:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(UpdatePrompts)
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(ShiftKeys)
 		if Gait then

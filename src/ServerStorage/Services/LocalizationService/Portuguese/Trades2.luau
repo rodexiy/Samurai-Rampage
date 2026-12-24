@@ -62,12 +62,9 @@ return {
 	["Checking the clappers and the night lantern. Fire watch tonight."] = "Conferindo as matracas e a lanterna da noite. Hoje a ronda do fogo é minha.",
 	["Taking down a notice from the magistrate. Someone drew a pig on it."] = "Tirando um aviso do magistrado. Alguém desenhou um porco nele.",
 	["Same work as ever, {Sir}. It never ends."] = "O mesmo serviço de sempre, {Sir}. Não acaba nunca.",
-	["Ha! A sword! The Shinsengumi will want it for the guard post."] = "Ha! Uma espada! O Shinsengumi vai querer pro posto.",
 	["Show me how the Shinsengumi stands."] = "Me mostre como o Shinsengumi se posta.",
-	["A skewer from the night stall. The Shinsengumi eats well, at least."] = "Um espetinho da banca da noite. O Shinsengumi pelo menos come bem.",
 	["Teach me how the Shinsengumi works."] = "Me ensine como o Shinsengumi trabalha.",
 	["The Shinsengumi carries the jitte, not the sword. An iron rod with a hook. It catches a blade and breaks a wrist."] = "O Shinsengumi carrega o jitte, não a espada. Uma vara de ferro com um gancho. Prende a lâmina e quebra o pulso.",
 	["What does the Shinsengumi do all day?"] = "O que o Shinsengumi faz o dia todo?",
 	["What keeps the Shinsengumi busy?"] = "O que mantém o Shinsengumi ocupado?",
-	["The Shinsengumi bought your 'sword' lantern for the guard post. Burglars keep away from it."] = "O Shinsengumi comprou sua lanterna da 'espada' pro posto. Os ladrões passam longe.",
 }

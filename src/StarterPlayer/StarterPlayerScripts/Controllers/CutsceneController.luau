@@ -25,6 +25,7 @@ type CameraState = {
 
 local State: CameraState?
 local Controls: any
+local CursorController
 local CutsceneUIController
 local FirstPersonController
 local Pose = Instance.new("CFrameValue")
@@ -58,7 +59,7 @@ function CutsceneController:Begin(Character: Model, Transform: FrameTransform?, 
 		Fov = CameraController:GetBaseFieldOfView(Camera),
 		Subject = Camera.CameraSubject,
 		MouseBehavior = UserInputService.MouseBehavior,
-		MouseIcon = UserInputService.MouseIconEnabled,
+		MouseIcon = CursorController:IsEnabled(),
 		CutsceneAttribute = Character:GetAttribute("CameraCutscene"),
 		Transform = Transform,
 		FirstPerson = FirstPerson,
@@ -68,7 +69,7 @@ function CutsceneController:Begin(Character: Model, Transform: FrameTransform?, 
 	Character:SetAttribute("CameraCutscene", true)
 	Controls:Disable()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	UserInputService.MouseIconEnabled = false
+	CursorController:SetEnabled(false)
 	Camera.CameraType = Enum.CameraType.Scriptable
 	if FirstPerson then
 		FirstPersonController:SetCinematicFirstPerson(Character, true)
@@ -138,7 +139,7 @@ function CutsceneController:Finish(RestorePose: boolean?)
 		Previous.Character:SetAttribute("CameraCutscene", Previous.CutsceneAttribute)
 	end
 	UserInputService.MouseBehavior = Previous.MouseBehavior
-	UserInputService.MouseIconEnabled = Previous.MouseIcon
+	CursorController:SetEnabled(Previous.MouseIcon)
 	Controls:Enable()
 end
 
@@ -151,6 +152,7 @@ function CutsceneController:HideInstruction()
 end
 
 function CutsceneController.KnitInit()
+	CursorController = Knit.GetController("CursorController")
 	CutsceneUIController = Knit.GetController("CutsceneUIController")
 	FirstPersonController = Knit.GetController("FirstPersonController")
 	Controls = require(Players.LocalPlayer.PlayerScripts.PlayerModule):GetControls()

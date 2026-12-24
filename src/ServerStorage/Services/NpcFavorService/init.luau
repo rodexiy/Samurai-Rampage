@@ -8,7 +8,6 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local AnimalConfig = require(ReplicatedStorage.Shared.AnimalConfig)
 local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
-local NameGenerator = require(ReplicatedStorage.Shared.Utils.NameGenerator)
 local Favors = require(ServerStorage.Services.Services.NpcFavorService.Favors)
 local Letters = require(ServerStorage.Services.Services.NpcFavorService.Letters)
 
@@ -64,8 +63,8 @@ type Favor = {
 	Threads: { thread },
 	-- What the favor put in the world (the ronin, the lost thing), removed when it ends.
 	Spawned: { Instance },
+	-- The ronin still to be dealt with (RoninCampService).
 	Mob: Model?,
-	PlayerHit: boolean,
 }
 
 type Weights = { [string]: number }
@@ -78,7 +77,6 @@ local TickSeconds = 0.5
 local ArriveRadius = 10
 local ArriveHeight = 10
 local RoninMinutes = 15
-local DownedRoninCleanup = 45
 local MaxRonins = 4
 -- Whoever is closer than this needs no one to carry them a letter.
 local MinDeliveryDistance = 100
@@ -151,7 +149,6 @@ local GiftChance = 0.5
 local PlayerFavors: { [Player]: { [Model]: Favor } } = {}
 local PendingOffers: { [Player]: { [Model]: Offer } } = {}
 local WatchedNpcs: { [Model]: boolean } = {}
-local RoninFavors: { [Model]: Favor } = {}
 local DeliveryTicking = false
 -- The letters each player already carried, so that new ones come first.
 local CarriedLetters: { [Player]: { [Letters.Letter]: boolean } } = {}
@@ -159,19 +156,16 @@ local CompletedEvent = Instance.new("BindableEvent")
 
 NpcFavorService.Completed = CompletedEvent.Event
 
-local AIService
 local AlertService
 local AnimalService
-local DamageService
 local InventoryService
 local ItemService
 local LayerService
-local LocalizationService
-local MobService
 local NpcChatterService
 local NpcSpeechService
 local ObjectiveService
 local QuestService
+local RoninCampService
 local TetsuService
 
 local function Pick<T>(List: { T }): T
@@ -441,21 +435,8 @@ local function BuildFox(Npc: Model, Player: Player): OfferData?
 	return Data
 end
 
-local function CountRonins(): number
-	local Count = 0
-	for _ in RoninFavors do
-		Count += 1
-	end
-	return Count
-end
-
 local function BuildRonin(Npc: Model, Player: Player): OfferData?
-	if HasKind(Player, "Ronin") or CountRonins() >= MaxRonins then
-		return nil
-	end
-
-	local Mobs = ServerStorage:FindFirstChild("ServerAssets") and ServerStorage.ServerAssets:FindFirstChild("Mobs")
-	if not Mobs or not (Mobs:FindFirstChild("Ronin") or Mobs:FindFirstChild("Bandit")) then
+	if HasKind(Player, "Ronin") or RoninCampService:Count() >= MaxRonins then
 		return nil
 	end
 
@@ -656,17 +637,12 @@ local function RemoveTargets(Favor: Favor)
 	table.clear(Favor.Targets)
 end
 
--- The ronin leaves with its favor unless it was beaten; a beaten one is the combat systems' to clear.
+-- The ronin leaves with its favor, unless it was already dealt with.
 local function ReleaseRonin(Favor: Favor)
 	local Mob = Favor.Mob
-	if not Mob then
-		return
-	end
-
-	RoninFavors[Mob] = nil
-	Favor.Mob = nil
-	if Mob.Parent and not Mob:GetAttribute("Died") and not Mob:GetAttribute("Downed") then
-		Mob:Destroy()
+	if Mob then
+		Favor.Mob = nil
+		RoninCampService:SendOff(Mob)
 	end
 end
 
@@ -758,65 +734,42 @@ local function RefreshItems(Favor: Favor)
 	end
 end
 
+-- Beaten by the player or talked into leaving: done. Beaten by someone else, or gone: failed.
+local function OnRoninSettled(Favor: Favor, Outcome: string)
+	Favor.Mob = nil
+	if Favor.State ~= "Active" then
+		return
+	end
+
+	if Outcome == "Left" or Outcome == "Beaten" then
+		SetReady(Favor)
+	elseif Outcome == "Taken" then
+		SetFailed(Favor, "Someone else dealt with the ronin.")
+	else
+		SetFailed(Favor, "The ronin has moved on.")
+	end
+end
+
 local function StartRonin(Favor: Favor): boolean
 	local Data = Favor.Data
 	local Position = Data.Position :: Vector3
+	local Village = NpcChatterService:GetVillage(Favor.Npc)
 	local Facing = Flat(Favor.Npc:GetPivot().Position - Position)
 	local Frame = if Facing.Magnitude > 0.1
 		then CFrame.lookAlong(Position + Vector3.yAxis * 3, Facing)
 		else CFrame.new(Position + Vector3.yAxis * 3)
-	local Mob = MobService:SpawnMob("Ronin", Frame, "Ronin", LayerService:GetLayer(Favor.Player))
+	local Mob = if Village
+		then RoninCampService:Spawn(Village, Frame, Favor.Player, function(Outcome: string)
+			OnRoninSettled(Favor, Outcome)
+		end)
+		else nil
 	if not Mob then
 		return false
 	end
 
-	Mob:SetAttribute("DisplayName", NameGenerator:Male(true))
-	Mob:SetAttribute("FavorRonin", true)
-	AIService:AddAI(Mob, "Bandit", "Ronin")
 	Favor.Mob = Mob
-	RoninFavors[Mob] = Favor
 	AddTarget(Favor, "Ronin", Mob)
 	ShowObjective(Favor, Data.Objective, 1, 0)
-
-	-- Beaten (down or dead) by the player, or yielding: done. Beaten by someone else: failed.
-	local function Resolve()
-		task.delay(0.2, function()
-			if not IsCurrent(Favor) or Favor.State ~= "Active" or Favor.Mob ~= Mob then
-				return
-			end
-
-			if Favor.PlayerHit or Mob:GetAttribute("RoninYielding") then
-				SetReady(Favor)
-				task.delay(DownedRoninCleanup, function()
-					if Mob.Parent and not Mob:GetAttribute("Died") then
-						Mob:Destroy()
-					end
-				end)
-			else
-				SetFailed(Favor, "Someone else dealt with the ronin.")
-			end
-		end)
-	end
-
-	for _, Attribute in { "Died", "Downed", "RoninYielding" } do
-		Mob:GetAttributeChangedSignal(Attribute):Connect(function()
-			if Mob:GetAttribute(Attribute) then
-				Resolve()
-			end
-		end)
-	end
-
-	Mob.Destroying:Connect(function()
-		if RoninFavors[Mob] == Favor and Favor.State == "Active" then
-			RoninFavors[Mob] = nil
-			Favor.Mob = nil
-			if Favor.PlayerHit then
-				SetReady(Favor)
-			else
-				SetFailed(Favor, "The ronin has moved on.")
-			end
-		end
-	end)
 
 	table.insert(Favor.Threads, task.delay(RoninMinutes * 60, function()
 		if IsCurrent(Favor) and Favor.State == "Active" then
@@ -869,15 +822,9 @@ local function StartLostItem(Favor: Favor): boolean
 	return true
 end
 
--- The letter as it is written, in the player's language.
 local function WriteLetter(Favor: Favor, Letter: Letters.Letter): ReadableLetter
-	local Values = GetValues(Favor.Npc, Favor.Data)
-	local Language = LocalizationService:GetLanguage(Favor.Player)
-	return {
-		Recipient = NpcSpeechService:Fill(Favor.Npc, "To {Recipient}", Values, Language),
-		Message = NpcSpeechService:Fill(Favor.Npc, Letter.Message, Values, Language),
-		Signature = NpcSpeechService:Fill(Favor.Npc, "{N}", Values, Language),
-	}
+	local Parts = { Recipient = "To {Recipient}", Message = Letter.Message, Signature = "{N}" }
+	return NpcSpeechService:WriteLetter(Favor.Npc, Favor.Player, Parts, GetValues(Favor.Npc, Favor.Data))
 end
 
 local function Deliver(Favor: Favor, Recipient: Model)
@@ -1102,7 +1049,6 @@ function NpcFavorService:Accept(Npc: Model, Player: Player, Offer: Offer): Text?
 		Threads = {},
 		Spawned = {},
 		Mob = nil,
-		PlayerHit = false,
 	}
 	Favor.ObjectiveName = `NpcFavor_{Favor.Id}`
 	GetFavors(Player)[Npc] = Favor
@@ -1132,6 +1078,18 @@ end
 function NpcFavorService:GetKind(Npc: Model, Player: Player): string?
 	local Favor = GetFavor(Npc, Player)
 	return if Favor then Favor.Kind else nil
+end
+
+-- The NPC asks how the favor is going, whatever came of it.
+function NpcFavorService:Check(Npc: Model, Player: Player): Text?
+	local Favor = GetFavor(Npc, Player)
+	return if Favor then DrawText(Favors.Kinds[Favor.Kind].Check, Npc, Favor.Data) else nil
+end
+
+-- What the NPC asked for, for a player who forgot.
+function NpcFavorService:Recall(Npc: Model, Player: Player): Text?
+	local Favor = GetFavor(Npc, Player)
+	return if Favor then DrawText(Favors.Kinds[Favor.Kind].Recall, Npc, Favor.Data) else nil
 end
 
 -- The NPC's answer to "where?" or "how?" while the favor is going.
@@ -1217,19 +1175,16 @@ local function OnPlayerRemoving(Player: Player)
 end
 
 function NpcFavorService.KnitInit()
-	AIService = Knit.GetService("AIService")
 	AlertService = Knit.GetService("AlertService")
 	AnimalService = Knit.GetService("AnimalService")
-	DamageService = Knit.GetService("DamageService")
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
 	LayerService = Knit.GetService("LayerService")
-	LocalizationService = Knit.GetService("LocalizationService")
-	MobService = Knit.GetService("MobService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
 	QuestService = Knit.GetService("QuestService")
+	RoninCampService = Knit.GetService("RoninCampService")
 	TetsuService = Knit.GetService("TetsuService")
 end
 
@@ -1237,13 +1192,6 @@ function NpcFavorService.KnitStart()
 	AnimalService.Killed:Connect(OnAnimalKilled)
 	InventoryService.Changed:Connect(OnInventoryChanged)
 	Players.PlayerRemoving:Connect(OnPlayerRemoving)
-
-	DamageService:ObserveDamage(function(Victim: Model, Attacker: Model?)
-		local Favor = RoninFavors[Victim]
-		if Favor and Attacker and Attacker == Favor.Player.Character then
-			Favor.PlayerHit = true
-		end
-	end)
 end
 
 return NpcFavorService

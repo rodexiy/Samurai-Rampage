@@ -2,9 +2,10 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialogue)
 
--- Everyday village life that villagers start on their own as the player walks by: a stuck cart, a
--- cook pushing a taste, a lost child, a letter nobody can read, a fox on the cedar path... Each scene
--- branches on what the player does, and many leave a flag that a later opener of this pack (or an
+-- Everyday village life that villagers start on their own as the player walks by: a cook
+-- pushing a taste, a letter nobody can read, a fox on the cedar path... They stay in the talk: a scene
+-- never narrates the player doing something else somewhere else (that is what favors are for). Each one
+-- branches on what the player says, and many leave a flag that a later opener of this pack (or an
 -- option injected into the base menus) picks up, so the village remembers.
 
 local AnyNature = { "Coward", "Timid", "Meek", "Gossip", "Stoic", "Proud", "Brave" }
@@ -52,224 +53,6 @@ Options.VL_AskWork = {
 		"I could use the work, if you have any.",
 	},
 	Replies = {},
-}
-
---------------------------------------------------------------------------------------------------
--- A heavy load or a stuck cart
---------------------------------------------------------------------------------------------------
-
-table.insert(Openers, {
-	Id = "VL_Load",
-	When = { Role = Villager, Standing = Civil, Time = Daytime },
-	Node = "VL_LoadStart",
-	Chance = 0.8,
-	Lines = {
-		{ Text = "Hngh... {Sir}, this bale weighs more than my sins. Just to the post? Please?", When = { Job = { "porter" } } },
-		{ Text = "{Sir}! The cart's sunk in the paddy ditch, rice sacks and all. A hand?", When = { Job = { "rice farmer" } } },
-		{ Text = "This log rolled off the sledge. {Sir}, would you take the other end?", When = { Job = { "woodcutter", "carpenter" } } },
-		{ Text = "Charcoal sacks, all down the hill path... {Sir}, your shoulders look idle.", When = { Job = { "charcoal burner" } } },
-		{ Text = "A cask of new sake, and the cart's lost a wheel. {Sir}, would you steady it?", When = { Job = { "sake brewer", "cooper" } } },
-		{ Text = "The net's full and too heavy to drag alone. Grab a corner, {Sir}?", When = { Job = { "fisherman" } } },
-		{ Text = "A whole kiln-load of pots, and the handcart's tipping. {Sir}, quick!", When = { Job = { "potter" } } },
-		{ Text = "{Sir}! Please, the cart's stuck in the rut. One good push is all it needs." },
-		{ Text = "*straining* Ngh... {Sir}, I hate to ask... but this load..." },
-		{ Text = "This mud's swallowed my cart wheel whole! {Sir}, could you push?", When = { Weather = { "Rain" } } },
-		{ Text = "The wheel's frozen into the ruts. {Sir}, lend your weight to it?", When = { Weather = { "Snow" } } },
-	},
-})
-
-Nodes.VL_LoadStart = { "VL_LoadHelp", "VL_LoadTrick", "VL_LoadMock", "VL_LoadLeave" }
-Nodes.VL_LoadReload = { "VL_LoadReloadYes", "VL_LoadReloadNo" }
-Nodes.VL_LoadAfter = { "VL_LoadAsk", "VL_LoadCoin", "VL_LoadFree", "VL_Farewell" }
-
-Options.VL_LoadHelp = {
-	Label = "Lend a hand",
-	Mood = 6,
-	Bond = 4,
-	Sets = { "VL_HelpedLoad" },
-	Next = "VL_LoadAfter",
-	Player = { "Here, let me take the heavy end.", "On three. One, two...", "*sets a shoulder to it and heaves*" },
-	Replies = {
-		{ Text = "Th-thank you! I was sure a bandit would come by first and take it all.", When = { Nature = Coward } },
-		{ Text = "Oh! You... you didn't have to... th-thank you, {Sir}.", When = { Nature = Timid } },
-		{ Text = "A swordsman, carrying my load? I'm ashamed, {Sir}. And grateful.", When = { Nature = Meek } },
-		{ Text = "Ha! Wait till {Woman} hears a swordsman did my hauling!", When = { Nature = Gossip } },
-		{ Text = "I'd have managed. ...Eventually. Still. My thanks.", When = { Nature = Proud } },
-		{ Text = "*grunts with the effort* ...Good. Thank you.", When = { Nature = Stoic } },
-		{ Text = "Ha! Now that's a back! You've hauled before, {Sir}.", When = { Nature = Brave } },
-		{ Text = "Lighter than air with two! I owe you, {Sir}.", When = { Job = { "porter" } } },
-		{ Text = "Not one pot broken! The kami must like you, {Sir}.", When = { Job = { "potter" } } },
-	},
-}
-
-Options.VL_LoadTrick = {
-	Label = "Unload it first",
-	Trust = 2,
-	Next = "VL_LoadReload",
-	Player = { "Take the sacks off first. Then it'll move.", "Lighten it, then lift. Less strain on everyone." },
-	Replies = {
-		"...Why didn't I think of that? *unloads* Ha! It moves! Now... help me put it all back?",
-		"Clever. Look at it roll! Only now it all has to go back on, doesn't it.",
-		{ Text = "I've hauled since before you held a sword, — oh. It moved. Now it goes back on.", When = { Nature = Proud } },
-		{ Text = "Mm. Sensible. *unloads* ...Now load it back.", When = { Nature = Stoic } },
-		{ Text = "S-so simple... I'm so foolish. Would you... help load it again?", When = { Nature = Timid } },
-	},
-}
-
-Options.VL_LoadReloadYes = {
-	Label = "Load it back on",
-	Bond = 4,
-	Sets = { "VL_HelpedLoad" },
-	Next = "VL_LoadAfter",
-	Player = { "*hoists the sacks back on one by one*", "Hand them up. I'll stack." },
-	Replies = {
-		"There! Done in half the time and none of the groaning. Thank you, {Sir}.",
-		"Neatly stacked, even. You missed your calling, {Sir}.",
-		{ Text = "*breathless* You're stronger than you look. Thank you.", When = { Nature = AnyNature, Standing = { "Stranger" } } },
-	},
-}
-
-Options.VL_LoadReloadNo = {
-	Label = "You'll manage now",
-	Mood = -2,
-	Next = "Chat",
-	Player = { "You'll manage the rest.", "That part's up to you." },
-	Replies = {
-		"...Right. Of course. Thanks for the idea, at least.",
-		"Hmph. Half a favor is still half a favor, I suppose.",
-		{ Text = "Of course, {Sir}. You've done more than enough.", When = { Nature = Meek } },
-	},
-}
-
-Options.VL_LoadMock = {
-	Label = "Laugh at them",
-	Trust = -3,
-	Mood = -8,
-	Stress = 8,
-	Next = "Chat",
-	NextWhenUpset = "Tense",
-	Player = { "Ha! Beaten by a cart?", "All that grunting, for that?" },
-	Replies = {
-		{ Text = "Laugh, then. I'll remember your face.", When = { Nature = Proud } },
-		{ Text = "Try lifting it yourself, loudmouth!", When = { Nature = Brave } },
-		{ Text = "*flushes and looks away*", When = { Nature = { "Coward", "Timid" } } },
-		{ Text = "Y-yes... I'm weak, {Sir}. Forgive me for troubling you.", When = { Nature = Meek } },
-		{ Text = "Oh, so that's the kind you are. Everyone will know by supper.", When = { Nature = Gossip } },
-		{ Text = "...Hm.", When = { Nature = Stoic } },
-	},
-}
-
-Options.VL_LoadLeave = {
-	Label = "Walk on",
-	Mood = -3,
-	Next = "End",
-	Player = { "Sorry. I'm in a hurry.", "Not today." },
-	Replies = {
-		"...Right. Of course.",
-		"Mm. Safe road, then.",
-		{ Text = "Of course, {Sir}. Forgive me for asking.", When = { Nature = Meek } },
-		{ Text = "Hmph. Swords don't lift sacks, I suppose.", When = { Nature = Proud } },
-		{ Text = "Well! Some help you are.", When = { Nature = Gossip } },
-	},
-}
-
-Options.VL_LoadAsk = {
-	Label = "Where's it going?",
-	Once = "VL_LoadAsk",
-	Trust = 1,
-	Next = "VL_LoadAfter",
-	Player = { "Where are you hauling all this?", "Where's it all headed?" },
-	Replies = {
-		{ Text = "{Headman}'s storehouse. Tax rice. We grow it, the headman counts it, the lord eats it.", When = { Job = { "rice farmer" } } },
-		{ Text = "Over the pass to the post town. Three more days of this, {Sir}.", When = { Job = { "porter" } } },
-		{ Text = "The temple. A new beam, if {Priest} ever pays for it.", When = { Job = { "woodcutter", "carpenter" } } },
-		{ Text = "The teahouse. {Okami} wants it before the festival, or she'll have my ears.", When = { Job = { "sake brewer", "cooper" } } },
-		{ Text = "Down to the forge. The smith eats charcoal faster than I can burn it.", When = { Job = { "charcoal burner" } } },
-		{ Text = "The market, before the sun spoils it. Fish wait for nobody.", When = { Job = { "fisherman" } } },
-		{ Text = "The post town. City folk pay double for village pots. Don't tell them why.", When = { Job = { "potter" } } },
-		"Home. Rice for the winter, if {Lender} doesn't take it first.",
-		"To market. If I sell it all, {N.Son} gets new sandals.",
-		"Up to {Someone}'s. He bought it, and I'm too soft to make him fetch it.",
-	},
-}
-
-Options.VL_LoadCoin = {
-	Label = "Ask for a few coins",
-	Trust = -1,
-	Pay = 6,
-	Next = "Chat",
-	Player = { "A few coins for the trouble?", "That's worth a few Tetsu, isn't it?" },
-	Replies = {
-		"Fair enough. Here, {Sir}.",
-		"Six Tetsu. It's what I'd pay a porter. Fair's fair.",
-		{ Text = "Hmph. Fair's fair. *counts out coins one at a time*", When = { Nature = Proud } },
-		{ Text = "Of course, of course! Here... is it enough?", When = { Nature = Meek } },
-		{ Text = "Charging for kindness? Well. Here. I'll remember the price.", When = { Nature = Gossip } },
-		{ Text = "Here! Here, take it, please.", When = { Nature = Coward } },
-	},
-}
-
-Options.VL_LoadFree = {
-	Label = "Ask for nothing",
-	Bond = 4,
-	Sets = { "VL_LoadNoPay" },
-	Give = { Item = "Apple", Count = 1 },
-	Next = "Chat",
-	Player = { "Keep your coin. Glad to help.", "No need. Just paying the road back." },
-	Replies = {
-		"Nothing? Then at least take this apple. I insist, {Sir}.",
-		"Then I owe you, {Sir}. Here, an apple for now. And I pay my debts.",
-		{ Text = "An honest swordsman. Take this apple, and don't argue with me.", When = { Nature = Brave } },
-		{ Text = "I won't be in debt to a stranger. Take the apple. Take it.", When = { Nature = Proud } },
-		{ Text = "*presses an apple into your hand without a word*", When = { Nature = Stoic } },
-		{ Text = "Y-you're too good... please, at least this apple...", When = { Nature = Timid } },
-	},
-}
-
--- Later: the one the player helped remembers it.
-table.insert(Openers, {
-	Id = "VL_LoadThanks",
-	When = { Role = Villager, Standing = Civil, Flag = "VL_HelpedLoad" },
-	Node = "VL_LoadThanksNode",
-	Lines = {
-		{ Text = "{Sir}! My back still remembers your kindness. And so do I.", When = { Nature = AnyNature } },
-		{ Text = "There's the one who hauled my load! I've told everyone, you know.", When = { Nature = Gossip } },
-		{ Text = "You again. ...I haven't forgotten the cart. Thank you.", When = { Nature = Proud } },
-		{ Text = "Oh! It's you. The cart... th-thank you, again.", When = { Nature = Timid } },
-		{ Text = "You wouldn't take a single coin last time. It's bothered me ever since, {Sir}.", When = { Flag = "VL_LoadNoPay" } },
-	},
-})
-
-Nodes.VL_LoadThanksNode = { "VL_LTGlad", "VL_LTJoke", "VL_AskWork", "VL_Farewell" }
-
-Options.VL_LTGlad = {
-	Label = "Glad to help",
-	Bond = 2,
-	Mood = 4,
-	Next = "Chat",
-	Player = { "Glad I could help.", "Any time. It was nothing." },
-	Replies = {
-		"Nothing to you, maybe. My back would argue.",
-		"Kind people are rarer than good rice. Sit a moment, {Sir}.",
-		{ Text = "Hmph. Nothing. I'll decide what it was.", When = { Nature = Proud } },
-		{ Text = "*bows* It was something.", When = { Nature = Stoic } },
-		{ Text = "Ha! Next time I'll leave the heavy end for you on purpose.", When = { Nature = Brave } },
-	},
-}
-
-Options.VL_LTJoke = {
-	Label = "Stuck in any ruts?",
-	Trust = 1,
-	Mood = 4,
-	Next = "Chat",
-	Player = { "Stuck in any more ruts lately?", "Carts behaving themselves?" },
-	Replies = {
-		"Ha! Only the usual rut: work, sleep, work.",
-		"The cart's fine. It's my knees that are stuck.",
-		{ Text = "Don't joke! The wheel cracked again yesterday. Kami help me.", When = { Nature = Coward } },
-		{ Text = "{Someone} got his stuck in the same ditch. Nobody helped HIM. Ha!", When = { Nature = Gossip } },
-		{ Text = "No.", When = { Nature = Stoic } },
-	},
 }
 
 --------------------------------------------------------------------------------------------------
@@ -518,210 +301,6 @@ Options.VL_FoodTalk = {
 		},
 		"My family's way. Nobody writes it down; you just watch until you know.",
 	},
-}
-
---------------------------------------------------------------------------------------------------
--- A child gone missing
---------------------------------------------------------------------------------------------------
-
-table.insert(Openers, {
-	Id = "VL_Child",
-	When = { Role = Villager, Standing = Civil, Time = { "Morning", "Day", "Evening" } },
-	Node = "VL_ChildStart",
-	Chance = 0.7,
-	Lines = {
-		"{Sir}! Have you seen a little one? About this high, red sash, runny nose?",
-		{ Text = "Please, {Sir}... the little one ran off while I was at the well. Have you seen a small child?" },
-		{ Text = "Oh kami, oh kami... {Sir}, the little one's gone. Bandits, wolves, the river...", When = { Nature = Coward } },
-		{ Text = "{Sir}, did a little one run past? I was minding {Woman}'s child and now... she'll kill me.", When = { Nature = Gossip } },
-		{ Text = "{Sir}. A child. Small, red sash. Seen one?", When = { Nature = Stoic } },
-		{ Text = "{Sir}! The little one's run off again. Help me look, would you? I'll not panic. Yet.", When = { Nature = Brave } },
-		{ Text = "Excuse me... {Sir}... the little one... I can't find... I've looked everywhere...", When = { Nature = Timid } },
-	},
-})
-
-Nodes.VL_ChildStart = { "VL_ChildHelp", "VL_ChildCalm", "VL_ChildNo" }
-Nodes.VL_ChildWhere = { "VL_ChildRiver", "VL_ChildShrine", "VL_ChildStore", "VL_ChildWatch" }
-Nodes.VL_ChildFound = { "VL_ChildFace", "VL_ChildScold", "VL_ChildModest" }
-
-Options.VL_ChildHelp = {
-	Label = "I'll help look",
-	Mood = 4,
-	Next = "VL_ChildWhere",
-	Player = { "I'll help you look. Where does the child like to go?", "Calm down. We'll find the little one. Where to start?" },
-	Replies = {
-		{ Text = "Th-the river! Or the shrine steps... or the old storehouse. Oh, hurry, please!", When = { Nature = Coward } },
-		{ Text = "Y-you would? The river... or the shrine. Or the storehouse, maybe...", When = { Nature = Timid } },
-		{ Text = "Bless you, {Sir}. The river, the shrine, or the old storehouse. Always one of those.", When = { Nature = Meek } },
-		{ Text = "River, shrine or storehouse. Children always go where they're told not to!", When = { Nature = Gossip } },
-		{ Text = "The river, the shrine steps or the storehouse. I'd go, but someone must wait here.", When = { Nature = Proud } },
-		{ Text = "River. Shrine. Storehouse. Thank you.", When = { Nature = Stoic } },
-		{ Text = "River, shrine, or the old storehouse! You take one, I'll shout from here. Go!", When = { Nature = Brave } },
-	},
-}
-
-Options.VL_ChildCalm = {
-	Label = "They'll wander back",
-	Once = "VL_ChildCalm",
-	Trust = 1,
-	Next = "VL_ChildStart",
-	Player = { "Children always wander back by supper.", "Don't fret. They come home when they're hungry." },
-	Replies = {
-		"And if not? If a wolf... if the river... no. I can't wait for supper.",
-		{ Text = "And if not?! If something took the little one?! Oh, don't say supper!", When = { Nature = Coward } },
-		{ Text = "Maybe. But I'll not wait for supper to find out.", When = { Nature = { "Proud", "Brave" } } },
-		{ Text = "Supper's hours away. Hours.", When = { Nature = Stoic } },
-		{ Text = "That's what {Someone} said, and his boy turned up in the next valley!", When = { Nature = Gossip } },
-	},
-}
-
-Options.VL_ChildNo = {
-	Label = "Not my concern",
-	Mood = -6,
-	Trust = -3,
-	Next = "End",
-	Player = { "Not my concern.", "I've no time for this." },
-	Replies = {
-		"*already running past you, calling out*",
-		{ Text = "...No. Of course not. Forgive me.", When = { Nature = Meek } },
-		{ Text = "Then get out of my way!", When = { Nature = Brave } },
-		{ Text = "Well! A sword and no heart. I'll remember that.", When = { Nature = Gossip } },
-	},
-}
-
-Options.VL_ChildRiver = {
-	Label = "Search the river",
-	Once = "VL_ChildRiver",
-	Player = { "*searches the riverbank, calling out*", "*wades along the reeds, looking*" },
-	Replies = {
-		{ Text = "...Not at the river? Thank the kami. And curse them. Where else?", Next = "VL_ChildWhere" },
-		{ Text = "Only frogs and reeds? Then the shrine? The storehouse?", Next = "VL_ChildWhere" },
-		{ Text = "You found the little one skipping stones?! Oh, come here, you wretch!", Next = "VL_ChildFound" },
-		{ Text = "Soaked to the knees and chasing frogs! Oh, you terrible child!", Next = "VL_ChildFound" },
-	},
-}
-
-Options.VL_ChildShrine = {
-	Label = "Search the shrine",
-	Once = "VL_ChildShrine",
-	Player = { "*climbs the shrine steps, looking around*", "*checks behind the shrine and the fox statues*" },
-	Replies = {
-		{ Text = "The priest hasn't seen anyone? Oh... where, then?", Next = "VL_ChildWhere" },
-		{ Text = "Only pigeons at the shrine? Then... then somewhere else. Quickly!", Next = "VL_ChildWhere" },
-		{ Text = "Asleep on the shrine steps, under the fox statue? Oh, little one...", Next = "VL_ChildFound" },
-		{ Text = "Feeding the shrine carp crumbs, bold as a priest! Come here this instant!", Next = "VL_ChildFound" },
-	},
-}
-
-Options.VL_ChildStore = {
-	Label = "Try the storehouse",
-	Once = "VL_ChildStore",
-	Player = { "*pulls open the old storehouse door*", "*peers between the rice bales*" },
-	Replies = {
-		{ Text = "Hiding in the rice bales, covered in chaff! Oh, I could weep.", Next = "VL_ChildFound" },
-		{ Text = "Stuck behind the old barrels and wailing! You got the little one out!", Next = "VL_ChildFound" },
-		{ Text = "Asleep on the sacks with a stolen persimmon! Oh, you little thief.", Next = "VL_ChildFound" },
-	},
-}
-
-Options.VL_ChildWatch = {
-	Label = "Fetch the Shinsengumi",
-	Mood = -2,
-	Next = "End",
-	Player = { "I can't find the child. I'll fetch a guard.", "This needs the Shinsengumi. I'll go." },
-	Replies = {
-		"Yes... yes, the Shinsengumi. Hurry, {Sir}, please.",
-		{ Text = "The Shinsengumi?! Then it's serious! Oh kami, oh kami...", When = { Nature = Coward } },
-		{ Text = "Go. I'll keep looking.", When = { Nature = { "Stoic", "Brave" } } },
-	},
-}
-
-Options.VL_ChildFace = {
-	Label = "Pull a silly face",
-	Bond = 6,
-	Mood = 6,
-	Sets = { "VL_FoundChild" },
-	Next = "Chat",
-	Player = { "*crouches and pulls a silly face*", "*kneels* You gave us a fright, little warrior." },
-	Replies = {
-		"Look, the little one's laughing! You've a way with children, {Sir}.",
-		"Ha! Tears gone already. You must have little ones of your own somewhere.",
-		{ Text = "Ha! A swordsman pulling faces! I'm telling everyone.", When = { Nature = Gossip } },
-		{ Text = "*the child giggles, and {N.He} almost smiles too* ...Thank you.", When = { Nature = Stoic } },
-		{ Text = "Don't encourage the little beast, {Sir}. ...Thank you. Truly.", When = { Nature = Proud } },
-	},
-}
-
-Options.VL_ChildScold = {
-	Label = "Scold the child",
-	Bond = 4,
-	Sets = { "VL_FoundChild" },
-	Next = "Chat",
-	Player = { "Never run off like that again. Hear me?", "*sternly* Your family was frightened sick." },
-	Replies = {
-		{ Text = "Good. Listen to the swordsman, little one!", When = { Nature = { "Proud", "Brave" } } },
-		{ Text = "Oh, don't be too hard... the little one's crying now.", When = { Nature = { "Meek", "Timid" } } },
-		{ Text = "That's told you! Now say thank you to the nice swordsman.", When = { Nature = Gossip } },
-		{ Text = "Th-there, you see? Even swordsmen get angry!", When = { Nature = Coward } },
-		{ Text = "*nods firmly at the child*", When = { Nature = Stoic } },
-	},
-}
-
-Options.VL_ChildModest = {
-	Label = "It was nothing",
-	Bond = 7,
-	Sets = { "VL_FoundChild" },
-	Next = "Chat",
-	Player = { "Glad I could help. That's all.", "Keep a closer eye. That's thanks enough." },
-	Replies = {
-		"Nothing? You gave me back my whole world, {Sir}.",
-		"I'll keep a rope on this one from now on. Thank you, {Sir}. Thank you.",
-		{ Text = "It was not nothing. My family owes you.", When = { Nature = Proud } },
-		{ Text = "*bows low* I won't forget.", When = { Nature = Stoic } },
-		{ Text = "*sobbing with relief* I th-thought... thank you...", When = { Nature = Shy } },
-	},
-}
-
--- Later: the child's family remembers.
-table.insert(Openers, {
-	Id = "VL_ChildThanks",
-	When = { Role = Villager, Standing = Civil, Flag = "VL_FoundChild" },
-	Node = "VL_ChildThanksNode",
-	Lines = {
-		{
-			Text = "{Sir}! The little one drew you in the dirt. Your sword's bigger than a house.",
-			When = { Nature = AnyNature },
-			More = { "Now it's all 'when I'm a swordsman' this and that. I blame you entirely." },
-		},
-		{ Text = "There's my little one's hero. Do you know, the child asks after you every day?", When = { Nature = AnyNature } },
-		{ Text = "The whole village knows how you found the little one. I may have... added a wolf.", When = { Nature = Gossip } },
-		{ Text = "{Sir}. I owe you a debt. My family doesn't forget its debts.", When = { Nature = Proud } },
-	},
-})
-
-Nodes.VL_ChildThanksNode = { "VL_CTTrain", "VL_CTWolf", "VL_AskWork", "VL_Farewell" }
-
-Options.VL_CTTrain = {
-	Label = "Teach the child",
-	Bond = 2,
-	Mood = 6,
-	Next = "Chat",
-	Player = { "Tell the little one: sweep the yard daily. That's sword practice.", "Tell the child a swordsman starts by fetching water." },
-	Replies = {
-		"Ha! The yard will shine for a month. You're a cunning one, {Sir}.",
-		"Fetching water as training! I'll have the cleanest house in the valley.",
-		{ Text = "Oh, that's clever... the child will believe anything you say.", When = { Nature = Meek } },
-	},
-}
-
-Options.VL_CTWolf = {
-	Label = "A wolf, was it?",
-	Show = { Nature = Gossip },
-	Trust = 1,
-	Mood = 4,
-	Next = "Chat",
-	Player = { "A wolf? There was no wolf.", "I don't remember any wolf." },
-	Replies = { "There's always a wolf, {Sir}, if the story's told right.", "Two wolves, by now. {Woman} told it last." },
 }
 
 --------------------------------------------------------------------------------------------------
@@ -994,26 +573,30 @@ table.insert(Openers, {
 })
 
 Nodes.VL_LetterStart = { "VL_LetterRead", "VL_LetterWho", "VL_LetterRefuse" }
-Nodes.VL_LetterDeath = { "VL_DeathPlain", "VL_DeathGentle", "VL_DeathLie" }
+Nodes.VL_LetterDeath = { "VL_DeathPlain", "VL_DeathGentle", "VL_DeathLie", "VL_LetterAgain" }
 Nodes.VL_LetterGrief = { "VL_GriefStay", "VL_GriefIncense", "VL_GriefLeave" }
-Nodes.VL_LetterDebt = { "VL_DebtPlain", "VL_DebtPayAll", "VL_DebtLie" }
+Nodes.VL_LetterDebt = { "VL_DebtPlain", "VL_DebtPayAll", "VL_DebtLie", "VL_LetterAgain" }
 Nodes.VL_DebtAfter = { "VL_DebtPayPart", "VL_DebtHeadman", "VL_Farewell" }
-Nodes.VL_LetterLove = { "VL_LovePlain", "VL_LoveLoud", "VL_LoveLie" }
+Nodes.VL_LetterLove = { "VL_LovePlain", "VL_LoveLoud", "VL_LoveLie", "VL_LetterAgain" }
 Nodes.VL_LoveAfter = { "VL_LoveGo", "VL_LoveWait", "VL_Farewell" }
 
+-- The player reads the letter themselves (StarterGui.Letter), and then decides what to say of it.
 Options.VL_LetterRead = {
 	Label = "Read it",
 	Trust = 1,
-	Player = { "*unfolds the letter* Let me see...", "Give it here. *squints at the brushstrokes*" },
+	Action = "ReadLetter",
+	Letters = { Death = "VL_LetterDeath", Debt = "VL_LetterDebt", Love = "VL_LetterLove" },
+	Player = { "Of course. Let me see it.", "Give it here. I'll read it." },
 	Replies = {
-		{ Text = "Well? What does it say? Don't keep me waiting!", Next = "VL_LetterDeath" },
-		{ Text = "...Well? Your face... is it bad?", Next = "VL_LetterDeath" },
-		{ Text = "Well? Read it out! All of it!", Next = "VL_LetterDebt" },
-		{ Text = "What is it? Is it trouble? It's trouble, isn't it.", Next = "VL_LetterDebt" },
-		{ Text = "Who's it from? Go on, go on!", Next = "VL_LetterLove" },
-		{ Text = "Why are you smiling like that? What does it say?", Next = "VL_LetterLove" },
+		"Here. Mind the folds, it's come a long way.",
+		{ Text = "Take it. And all of it, please. Not only the nice parts.", When = { Nature = { "Proud", "Brave" } } },
+		{ Text = "*holds it out with both hands* P-please, {Sir}.", When = { Nature = Shy } },
+		{ Text = "Here, here! Slowly, so you miss nothing!", When = { Nature = Gossip } },
+		{ Text = "*hands it over*", When = { Nature = Stoic } },
 	},
 }
+
+Options.VL_LetterAgain = { Label = "Read it again", Rereads = true, Player = {}, Replies = {} }
 
 Options.VL_LetterWho = {
 	Label = "Who sent it?",
@@ -2092,7 +1675,7 @@ table.insert(Openers, {
 	},
 })
 
-Nodes.VL_FireStart = { "VL_FireWarm", "VL_FireWood", "VL_FireNo" }
+Nodes.VL_FireStart = { "VL_FireWarm", "VL_FireNo" }
 Nodes.VL_FireTalk = { "VL_FireSake", "VL_FireSong", "VL_FireWinter", "VL_FireLeave" }
 Nodes.VL_FireDeep = { "VL_DeepAsk", "VL_DeepShare", "VL_DeepWatch" }
 
@@ -2107,21 +1690,6 @@ Options.VL_FireWarm = {
 		{ Text = "Ha! Look at you shiver! The road is cruel in snow.", When = { Nature = Brave } },
 		{ Text = "Sit closer, {Sir}. I don't need much.", When = { Nature = Meek } },
 		{ Text = "My fire, my wood. But you're welcome to it.", When = { Nature = Proud } },
-	},
-}
-
-Options.VL_FireWood = {
-	Label = "Fetch more wood",
-	Bond = 4,
-	Mood = 6,
-	Sets = { "VL_Hearth", "VL_FireWood" },
-	Next = "VL_FireTalk",
-	Player = { "Let me fetch more wood first.", "*comes back with an armful of dry branches*" },
-	Replies = {
-		"Oh, bless you! Dry ones too. Where'd you find dry wood in this?",
-		{ Text = "Hm. Useful. Sit.", When = { Nature = { "Proud", "Stoic" } } },
-		{ Text = "You went out there? Alone? In the snow?", When = { Nature = Coward } },
-		{ Text = "A swordsman gathering firewood! Now I've seen everything.", When = { Nature = Gossip } },
 	},
 }
 
@@ -2228,7 +1796,6 @@ table.insert(Openers, {
 	Lines = {
 		{ Text = "Dry today, {Sir}! Shame. I liked having company under the eaves.", When = { Flag = "VL_ShelterTea" } },
 		{ Text = "{Sir}! Come by when it rains again. I've saved the good barley for it.", When = { Flag = "VL_ShelterTea" } },
-		{ Text = "The snow's gone, and I still owe you for that firewood, {Sir}.", When = { Flag = "VL_FireWood" } },
 		{ Text = "{Sir}! I still think of us sitting out the weather together. Strange, what that does.", When = { Flag = "VL_Hearth" } },
 	},
 })
@@ -2247,324 +1814,6 @@ Options.VL_HearthOwe = {
 		"Neither have I. Not many strangers would sit with me so long.",
 		{ Text = "*nods* Come by again.", When = { Nature = Stoic } },
 		{ Text = "I told everyone about you, you know. All good things!", When = { Nature = Gossip } },
-	},
-}
-
---------------------------------------------------------------------------------------------------
--- Autumn: the harvest needs hands
---------------------------------------------------------------------------------------------------
-
-table.insert(Openers, {
-	Id = "VL_Harvest",
-	When = { Role = Villager, Standing = Civil, Season = { "Autumn" }, Time = Daytime },
-	Node = "VL_HarvestStart",
-	Lines = {
-		"Harvest, {Sir}. My cousin's field needs hands, and yours look idle. Interested?",
-		"Every hand counts at harvest, {Sir}. Even a swordsman's. Will you cut an hour?",
-		{ Text = "{Sir}! Two strong arms doing nothing! Lend them an hour? Rain's coming and the rice isn't in.", When = { Job = { "rice farmer" } } },
-		{ Text = "Here, take a sickle. No, I'm not asking. The clouds are asking.", When = { Job = { "rice farmer" } } },
-		{ Text = "I'd not ask a stranger... but the field won't wait. Will you cut rice an hour?", When = { Nature = Proud } },
-		{ Text = "{Sir}, please, those storm clouds... if the rice gets wet it rots. Could you help?", When = { Nature = Coward } },
-	},
-})
-
-Nodes.VL_HarvestStart = { "VL_HarvestYes", "VL_HarvestPay", "VL_HarvestNo" }
-Nodes.VL_HarvestDeal = { "VL_HarvestYes", "VL_HarvestNo" }
-Nodes.VL_HarvestWork = { "VL_HarvestFast", "VL_HarvestLearn", "VL_HarvestSing", "VL_HarvestQuit" }
-Nodes.VL_HarvestDone = { "VL_HarvestRice", "VL_HarvestKeep", "VL_HarvestBye" }
-
-Options.VL_HarvestYes = {
-	Label = "I'll cut rice",
-	Mood = 6,
-	Next = "VL_HarvestWork",
-	Player = { "Show me where. I'll cut.", "Give me a sickle." },
-	Replies = {
-		"*hands you a sickle* Grip low, cut toward you, and mind your toes.",
-		"Good! Start at the far end. We'll meet in the middle by noon.",
-		{ Text = "Ha! Let's see if that sword arm knows a sickle.", When = { Nature = Brave } },
-		{ Text = "A swordsman in the paddy! Everyone's going to stop and stare.", When = { Nature = Gossip } },
-		{ Text = "*hands you a sickle* Low. Fast.", When = { Nature = Stoic } },
-	},
-}
-
-Options.VL_HarvestPay = {
-	Label = "What's the pay?",
-	Next = "VL_HarvestDeal",
-	Player = { "What's the pay?", "And what's in it for me?" },
-	Replies = {
-		"Rice and supper. Same as anyone who helps.",
-		{ Text = "Pay? For helping with the harvest? ...Rice. A little. Fine.", When = { Nature = Proud } },
-		{ Text = "Oh! Of course... a little rice? It's all we have.", When = { Nature = { "Meek", "Timid" } } },
-		{ Text = "Rice, supper, and the best stories in the valley!", When = { Nature = Gossip } },
-		{ Text = "Rice. Whatever you can carry. Now cut, before the rain!", When = { Nature = { "Coward", "Brave" } } },
-	},
-}
-
-Options.VL_HarvestNo = {
-	Label = "Not my work",
-	Mood = -3,
-	Next = "End",
-	Player = { "That's not my work.", "Find someone else." },
-	Replies = {
-		"...Right. Swords don't cut rice, I suppose.",
-		{ Text = "Then don't come asking for rice cakes at New Year.", When = { Nature = { "Proud", "Gossip" } } },
-		{ Text = "Of course. Sorry to bother you.", When = { Nature = Meek } },
-	},
-}
-
-Options.VL_HarvestFast = {
-	Label = "Cut like a blade",
-	Mood = 2,
-	Next = "VL_HarvestDone",
-	Player = { "*slices through the stalks in one fast sweep*", "*cuts like drawing a blade, quick and clean*" },
-	Replies = {
-		{ Text = "Ha! Look at that! Faster than three of us!", More = { "...And that's the last sheaf! Done before the rain!" } },
-		{ Text = "Too short! You're cutting the stalks too short! We need the straw for sandals!", More = { "...Well. Still. It's all in. Done before the rain." } },
-		{ Text = "*stares* The whole row in one breath. Remind me never to argue with you.", More = { "That's the last of it, {Sir}. Done!" } },
-	},
-}
-
-Options.VL_HarvestLearn = {
-	Label = "Show me how",
-	Bond = 3,
-	Trust = 2,
-	Next = "VL_HarvestDone",
-	Player = { "Show me how you do it. Properly.", "Teach me. I'll follow your hands." },
-	Replies = {
-		{ Text = "Like this. Grip, cut, tie. Grip, cut, tie. You'll dream it tonight.", More = { "...There! Last sheaf, and you're nearly good at it." } },
-		{ Text = "Watch closely. {N.Father} taught me, and his father before him.", When = { Nature = Proud }, More = { "...Hm. Not bad. And that's the last sheaf." } },
-		{ Text = "*demonstrates without a word, then hands back the sickle*", When = { Nature = Stoic }, More = { "...Done. Good." } },
-		{ Text = "L-like this... no, I'm bad at showing... like this?", When = { Nature = Timid }, More = { "Oh! We're done! We finished!" } },
-	},
-}
-
-Options.VL_HarvestSing = {
-	Label = "Sing while cutting",
-	Trust = 2,
-	Mood = 8,
-	Next = "VL_HarvestDone",
-	Player = { "*starts a harvest song, badly*", "*sings to keep the rhythm*" },
-	Replies = {
-		{ Text = "Ha! Wrong words, right spirit! Everyone, sing!", More = { "...And that's the last sheaf! Never went so fast." } },
-		{ Text = "Oh, the whole field's joining in! Look at them!", When = { Nature = Gossip }, More = { "...Done already? Sing it again tomorrow!" } },
-		{ Text = "Those aren't the words. ...Here, like this.", When = { Nature = Proud }, More = { "...There. All in. You sing like a crow, {Sir}." } },
-		{ Text = "*hums along, cutting in time*", When = { Nature = Stoic }, More = { "...Done." } },
-	},
-}
-
-Options.VL_HarvestQuit = {
-	Label = "My back...",
-	Mood = -2,
-	Next = "End",
-	Player = { "Ugh. My back. I'm done.", "*straightens with a groan* That's all I've got." },
-	Replies = { "Ha! Swordsmen. Soft as tofu.", "An hour's an hour. Well, half an hour. Thank you anyway." },
-}
-
-Options.VL_HarvestRice = {
-	Label = "Take the rice",
-	Bond = 4,
-	Sets = { "VL_Harvested" },
-	Give = { Item = "Rice", Count = 3 },
-	Next = "Chat",
-	Player = { "I'll take that rice, then.", "Rice and supper, you said?" },
-	Replies = {
-		"Take it, and welcome. You earned every grain.",
-		"Three bundles. New rice, too. Nothing sweeter.",
-		{ Text = "Hmph. A deal's a deal. Here. And... thank you.", When = { Nature = Proud } },
-	},
-}
-
-Options.VL_HarvestKeep = {
-	Label = "Keep your rice",
-	Bond = 8,
-	Mood = 8,
-	Sets = { "VL_Harvested" },
-	Next = "Chat",
-	Player = { "Keep the rice. Your family needs it more.", "The tax men will take enough. Keep it." },
-	Replies = {
-		"You... the tax men... {Sir}, I don't know what to say.",
-		{ Text = "I won't forget this. Not when the tax men come, not ever.", When = { Nature = { "Stoic", "Proud" } } },
-		{ Text = "A swordsman who cuts rice for nothing! I'll tell the whole valley!", When = { Nature = Gossip } },
-		{ Text = "Oh, {Sir}... *bows again and again*", When = { Nature = Shy } },
-		{ Text = "Ha! Then you'll eat at my table at New Year. No arguing.", When = { Nature = Brave } },
-	},
-}
-
-Options.VL_HarvestBye = {
-	Label = "I'm off",
-	Bond = 2,
-	Next = "End",
-	Player = { "Good harvest to you.", "*wipes the sickle and hands it back*" },
-	Replies = { "And to you, {Sir}! Come back for the festival!", "Mind the stubble on the way out!" },
-}
-
--- Later: what came of the harvest.
-table.insert(Openers, {
-	Id = "VL_HarvestBack",
-	When = { Role = Villager, Standing = Civil, Flag = "VL_Harvested" },
-	Node = "VL_HarvestBackNode",
-	Lines = {
-		{ Text = "{Sir}! The tax men came. Thanks to you, the rice was dry and counted in time.", When = { Flag = "VL_Harvested" } },
-		{ Text = "My harvest hand! The rice is in the store, and I sleep at night again.", When = { Flag = "VL_Harvested" } },
-		{ Text = "We're pounding mochi for New Year, {Sir}. You helped grow it. Take some.", When = { Flag = "VL_Harvested", Season = { "Winter" } } },
-	},
-})
-
-Nodes.VL_HarvestBackNode = { "VL_HarvestMochi", "VL_HarvestGlad", "VL_AskWork", "VL_Farewell" }
-
-Options.VL_HarvestMochi = {
-	Label = "Accept the mochi",
-	Show = { Season = { "Winter" } },
-	Bond = 2,
-	Mood = 6,
-	Give = { Item = "Rice", Count = 2 },
-	Next = "Chat",
-	Player = { "*accepts the rice cakes with a bow*", "Thank you. Good fortune for the new year." },
-	Replies = {
-		"Chew slowly! {Someone} choked on one last year. He lived. Mostly.",
-		"Eat them before the new moon, for luck. That's the rule.",
-	},
-}
-
-Options.VL_HarvestGlad = {
-	Label = "Good to hear",
-	Bond = 2,
-	Mood = 4,
-	Next = "Chat",
-	Player = { "Good to hear. I'm glad it worked out.", "Then my back's pain was worth it." },
-	Replies = {
-		"More than worth it. Come next year, too. Bring your back.",
-		{ Text = "Hmph. Your crooked stalks were the talk of the field. But thank you.", When = { Nature = { "Proud", "Gossip" } } },
-	},
-}
-
---------------------------------------------------------------------------------------------------
--- Spring: planting the paddies
---------------------------------------------------------------------------------------------------
-
-table.insert(Openers, {
-	Id = "VL_Plant",
-	When = { Role = Villager, Standing = Civil, Season = { "Spring" }, Time = Daytime },
-	Node = "VL_PlantStart",
-	Lines = {
-		"Planting day! The whole village is in the paddies. Will you lend a hand, {Sir}?",
-		{ Text = "Mind the mud, {Sir}! Unless you want to try? Planting's all knees and back.", When = { Job = { "rice farmer" } } },
-		{ Text = "The water's in, the seedlings are ready, and my back is not. Plant a row, {Sir}?", When = { Job = { "rice farmer" } } },
-		{ Text = "Come plant a row, {Sir}! The girls are singing and the old men complain. It's wonderful.", When = { Nature = Gossip } },
-	},
-})
-
-Nodes.VL_PlantStart = { "VL_PlantWade", "VL_PlantSong", "VL_PlantNo" }
-Nodes.VL_PlantWork = { "VL_PlantNeat", "VL_PlantFast", "VL_PlantKami", "VL_PlantOut" }
-
-Options.VL_PlantWade = {
-	Label = "Wade in",
-	Trust = 2,
-	Mood = 6,
-	Next = "VL_PlantWork",
-	Player = { "*kicks off sandals and wades into the paddy*", "Show me. *rolls up sleeves*" },
-	Replies = {
-		"Ha! Cold, isn't it? Bundle in the left hand, three stalks, push in to the knuckle.",
-		{ Text = "Three stalks. Knuckle deep. Straight rows.", When = { Nature = Stoic } },
-		{ Text = "Ha! Leeches love swordsmen, they say.", When = { Nature = Brave } },
-		{ Text = "Watch for leeches! And snakes! And... just watch.", When = { Nature = Coward } },
-	},
-}
-
-Options.VL_PlantSong = {
-	Label = "What's that song?",
-	Once = "VL_PlantSong",
-	Trust = 2,
-	Next = "VL_PlantStart",
-	Player = { "What's that song everyone's singing?", "Teach me the song." },
-	Replies = {
-		"The planting song. For the field kami. Sing it wrong and the rice grows crooked.",
-		{ Text = "It's about a girl who married a frog. Truly! It's lovely.", When = { Nature = Gossip } },
-		{ Text = "As old as this valley. Older than your sword's family, I'd wager.", When = { Nature = Proud } },
-	},
-}
-
-Options.VL_PlantNo = {
-	Label = "I'll keep dry",
-	Next = "End",
-	Player = { "I'll keep my feet dry, thanks.", "Not today." },
-	Replies = { "Dry feet, empty bowl, {Sir}. As they say.", "Suit yourself. More mud for us." },
-}
-
-Options.VL_PlantNeat = {
-	Label = "Plant slow and neat",
-	Bond = 4,
-	Sets = { "VL_Planted" },
-	Next = "Chat",
-	Player = { "*plants each bundle slowly, carefully in line*", "*measures each step, planting straight*" },
-	Replies = {
-		"Straight as a ruler! Come autumn, that row will be the proudest in the field.",
-		{ Text = "Hm. Acceptable. More than acceptable.", When = { Nature = Proud } },
-		{ Text = "*nods at the row* Good.", When = { Nature = Stoic } },
-		{ Text = "Look! The swordsman's row is the straightest! {Someone}, look!", When = { Nature = Gossip } },
-	},
-}
-
-Options.VL_PlantFast = {
-	Label = "Plant fast",
-	Mood = 4,
-	Sets = { "VL_Planted" },
-	Next = "Chat",
-	Player = { "*races down the row, splashing mud everywhere*", "*plants as fast as hands can move*" },
-	Replies = {
-		"Ha! Crooked as a drunk's walk! But fast!",
-		"Fast and... actually not bad! Who taught you?",
-		{ Text = "Crooked. The whole village will see it all summer.", When = { Nature = Proud } },
-	},
-}
-
-Options.VL_PlantKami = {
-	Label = "The field kami?",
-	Once = "VL_PlantKami",
-	Trust = 2,
-	Next = "VL_PlantWork",
-	Player = { "Who's this field kami you sing to?", "Who are the songs for?" },
-	Replies = {
-		{
-			Text = "The ta-no-kami. Comes down from the mountain in spring, goes back after harvest.",
-			More = { "We plant for the kami, feast for the kami, and pray the kami likes us this year." },
-		},
-		{ Text = "Hush, don't point! The kami's watching from the levee.", When = { Nature = Coward } },
-	},
-}
-
-Options.VL_PlantOut = {
-	Label = "Climb out",
-	Next = "End",
-	Player = { "*climbs out, mud to the waist*", "That's enough mud for one life." },
-	Replies = { "Ha! Leech on your leg, {Sir}. No, the other one.", "Wash at the stream, not the well, or {Woman} will kill you." },
-}
-
--- Later, as the rice grows: the row the player planted.
-table.insert(Openers, {
-	Id = "VL_PlantBack",
-	When = { Role = Villager, Standing = Civil, Flag = "VL_Planted", Season = { "Summer", "Autumn" } },
-	Node = "VL_PlantBackNode",
-	Lines = {
-		{ Text = "Your row came up, {Sir}! Greener than mine, the cheek of it.", When = { Flag = "VL_Planted" } },
-		{ Text = "{Sir}! The rice you planted is up to my knees. The kami must like you.", When = { Flag = "VL_Planted" } },
-		{ Text = "Everyone calls it 'the swordsman's row' now. Crooked or not, it grew.", When = { Flag = "VL_Planted" } },
-	},
-})
-
-Nodes.VL_PlantBackNode = { "VL_PlantProud", "VL_AskWork", "VL_Farewell" }
-
-Options.VL_PlantProud = {
-	Label = "Good rice, that",
-	Bond = 2,
-	Mood = 5,
-	Clears = { "VL_Planted" },
-	Next = "Chat",
-	Player = { "I'll want a bowl of it, come autumn.", "Ha! Good. Tell it I said grow." },
-	Replies = {
-		"A bowl? You'll have a sack. Well. A small sack.",
-		"I talk to it every morning. It listens better than my family.",
-		{ Text = "*almost smiles* Mm. Good rice.", When = { Nature = Stoic } },
 	},
 }
 
@@ -2700,7 +1949,7 @@ table.insert(Openers, {
 
 Nodes.VL_DrunkStart = { "VL_DrunkCup", "VL_DrunkHome", "VL_DrunkFlask", "VL_DrunkLeave" }
 Nodes.VL_DrunkTalk = { "VL_DrunkWhy", "VL_DrunkRound", "VL_DrunkHome", "VL_DrunkLeave" }
-Nodes.VL_DrunkHomeNode = { "VL_DrunkWalk", "VL_DrunkWater", "VL_DrunkLeave" }
+Nodes.VL_DrunkHomeNode = { "VL_DrunkWater", "VL_DrunkLeave" }
 
 Options.VL_DrunkCup = {
 	Label = "One cup, then",
@@ -2783,21 +2032,6 @@ Options.VL_DrunkRound = {
 	},
 }
 
-Options.VL_DrunkWalk = {
-	Label = "Walk them home",
-	Bond = 6,
-	Sets = { "VL_WalkedHome" },
-	Next = "End",
-	Player = { "*takes an arm over the shoulder* Come on. Which house?", "Lean on me. Point the way." },
-	Replies = {
-		"*leans heavily* You're a good... good... *hic* ...person. Left. No, right. No...",
-		{ Text = "*hic* Everyone's watching. Let them! I'm being carried by a swordsman!", When = { Nature = Gossip } },
-		{ Text = "*hic* Don't let the fox get us...", When = { Nature = Coward } },
-		{ Text = "I can walk. *hic* I can... alright. Just to the gate.", When = { Nature = Proud } },
-		{ Text = "*sings tunelessly all the way home*", When = { Nature = Brave } },
-	},
-}
-
 Options.VL_DrunkWater = {
 	Label = "Splash cold water",
 	Trust = 1,
@@ -2811,72 +2045,11 @@ Options.VL_DrunkWater = {
 	},
 }
 
--- The morning after: the one the player walked home.
-table.insert(Openers, {
-	Id = "VL_DrunkMorning",
-	When = { Role = Villager, Flag = "VL_WalkedHome", Time = Daytime },
-	Node = "VL_DrunkMorningNode",
-	Lines = {
-		{ Text = "{Sir}... *winces* Not so loud. {Someone} says you carried me home last night?", When = { Nature = AnyNature }, More = { "I don't remember a thing. Did I say anything... foolish?" } },
-		{ Text = "About last night. I was not drunk. I was... tired. ...Thank you for getting me home.", When = { Nature = Proud } },
-		{ Text = "Did I tell you anything last night? About anyone? Anything at all? *nervous laugh*", When = { Nature = Gossip } },
-		{ Text = "*can't meet your eyes* I'm so sorry about last night. And thank you. Mostly sorry.", When = { Nature = { "Timid", "Meek" } } },
-	},
-})
-
-Nodes.VL_DrunkMorningNode = { "VL_MorningNothing", "VL_MorningTease", "VL_Farewell" }
-
-Options.VL_MorningNothing = {
-	Label = "You said nothing",
-	Bond = 4,
-	Mood = 6,
-	Clears = { "VL_WalkedHome" },
-	Next = "Chat",
-	Player = { "You said nothing at all. Just snored.", "Not a word worth repeating." },
-	Replies = {
-		"*sags with relief* Oh, thank the kami. You're a good friend, {Sir}.",
-		{ Text = "Snored? I don't snore. ...Thank you, {Sir}. Truly.", When = { Nature = Proud } },
-		{ Text = "Nothing? Nothing at all? ...You're lying to be kind. Thank you.", When = { Nature = Gossip } },
-	},
-}
-
-Options.VL_MorningTease = {
-	Label = "You sang. Loudly.",
-	Trust = 1,
-	Mood = -3,
-	Clears = { "VL_WalkedHome" },
-	Next = "Chat",
-	Player = { "You sang. Loudly. The whole street heard.", "You told me your deepest secrets. All of them." },
-	Replies = {
-		"*groans* Not the frog song. Tell me not the frog song.",
-		{ Text = "I did NOT. ...Did I?", When = { Nature = Proud } },
-		{ Text = "Oh no. Oh no, no. Not the one about {Someone}?", When = { Nature = Gossip } },
-		{ Text = "*goes white* ...I'm never drinking again.", When = { Nature = Shy } },
-	},
-}
-
--- Talk injected into VillagerTalk: asking after the child the player found.
-Options.VL_ChildCheck = {
-	Label = "How's the child?",
-	Show = { Flag = "VL_FoundChild" },
-	Once = "VL_ChildCheck",
-	Trust = 2,
-	Mood = 4,
-	Next = "Talk",
-	Player = { "How's the little one? Staying close to home?", "Any more running off?" },
-	Replies = {
-		"Tied to my sash, practically. Well. For a day. Now it's the persimmon tree.",
-		"Grounded for a month! ...A week. ...Fine, a day. The child's too sweet.",
-		"Asks every morning if the swordsman is coming. I said only if you behave.",
-	},
-}
-
 local Pack: Dialogue.Pack = {
 	Nodes = Nodes,
 	Options = Options,
 	Openers = Openers,
 	Inject = {
-		VillagerTalk = { "VL_ChildCheck" },
 		Personal = { "VL_FoodTalk", "VL_WarTwo" },
 	},
 }

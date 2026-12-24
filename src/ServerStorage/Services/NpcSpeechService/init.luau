@@ -5,6 +5,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
 local Localization = require(ReplicatedStorage.Shared.Localization)
+local Gestures = require(ServerStorage.Services.Services.NpcSpeechService.Gestures)
 local Lines = require(ServerStorage.Services.Services.NpcSpeechService.Lines)
 local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Villages)
 
@@ -14,10 +15,15 @@ local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Vil
 -- conversation take turns: see WaitTurn and the To of Say.
 local NpcSpeechService = Knit.CreateService({
 	Name = "NpcSpeechService",
-	Client = { Speak = Knit.CreateSignal() },
+	Client = {
+		Speak = Knit.CreateSignal(),
+		-- Someone does an emote while they speak (EmoteController).
+		Gesture = Knit.CreateSignal(),
+	},
 })
 
 export type Values = { [string]: string }
+export type Letter = { Recipient: string, Message: string, Signature: string }
 export type Condition = Lines.Condition
 export type Context = {
 	Weather: string,
@@ -222,6 +228,16 @@ function NpcSpeechService:Fill(Npc: Model, Text: string, Values: Values?, Langua
 	return (Joined:gsub("{([%w%.]+)}", Say))
 end
 
+-- A letter of the NPC's, its three parts templates about Values, as Player reads it: in their language.
+function NpcSpeechService:WriteLetter(Npc: Model, Player: Player, Letter: Letter, Values: Values): Letter
+	local Language = LocalizationService:GetLanguage(Player)
+	return {
+		Recipient = self:Fill(Npc, Letter.Recipient, Values, Language),
+		Message = self:Fill(Npc, Letter.Message, Values, Language),
+		Signature = self:Fill(Npc, Letter.Signature, Values, Language),
+	}
+end
+
 -- The tone a category's bubble takes when it names none: guessed from what the category is about.
 local ToneGuesses: { { Tone: string, Patterns: { string } } } = {
 	{ Tone = "Scared", Patterns = { "Cower", "Freeze", "Terrified", "Shaken", "Scared", "Overhears", "Flee", "Plead" } },
@@ -262,12 +278,29 @@ local function GetTone(Name: string, Category: Lines.Category): string
 	return Tone
 end
 
+-- Has Character (an NPC, or a player in a conversation) do an emote, for every player near enough who can
+-- see it. It is up to their clients to play it, and one who is busy with something else doesn't do it.
+function NpcSpeechService:Gesture(Character: Model, Name: string, Radius: number?)
+	local Root = Character.PrimaryPart
+	if not Root then
+		return
+	end
+
+	for _, Player in LayerService:GetObservers(Character) do
+		local Watching = Player.Character
+		if Watching and (Watching:GetPivot().Position - Root.Position).Magnitude <= (Radius or DefaultRadius) then
+			self.Client.Gesture:Fire(Player, Character, Name)
+		end
+	end
+end
+
 -- Shows Text above the NPC to every player near enough who can see it, each in their own language and
 -- with its {Keys} replaced by Values. False when the NPC spoke
 -- less than MinimumGap ago, unless Urgent (a cry of pain or alarm cuts whatever it was saying).
 -- Tone is how the bubble shows it (BubbleConfig.Tones); the bubble guesses one when it is left out.
 -- To is who else is in the conversation: their bubbles give way to this one, and MinimumGap does not
 -- apply, since whoever drives the conversation waits for its turn (WaitTurn).
+-- A stage direction in Text ("*bows*") is also acted out (Gestures).
 function NpcSpeechService:Say(Npc: Model, Text: string, Radius: number?, Urgent: boolean?, Tone: string?, Values: Values?, To: { Model }?): boolean
 	local Root = Npc.PrimaryPart
 	if not Root or not Npc:IsDescendantOf(workspace) or Npc:GetAttribute("Died") then
@@ -301,6 +334,11 @@ function NpcSpeechService:Say(Npc: Model, Text: string, Radius: number?, Urgent:
 		WrittenAt[Other] = nil
 	end
 	WrittenAt[Npc] = Now + WriteSeconds
+
+	local Gesture = Gestures.FromText(Text)
+	if Gesture then
+		self:Gesture(Npc, Gesture, Range)
+	end
 	return true
 end
 

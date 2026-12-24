@@ -1,3 +1,4 @@
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
@@ -254,14 +255,25 @@ local function UpdateFollowed()
 	end
 end
 
--- A target on someone who may be too far away to exist on the player's client: it is placed where they
--- are and moves with them until it is removed.
+-- The tag that lets a client find Model once it exists there; a far away one cannot be sent by reference.
+local function GetFollowTag(Model: Model): string
+	local Tag = Model:GetAttribute("FollowTag") :: string?
+	if not Tag then
+		Tag = "Follow_" .. HttpService:GenerateGUID(false)
+		Model:SetAttribute("FollowTag", Tag)
+		Model:AddTag(Tag)
+	end
+	return Tag :: string
+end
+
+-- A target on someone who may be too far away to exist on the player's client: until they do, it is placed
+-- where they are and moves with them. Once they do, the client keeps it on them.
 function QuestService:FollowTarget(Player: Player, Title: string, Model: Model)
 	local Position = Model:GetPivot().Position
 	local Targets = FollowedTargets[Player] or {}
 	Targets[Title] = { Model = Model, Position = Position }
 	FollowedTargets[Player] = Targets
-	self:CreateTargetAtPosition(Player, Title, Position)
+	self:CreateTargetAtPosition(Player, Title, Position, { FollowTag = GetFollowTag(Model) })
 
 	if not Following then
 		Following = true

@@ -25,7 +25,7 @@ local QuestService
 local FirstMission
 local YagyuTrainingService
 
-function DamageService:ObserveDamage(Callback: (Model, Model?) -> ()): RBXScriptConnection
+function DamageService:ObserveDamage(Callback: (Model, Model?, number) -> ()): RBXScriptConnection
 	local Event = DamageApplied or Instance.new("BindableEvent")
 	DamageApplied = Event
 	return Event.Event:Connect(Callback)
@@ -219,7 +219,7 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 	end
 	Character:SetAttribute("Health", NextHealth)
 	if DamageApplied and NextHealth < PreviousHealth then
-		DamageApplied:Fire(Character, Attacker)
+		DamageApplied:Fire(Character, Attacker, PreviousHealth - NextHealth)
 	end
 
 	DamageService:IncrementDamage(Character, Amount, Attacker)

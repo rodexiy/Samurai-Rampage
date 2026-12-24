@@ -95,6 +95,7 @@ local GAMEPAD_DEADZONE = 0.2
 local GAMEPAD_PAN_SPEED = 0.6
 local GAMEPAD_ORBIT_SPEED = 1.6
 local GAMEPAD_ZOOM_SPEED = 1.2
+local CursorController
 local Gamepad: Enum.UserInputType? = nil
 local MoveStick = Vector2.zero
 local OrbitStick = Vector2.zero
@@ -609,7 +610,7 @@ function SkillTreeSceneController:OpenScene()
 		FieldOfView = CameraController:GetBaseFieldOfView(SceneCamera),
 		Subject = SceneCamera.CameraSubject,
 		MouseBehavior = UserInputService.MouseBehavior,
-		MouseIconEnabled = UserInputService.MouseIconEnabled,
+		MouseIconEnabled = CursorController:IsEnabled(),
 		GamepadCursorEnabled = GamepadService.GamepadCursorEnabled,
 	}
 
@@ -644,7 +645,7 @@ function SkillTreeSceneController:OpenScene()
 	Bloom.Parent = Lighting
 	World.Parent = workspace
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	UserInputService.MouseIconEnabled = true
+	CursorController:SetEnabled(true)
 	self:ResetView()
 	RunService:BindToRenderStep(CAMERA_BINDING, Enum.RenderPriority.Camera.Value + 10, function(DeltaTime: number)
 		self:UpdateGamepad(DeltaTime)
@@ -680,7 +681,7 @@ function SkillTreeSceneController:CloseScene()
 		Previous.Camera.CameraType = Previous.CameraType
 	end
 	UserInputService.MouseBehavior = Previous.MouseBehavior
-	UserInputService.MouseIconEnabled = Previous.MouseIconEnabled
+	CursorController:SetEnabled(Previous.MouseIconEnabled)
 	if Previous.GamepadCursorEnabled and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 		GamepadService:EnableGamepadCursor()
 	end
@@ -1064,6 +1065,10 @@ function SkillTreeSceneController:Finish()
 
 	MakeBackgroundEffect()
 	self:ResetView()
+end
+
+function SkillTreeSceneController.KnitInit()
+	CursorController = Knit.GetController("CursorController")
 end
 
 return SkillTreeSceneController

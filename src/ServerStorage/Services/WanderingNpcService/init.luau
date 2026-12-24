@@ -51,17 +51,6 @@ local function ApplySkinColor(Mob: Model)
 	BodyColors.Parent = Mob
 end
 
-local function ApplyEyeColor(Mob: Model)
-	local Eyes = Mob:FindFirstChild("EyesFace", true)
-	if Eyes and Eyes:IsA("Decal") then
-		Eyes.Color3 = Color3.fromRGB(
-			RandomSpawns:NextInteger(0, 255),
-			RandomSpawns:NextInteger(0, 255),
-			RandomSpawns:NextInteger(0, 255)
-		)
-	end
-end
-
 local function ApplyHairColor(Hair: Instance)
 	local Color = OutfitConfig.PickHairColor(RandomSpawns)
 	for _, Part: MeshPart in Hair:QueryDescendants("MeshPart") do
@@ -117,9 +106,12 @@ function WanderingNpcService:CreateNpc(MobName: string, Config: string?, Gender:
 
 	local Sex = Gender or "Male"
 	Mob:SetAttribute("Gender", Sex)
-	ApplySkinColor(Mob)
-	ApplyEyeColor(Mob)
-	ApplyHairColor(MobService:LoadRandomHair(Mob, GetHairStyle(Sex)))
+	-- A skin already has its own face and hair.
+	if not Mob:GetAttribute("Skin") then
+		ApplySkinColor(Mob)
+		MobService:PaintFace(Mob)
+		ApplyHairColor(MobService:LoadRandomHair(Mob, GetHairStyle(Sex)))
+	end
 
 	Mob:SetAttribute("HideName", true)
 	CharacterService:SetNpcCollisionGroup(Mob)
@@ -207,6 +199,25 @@ function WanderingNpcService:SpawnVillager(VillageName: string, Folk: Villages.F
 	end)
 
 	AIService:AddAI(Npc, Folk.Runner, Folk.Config)
+
+	return Npc
+end
+
+-- A ronin of the village that camps at Frame instead of walking its streets (the Guard runner), and does
+-- not come back once it is gone.
+function WanderingNpcService:SpawnCamper(VillageName: string, Frame: CFrame): Model?
+	local Village = Villages[VillageName]
+	local Ronins = Village and Village.Ronins
+	local Npc = if Ronins then CreateVillageNpc(VillageName, Ronins.Mobs, Ronins.Config, "Male") else nil
+	if not Ronins or not Npc then
+		return nil
+	end
+
+	Npc:SetAttribute("GuardRole", "Camp")
+	ApplyOutfitSeed(Npc)
+	Npc:PivotTo(Frame)
+	Npc.Parent = workspace.Entity
+	AIService:AddAI(Npc, Ronins.Runner, Ronins.Config)
 
 	return Npc
 end

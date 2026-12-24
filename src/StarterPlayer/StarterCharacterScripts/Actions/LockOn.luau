@@ -18,6 +18,8 @@ local Connections = Collector.new()
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local DeviceController = Knit.GetController("DeviceController")
 local CameraController = Knit.GetController("CameraController")
+local CursorController = Knit.GetController("CursorController")
+local GuardFacingController = Knit.GetController("GuardFacingController")
 local IntroCutsceneController = Knit.GetController("IntroCutsceneController")
 
 local function getClosestEnemy(): (Model?, { Model })
@@ -73,6 +75,10 @@ local STICK_REARM = 0.3
 local MouseSwipe = 0
 local StickArmed = true
 local LastSwitch = 0
+
+-- The enemy the guard last sent the lock to. It goes to each one only once, so the player can still
+-- switch away by hand with the guard up.
+local GuardTarget: Model? = nil
 
 local function GetSensitivity(Key: string): number
 	local Value = SettingsConfig.Read(Player, Key)
@@ -137,20 +143,49 @@ local function FindTargetToward(Direction: number): Model?
 	return ClosestEnemy
 end
 
+local function LockTo(Target: Model)
+	LastSwitch = os.clock()
+	local PreviousZoom = CombatZoomDistance
+	Unlock()
+	LockOn.callback(Enum.UserInputState.Begin, nil, Target, PreviousZoom)
+end
+
 local function SwitchTarget(Direction: number)
 	if os.clock() - LastSwitch < SWITCH_COOLDOWN then
 		return
 	end
 
 	local Target = FindTargetToward(Direction)
-	if not Target then
+	if Target then
+		LockTo(Target)
+	end
+end
+
+-- With the guard up, the lock follows the fight: it goes to whoever is about to strike the player.
+local function UpdateGuardSwitch()
+	local Striker = GuardFacingController:GetTarget(Character)
+	if Striker == GuardTarget then
 		return
 	end
 
-	LastSwitch = os.clock()
-	local PreviousZoom = CombatZoomDistance
-	Unlock()
-	LockOn.callback(Enum.UserInputState.Begin, nil, Target, PreviousZoom)
+	GuardTarget = Striker
+	if Striker and Striker ~= enemyLocked and Striker.PrimaryPart then
+		MouseSwipe = 0
+		LockTo(Striker)
+	end
+end
+
+-- Moves the camera around the player instead of straight through them when the target is behind.
+local function OrbitToward(Center: Vector3, From: Vector3, To: Vector3, Alpha: number): Vector3
+	local Start, Goal = From - Center, To - Center
+	local StartAngle, GoalAngle = math.atan2(Start.X, Start.Z), math.atan2(Goal.X, Goal.Z)
+	local Turn = math.atan2(math.sin(GoalAngle - StartAngle), math.cos(GoalAngle - StartAngle))
+	local StartRadius, GoalRadius = Vector2.new(Start.X, Start.Z).Magnitude, Vector2.new(Goal.X, Goal.Z).Magnitude
+
+	local Angle = StartAngle + Turn * Alpha
+	local Radius = StartRadius + (GoalRadius - StartRadius) * Alpha
+	local Height = Start.Y + (Goal.Y - Start.Y) * Alpha
+	return Center + Vector3.new(math.sin(Angle) * Radius, Height, math.cos(Angle) * Radius)
 end
 
 -- Mouse movement adds up and fades quickly, so only a flick switches, not a slow look around.
@@ -191,7 +226,7 @@ Unlock = function()
 	UserInputService.MouseBehavior = if PreviousMouseLocked
 		then Enum.MouseBehavior.LockCenter
 		else Enum.MouseBehavior.Default
-	UserInputService.MouseIconEnabled = PreviousMouseIconEnabled
+	CursorController:SetEnabled(PreviousMouseIconEnabled)
 	if PreviousAutoRotate ~= nil then
 		if not HorseConfig.IsMounted(Character) then
 			Humanoid.AutoRotate = PreviousAutoRotate
@@ -272,7 +307,7 @@ LockOn.callback = function(
 				PreviousAutoRotate = Humanoid.AutoRotate
 				Humanoid.AutoRotate = false
 			end
-			PreviousMouseIconEnabled = UserInputService.MouseIconEnabled
+			PreviousMouseIconEnabled = CursorController:IsEnabled()
 			PreviousMouseLocked = Player:GetAttribute("MouseLocked")
 			SmoothedCameraPosition = Camera.CFrame.Position
 			SmoothedFocus = Camera.Focus.Position
@@ -315,7 +350,7 @@ LockOn.callback = function(
 			Player:SetAttribute("MouseLocked", false)
 
 			Camera.CameraType = Enum.CameraType.Scriptable
-			UserInputService.MouseIconEnabled = false
+			CursorController:SetEnabled(false)
 
 			RunService:BindToRenderStep(
 				"LockCameraRenderStep",
@@ -347,6 +382,7 @@ LockOn.callback = function(
 					else
 						MouseSwipe = 0
 					end
+					UpdateGuardSwitch()
 					if not enemyLocked or not enemyLocked.PrimaryPart then
 						return
 					end
@@ -354,7 +390,7 @@ LockOn.callback = function(
 					UserInputService.MouseBehavior = if MouseUnlocked
 						then Enum.MouseBehavior.Default
 						else Enum.MouseBehavior.LockCenter
-					UserInputService.MouseIconEnabled = MouseUnlocked
+					CursorController:SetEnabled(MouseUnlocked)
 
 					local PlayerFocus = RootPart.Position + Vector3.new(0, 1.2, 0)
 					local EnemyFocus = enemyLocked.PrimaryPart.Position + Vector3.new(0, 1, 0)
@@ -380,7 +416,7 @@ LockOn.callback = function(
 					DesiredPosition = CameraController:GetCollisionSafePosition(PlayerFocus, DesiredPosition)
 					SmoothedCameraPosition = CameraController:GetCollisionSafePosition(
 						PlayerFocus,
-						SmoothedCameraPosition:Lerp(DesiredPosition, Alpha)
+						OrbitToward(PlayerFocus, SmoothedCameraPosition, DesiredPosition, Alpha)
 					)
 					SmoothedFocus = SmoothedFocus:Lerp(PlayerFocus:Lerp(EnemyFocus, 0.45), Alpha)
 					if (SmoothedFocus - SmoothedCameraPosition).Magnitude > 0.001 then
@@ -405,10 +441,11 @@ LockOn.callback = function(
 						and not RootPart:FindFirstChild("HeavyDeflectRotation")
 						and not Character:GetAttribute("Climbing")
 					then
+						local GuardDirection = GuardFacingController:GetDirection(Character)
 						Humanoid.AutoRotate = false
 						RootPart.CFrame = RootPart.CFrame:Lerp(
-							CFrame.lookAt(RootPart.Position, RootPart.Position + FlatDirection),
-							1 - math.exp(-15 * math.max(dt, 0))
+							CFrame.lookAt(RootPart.Position, RootPart.Position + (GuardDirection or FlatDirection)),
+							1 - math.exp(-(if GuardDirection then 32 else 15) * math.max(dt, 0))
 						)
 					end
 				end

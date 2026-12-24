@@ -78,6 +78,7 @@ local LineRadius = 60
 local GreetRadius = 12
 local GreetChance = 0.3
 local FaceSeconds = 0.2
+local MovingSpeed = 2
 local AfterEngageChatDelay = 15
 local Blockers = { "Died", "Ragdoll", "Downed", "InCombat", "Running" }
 
@@ -308,8 +309,13 @@ local function IsFree(Npc: Model): boolean
 	return true
 end
 
+-- One camping by the village (RoninCampService) greets nobody and has no friends in it.
+local function IsLoner(Npc: Model): boolean
+	return Npc:GetAttribute("GuardRole") == "Camp"
+end
+
 local function CanChat(Npc: Model, Member: Member, Now: number): boolean
-	return Member.Partner == nil and not Member.Engaged and Now >= Member.NextChat and IsFree(Npc)
+	return not IsLoner(Npc) and Member.Partner == nil and not Member.Engaged and Now >= Member.NextChat and IsFree(Npc)
 end
 
 -- True when a player who can see the NPC is close enough to hear it.
@@ -538,7 +544,7 @@ end
 
 local function TryGreet(Npc: Model, Member: Member)
 	-- Sword in hand, it has other things on its mind.
-	if Member.Partner or Member.Engaged or Npc:GetAttribute("WeaponEquipped") or not IsFree(Npc)
+	if Member.Partner or Member.Engaged or IsLoner(Npc) or Npc:GetAttribute("WeaponEquipped") or not IsFree(Npc)
 		or Rolls:NextNumber() > GreetChance then
 		return
 	end
@@ -599,11 +605,22 @@ local function Tick()
 	task.delay(TickSeconds, Tick)
 end
 
--- Keeps every engaged NPC turned toward its focus as it moves.
+local function IsMoving(Npc: Model): boolean
+	local Root = Npc.PrimaryPart
+	local Velocity = if Root then Root.AssemblyLinearVelocity else Vector3.zero
+	return Vector2.new(Velocity.X, Velocity.Z).Magnitude > MovingSpeed
+end
+
+-- Keeps every engaged NPC turned toward its focus as it moves. One that is walking looks where it goes:
+-- held toward the focus, it would take every corner sideways or backward.
 local function FaceTick()
 	for Npc, Member in Members do
 		if Member.Engaged and Member.Focus and Member.Focus.Parent then
-			Face(Npc, Member.Focus:GetPivot().Position)
+			if IsMoving(Npc) then
+				StopFacing(Npc)
+			else
+				Face(Npc, Member.Focus:GetPivot().Position)
+			end
 		end
 	end
 

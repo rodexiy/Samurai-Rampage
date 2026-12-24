@@ -15,6 +15,10 @@ export type Ask = { Bubbles: { string }, Jobs: { string }? }
 export type Kind = {
 	Ask: { Ask },
 	Accept: { Line },
+	-- When the player comes back: how it is going, before the NPC knows.
+	Check: { Line },
+	-- When the player forgot what was asked.
+	Recall: { Line },
 	Hint: { Line },
 	Thanks: { Line },
 	-- When the favor failed (time ran out, someone else dealt with it).
@@ -72,6 +76,16 @@ local Favors: Favors = {
 				"Thank you. I will tell the household to set the pot on the fire.",
 				"You have a kind heart, {Sir}. I will be waiting here.",
 				{ Text = "Thank you, {Sir}. Not too small, mind; the guests have sharp eyes.", Jobs = { "cook" } },
+			},
+			Check = {
+				"Any luck with the fish, {Sir}?",
+				"{Sir}! About that {Item} I asked you for. Were they biting?",
+				"Back from the river, {Sir}? Did you catch what I need?",
+				"My pot is still empty, {Sir}. Did you get to fishing?",
+			},
+			Recall = {
+				"I asked you to catch {Count} {Item}, {Sir}.",
+				"Fish, {Sir}. {Count} {Item}, and I ask nothing more.",
 			},
 			Hint = {
 				"Cast where the water runs slow and deep, {Sir}. Fish like the shade under the banks.",
@@ -138,6 +152,16 @@ local Favors: Favors = {
 				"Bless you. I will clear a space by the door for the wood.",
 				"You have strong arms, {Sir}. I am grateful.",
 			},
+			Check = {
+				"How goes the wood, {Sir}?",
+				"{Sir}! Did you manage to cut that wood for me?",
+				"I kept a space clear for the wood, {Sir}. Do you have it?",
+				"And the logs I asked you for, {Sir}?",
+			},
+			Recall = {
+				"I asked you to cut {Count} {Item} for me, {Sir}.",
+				"Wood, {Sir}. {Count} {Item} will do.",
+			},
 			Hint = {
 				"Take an axe to any tree in the woods, {Sir}. Fell it, then cut the trunk into logs.",
 				"The forest outside the village is full of good timber. I need {Count} {Item}.",
@@ -199,6 +223,15 @@ local Favors: Favors = {
 				"Bless you. Please do not be long.",
 				"The gods will remember this, {Sir}, even if I am too poor to repay it.",
 			},
+			Check = {
+				"Do you have the bandages, {Sir}? Every hour counts.",
+				"{Sir}! Were you able to get the bandages?",
+				"We are still short of clean cloth, {Sir}. Any luck?",
+			},
+			Recall = {
+				"I asked you for {Count} {Item}, {Sir}. For the wounded.",
+				"Bandages, {Sir}. {Count} {Item}, as soon as you can.",
+			},
 			Hint = {
 				"Bandages are made from healing herbs, {Sir}. Two bundles of herbs make one.",
 				"Healing herbs grow wild in the grass outside the village. Gather them, then bind them.",
@@ -254,6 +287,15 @@ local Favors: Favors = {
 				"Thank you. I will sleep better knowing someone is after it.",
 				"Bring me no tail, {Sir}. Only tell me it is done.",
 			},
+			Check = {
+				"And the fox, {Sir}? Did you find it?",
+				"{Sir}! Is that fox dealt with? I counted the hens twice this morning.",
+				"I heard something by the coop last night, {Sir}. Is the fox still out there?",
+			},
+			Recall = {
+				"The fox that takes our hens, {Sir}. I asked you to hunt it down.",
+				"I asked you to kill a fox, {Sir}, before we have no hens left.",
+			},
 			Hint = {
 				"Foxes keep to the woods {Direction} of here, {Sir}. Go quietly; they hear well.",
 				"Any fox will do. They all smell of my hens to me.",
@@ -308,10 +350,20 @@ local Favors: Favors = {
 				"Thank you. I will bar the door until I hear he is gone.",
 				"May the gods guide your blade, {Sir}.",
 			},
+			Check = {
+				"What of the ronin, {Sir}? Is he gone?",
+				"You are in one piece, {Sir}! Did you face the ronin?",
+				"{Sir}, tell me the ronin will trouble us no more.",
+			},
+			Recall = {
+				"The ronin camped near the village, {Sir}. I asked you to drive him away.",
+				"I asked you to rid us of that ronin, {Sir}.",
+			},
 			Hint = {
 				"He was last seen {Direction} of here, near the edge of the village.",
 				"Look for a man with a long sword and no master's crest, {Sir}.",
 				"Whether he dies or runs, I do not care, {Sir}. Only that he goes.",
+				"Some ronin listen, {Sir}: to coin, or to what honor they have left. Others only to steel.",
 			},
 			Thanks = {
 				"He is gone? Then we can sleep with the doors unbarred tonight. Take this, {Sir}.",
@@ -361,6 +413,15 @@ local Favors: Favors = {
 				"Bless you. Sharp young eyes will find it sooner than mine.",
 				"I will wait here, {Sir}, in case it turns up on its own.",
 			},
+			Check = {
+				"Did you find my {Item}, {Sir}?",
+				"{Sir}! Any sign of my {Item}?",
+				"I looked everywhere again this morning, {Sir}. Did you have better luck?",
+			},
+			Recall = {
+				"I lost my {Item}, {Sir}. I asked you to look for it.",
+				"My {Item}, {Sir}. If you find it, bring it back to me.",
+			},
 			Hint = {
 				"I walked {Direction} of here before I noticed it was gone, {Sir}.",
 				"I set it down by some old jars, I think. Look near pots and vases.",
@@ -388,6 +449,15 @@ local Favors: Favors = {
 				"Thank you, {Sir}. Put it in {Recipient}'s own hands.",
 				"Follow the road {Direction}, {Sir}, and you will find {Recipient}.",
 				{ Text = "The seal is thin, {Sir}. I trust you not to read it.", Jobs = { "guard" } },
+			},
+			Check = {
+				"Did my letter reach {Recipient}, {Sir}?",
+				"{Sir}! What did {Recipient} say to my letter?",
+				"I keep thinking about that letter, {Sir}. Did you see {Recipient}?",
+			},
+			Recall = {
+				"I gave you a letter for {Recipient}, {Sir}.",
+				"The letter, {Sir}. It must reach {Recipient}.",
 			},
 			Hint = {
 				"{Recipient} is {Direction} of here, {Sir}. Anyone on the road can point the way.",

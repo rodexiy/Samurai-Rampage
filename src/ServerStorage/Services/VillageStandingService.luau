@@ -161,13 +161,14 @@ end
 
 -- Something happened at Scene: a village NPC it was done to or by, or a player's character. Player is
 -- who did it, if a player did. Those around know of it at once, the rest of the village once told.
--- Unrewarded deeds are talked about but earn no honor.
+-- Unrewarded deeds are talked about but earn no honor. With Witnesses, only they know of it at first.
 function VillageStandingService:RecordAt(
 	Kind: string,
 	Scene: Model,
 	Player: Player?,
 	Values: { [string]: string }?,
-	Unrewarded: boolean?
+	Unrewarded: boolean?,
+	Witnesses: { Model }?
 )
 	local Village = NpcChatterService:GetVillage(Scene) or self:GetVillageAt(Scene:GetPivot().Position)
 	if not Village then
@@ -177,7 +178,7 @@ function VillageStandingService:RecordAt(
 	local Given = Values or {}
 	local Last = LastDeeds[Village]
 	if IsRepeat(Last, Kind, Player, Given) then
-		NpcNewsService:Break(Last, Village, Scene)
+		NpcNewsService:Break(Last, Village, Scene, Witnesses)
 		return
 	end
 
@@ -192,7 +193,7 @@ function VillageStandingService:RecordAt(
 		Unrewarded = Unrewarded,
 	}
 	LastDeeds[Village] = Deed
-	NpcNewsService:Break(Deed, Village, Scene)
+	NpcNewsService:Break(Deed, Village, Scene, Witnesses)
 end
 
 function VillageStandingService.KnitInit()

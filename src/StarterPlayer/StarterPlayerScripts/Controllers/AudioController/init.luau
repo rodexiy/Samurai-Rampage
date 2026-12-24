@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 local Chain = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Chain)
 local Environment = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Environment)
+local Muffler = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Muffler)
 local Occluders = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Occluders)
 local SoundMirror = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.SoundMirror)
 
@@ -116,6 +117,11 @@ end
 -- Called by LayerController when an entity becomes hidden or visible for the local player.
 function AudioController:SetSourceVisible(Root: Instance, Visible: boolean)
 	SoundMirror.SetSourceVisible(Root, Visible)
+end
+
+-- Muffles everything that is playing until it is turned off again, to focus on something else.
+function AudioController:SetMuffled(Active: boolean)
+	Muffler.Set(Active)
 end
 
 function AudioController.KnitInit()

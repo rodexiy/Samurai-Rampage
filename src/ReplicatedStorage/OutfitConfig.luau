@@ -41,6 +41,21 @@ OutfitConfig.HairColors = {
 	{ Color = Color3.fromRGB(205, 200, 192), Weight = 1 },
 }
 
+-- Bright enough to be told apart from a few steps away, since the iris is small.
+OutfitConfig.EyeColors = {
+	Color3.fromRGB(116, 86, 17), -- brown
+	Color3.fromRGB(173, 132, 66), -- honey
+	Color3.fromRGB(171, 148, 58), -- gold
+	Color3.fromRGB(171, 72, 47), -- rust
+	Color3.fromRGB(171, 100, 100), -- faded red
+	Color3.fromRGB(131, 171, 93), -- green
+	Color3.fromRGB(92, 171, 142), -- jade
+	Color3.fromRGB(42, 143, 171), -- blue
+	Color3.fromRGB(96, 112, 176), -- indigo
+	Color3.fromRGB(171, 146, 168), -- lilac
+	Color3.fromRGB(150, 154, 160), -- grey
+}
+
 -- Each slot shuffles the dyes its own way, so the shirt and the trousers rarely match.
 local SlotOffsets: { [string]: number } = {
 	Torso = 1,
@@ -150,6 +165,10 @@ function OutfitConfig.PickHairColor(Picker: Random): Color3
 	end
 
 	return OutfitConfig.HairColors[1].Color
+end
+
+function OutfitConfig.PickEyeColor(Picker: Random): Color3
+	return OutfitConfig.EyeColors[Picker:NextInteger(1, #OutfitConfig.EyeColors)]
 end
 
 return OutfitConfig

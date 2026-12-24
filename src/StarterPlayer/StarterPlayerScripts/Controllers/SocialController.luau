@@ -17,6 +17,8 @@ local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 -- (a guard asking for their side) is the one focused, wherever the camera looks.
 -- Letting go (or pressing again, in toggle mode) pauses the conversation: focusing the same NPC again
 -- shortly after picks it up where it was. The server (NpcSocialService) runs the conversation itself.
+-- An NPC may hand over a letter: it opens on the screen (LetterController) and the talk waits for the
+-- player to put it down.
 local SocialController = Knit.CreateController({ Name = "SocialController" })
 local FocusChanged = Instance.new("BindableEvent")
 -- Fires with the NPC the player now talks to, or nil when the talk ends or pauses.
@@ -24,7 +26,8 @@ SocialController.FocusChanged = FocusChanged.Event
 
 type OptionInfo = { Id: string, Label: string }
 type FocusInfo = { Name: string, Title: string, Options: { OptionInfo }, Busy: boolean }
-type ChoiceResult = { Name: string, Title: string, Options: { OptionInfo } }
+type LetterInfo = { Recipient: string, Message: string, Signature: string }
+type ChoiceResult = { Name: string, Title: string, Options: { OptionInfo }, Letter: LetterInfo? }
 type Slot = { Keyboard: Enum.KeyCode, Gamepad: Enum.KeyCode }
 -- The talk with one NPC, kept while the player lets go and comes back.
 type Conversation = { Npc: Model, Options: { OptionInfo }, Busy: boolean, Picked: number? }
@@ -64,7 +67,7 @@ local BUSY_ATTRIBUTES = {
 	"Kicking",
 }
 -- These keep the player from talking to anyone but someone lying on the ground: right after a fight,
--- sword still in hand, is when they stand over the one they beat.
+-- sword still in hand, is when they stand over the one they beat. Not while others are still on them.
 local CALM_ATTRIBUTES = { "InCombat", "WeaponEquipped", "BowEquipped" }
 
 local Player = Players.LocalPlayer
@@ -73,6 +76,7 @@ local Talk = ControlBindings.Combat.Talk
 local CameraController
 local ControlHintsController
 local KeybindController
+local LetterController
 local NpcSocialService
 local NpcTalkController
 
@@ -88,11 +92,16 @@ local Header: Header? = nil
 -- Someone waiting for the player to talk to them: the talk hint points at them for a while.
 local Summoner: Model? = nil
 local SummonedUntil = 0
+-- The last one who called: a guard asking about the bow in the player's hands is answered with it still
+-- there. The server ends the talk once they have no more questions.
+local Asker: Model? = nil
 local Highlight: Highlight? = nil
 local TurnConnection: RBXScriptConnection? = nil
 local FocusRevision = 0
 -- Set while a focus request is on its way, so a held key and a calling NPC never start two at once.
 local Requesting = false
+-- While the player reads a letter of the talk.
+local Reading = false
 local Pinned: Model? = nil
 local PinnedUntil = 0
 local MouseSwipe = 0
@@ -101,7 +110,7 @@ local LastSwitch = 0
 local ShownPrompts: { [ProximityPrompt]: boolean } = {}
 
 local function CanTalk(Character: Model, Other: Model?): boolean
-	if Player:GetAttribute("InDialog") then
+	if Player:GetAttribute("InDialog") or (Player:GetAttribute("ReadingLetter") and not Reading) then
 		return false
 	end
 	for _, Attribute in BUSY_ATTRIBUTES do
@@ -111,13 +120,14 @@ local function CanTalk(Character: Model, Other: Model?): boolean
 	end
 
 	if Other and Other:GetAttribute("Downed") then
-		return true
+		return not Character:GetAttribute("UnderAttack")
 	end
 	if Character:FindFirstChildWhichIsA("Tool") then
 		return false
 	end
 	for _, Attribute in CALM_ATTRIBUTES do
-		if Character:GetAttribute(Attribute) then
+		local Answering = Attribute == "BowEquipped" and Other ~= nil and Other == Asker
+		if Character:GetAttribute(Attribute) and not Answering then
 			return false
 		end
 	end
@@ -208,7 +218,7 @@ end
 
 -- Draws the talk in its box. What was offered stays, dimmed, while the NPC answers.
 local function ShowTalk()
-	if not Header then
+	if not Header or Reading then
 		return
 	end
 
@@ -262,11 +272,35 @@ local function TurnToward(DeltaTime: number)
 	Root.CFrame = Root.CFrame:Lerp(Goal, math.min(1, DeltaTime * TURN_SPEED))
 end
 
+-- Opens the letter the NPC handed over. Nobody holds a key down to read, so the talk stays on by itself.
+local function ReadLetter(Letter: LetterInfo)
+	Reading = true
+	if LetterController:Read(Letter) then
+		Toggled = true
+		NpcTalkController:Hide()
+	else
+		Reading = false
+	end
+end
+
+-- The letter is put down, and the NPC wants to know what it said.
+local function OnLetterClosed()
+	if not Reading then
+		return
+	end
+
+	Reading = false
+	if Focused then
+		ShowTalk()
+		NpcSocialService:PutDownLetter()
+	end
+end
+
 -- The reply is kept even if the player lets go before it comes, for when they hold again.
 local function ChooseOption(Index: number)
 	local Chat = Current
 	local Option = Chat and Chat.Options[Index]
-	if not Chat or not Option or Chat.Busy or Focused ~= Chat.Npc then
+	if not Chat or not Option or Chat.Busy or Reading or Focused ~= Chat.Npc then
 		return
 	end
 
@@ -286,13 +320,17 @@ local function ChooseOption(Index: number)
 			SetHeader(Result.Name, Result.Title)
 		end
 		if Focused == Chat.Npc then
+			if Result and Result.Letter then
+				ReadLetter(Result.Letter)
+			end
 			ShowTalk()
 		end
 	end)
 end
 
 local function OnOption(_: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
-	if not Focused then
+	-- The button that puts a letter down is also one of the options'.
+	if not Focused or (Reading and Input.KeyCode == Enum.KeyCode.ButtonB) then
 		return Enum.ContextActionResult.Pass
 	end
 
@@ -320,6 +358,9 @@ local function StopFocus(Mode: StopMode)
 	end
 	if Was then
 		FocusChanged:Fire(nil)
+	end
+	if Reading then
+		LetterController:Close()
 	end
 
 	ContextActionService:UnbindAction(OPTION_ACTION)
@@ -484,7 +525,7 @@ end
 
 -- The focus moves to the next one on that side; the talk with the one before is kept for a while.
 local function SwitchTalker(Direction: number)
-	if not Focused or not Holding or os.clock() - LastSwitch < SWITCH_COOLDOWN then
+	if not Focused or not Holding or Reading or os.clock() - LastSwitch < SWITCH_COOLDOWN then
 		return
 	end
 
@@ -568,10 +609,17 @@ local function OnFocusInput(_: string, State: Enum.UserInputState, Input: InputO
 	end
 
 	if State == Enum.UserInputState.Begin then
-		-- In toggle mode, the second press lets go.
+		-- In toggle mode, the second press lets go; in hold mode, a talk a letter kept on is held again.
 		if Toggled and Holding then
 			PressTaken = true
-			LetGo()
+			if Reading then
+				return Enum.ContextActionResult.Sink
+			elseif IsToggleMode(IsGamepadInput(Input.UserInputType)) then
+				LetGo()
+			else
+				Toggled = false
+				ShowTalk()
+			end
 			return Enum.ContextActionResult.Sink
 		end
 
@@ -656,6 +704,7 @@ function SocialController.KnitInit()
 	CameraController = Knit.GetController("CameraController")
 	ControlHintsController = Knit.GetController("ControlHintsController")
 	KeybindController = Knit.GetController("KeybindController")
+	LetterController = Knit.GetController("LetterController")
 	NpcSocialService = Knit.GetService("NpcSocialService")
 	NpcTalkController = Knit.GetController("NpcTalkController")
 end
@@ -672,6 +721,7 @@ function SocialController.KnitStart()
 
 	NpcTalkController.Chosen:Connect(ChooseOption)
 	NpcTalkController.Left:Connect(LetGo)
+	LetterController.Closed:Connect(OnLetterClosed)
 	BindFocus()
 	KeybindController.Changed:Connect(BindFocus)
 	RefreshHoldLabels()
@@ -690,6 +740,7 @@ function SocialController.KnitStart()
 		if not Npc then
 			return
 		end
+		Asker = Npc
 
 		-- Already talking to them: the talk moves on to what they want now.
 		if Focused == Npc and Current and not Current.Busy then

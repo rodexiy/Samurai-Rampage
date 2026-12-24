@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -133,6 +134,28 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 	return Target
 end
 
+-- Puts the target on the tagged model while it exists on this client. The server's positions come late, so
+-- they only serve while the model is too far away to be streamed in.
+local function FollowTagged(Target: BillboardGui, Tag: string)
+	local function Attach(Model: Instance)
+		Target.Adornee = (Model :: Model).PrimaryPart or Model :: Model
+	end
+
+	local Added = CollectionService:GetInstanceAddedSignal(Tag):Connect(Attach)
+	local Removed = CollectionService:GetInstanceRemovedSignal(Tag):Connect(function()
+		Target.Adornee = nil
+	end)
+	Target.Destroying:Once(function()
+		Added:Disconnect()
+		Removed:Disconnect()
+	end)
+
+	local Model = CollectionService:GetTagged(Tag)[1]
+	if Model then
+		Attach(Model)
+	end
+end
+
 function QuestTargetController:CreateTargetAtPosition(Title: string, Position: Vector3, Options: any)
 	local TargetPart = Instance.new("Part")
 	TargetPart.Name = Title .. "Target"
@@ -149,6 +172,9 @@ function QuestTargetController:CreateTargetAtPosition(Title: string, Position: V
 
 	if Target then
 		Target:SetAttribute("DestroyParentOnRemove", true)
+		if typeof(Options) == "table" and typeof(Options.FollowTag) == "string" then
+			FollowTagged(Target, Options.FollowTag)
+		end
 	end
 end
 

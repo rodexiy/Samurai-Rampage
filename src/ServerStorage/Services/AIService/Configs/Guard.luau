@@ -1,7 +1,14 @@
 return {
+	-- The men of the watch (ServerAssets.Mobs.CustomSkins), each with his own face, hair and uniform.
+	Skin = {
+		"MibuGuard1", "MibuGuard2", "MibuGuard3", "MibuGuard4", "MibuGuard5",
+		"MibuGuard6", "MibuGuard7", "MibuGuard8", "MibuGuard9", "MibuGuard10",
+	},
 	Lifes = {
 		["1"] = {
 			AttackDistance = 6,
+			-- The watch steps up fast when a fight drags on (PressureConfigs).
+			Pressure = "Guard",
 			TargetOffset = 3,
 			DetectionDistance = 25,
 			MaintainDistance = 45,
@@ -38,6 +45,7 @@ return {
 		SearchSeconds = 20,
 	},
 
+	-- The clothes are for a place without the skins above, where a guard is a villager in uniform.
 	Equipment = {
 		Weapon = { "BasicKatana" },
 		Head = { "None", "None", "None", "PoliceHat" },

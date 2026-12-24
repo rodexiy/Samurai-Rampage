@@ -32,7 +32,7 @@ local MouseDelta = Vector2.zero
 local MoveStick, LookStick = Vector2.zero, Vector2.zero
 local TriggerUp, TriggerDown = 0, 0
 local Looking = false
-local Pointer
+local CursorController, Pointer
 
 type CameraState = {
 	Realm: Model,
@@ -106,7 +106,7 @@ function RealmFreecamController:Stop()
 		Previous.Camera.CameraType = Previous.CameraType
 	end
 	UserInputService.MouseBehavior = Previous.MouseBehavior
-	UserInputService.MouseIconEnabled = Previous.MouseIconEnabled
+	CursorController:SetEnabled(Previous.MouseIconEnabled)
 	Mouse.Icon = Previous.MouseIcon
 	Stopped:Fire()
 end
@@ -227,7 +227,7 @@ local function Step(DeltaTime: number)
 	Current.Camera.CFrame = CFrame.new(Current.Position) * Frame
 	Current.Camera.Focus = Current.Camera.CFrame * CFrame.new(0, 0, -32)
 	UserInputService.MouseBehavior = if Looking then Enum.MouseBehavior.LockCurrentPosition else Enum.MouseBehavior.Default
-	UserInputService.MouseIconEnabled = true
+	CursorController:SetEnabled(true)
 	Mouse.Icon = ""
 end
 
@@ -267,7 +267,7 @@ function RealmFreecamController:Start(Realm: Model): boolean
 		Realm = Realm, Character = Character, Camera = Camera,
 		CameraType = Camera.CameraType, Subject = Camera.CameraSubject,
 		Frame = Camera.CFrame, Focus = Camera.Focus, FieldOfView = CameraController:GetBaseFieldOfView(Camera),
-		MouseBehavior = UserInputService.MouseBehavior, MouseIconEnabled = UserInputService.MouseIconEnabled,
+		MouseBehavior = UserInputService.MouseBehavior, MouseIconEnabled = CursorController:IsEnabled(),
 		MouseIcon = Mouse.Icon,
 		Cutscene = Character:GetAttribute("CameraCutscene"), Controls = Controls,
 		ControlsEnabled = Controls.controlsEnabled ~= false,
@@ -279,7 +279,7 @@ function RealmFreecamController:Start(Realm: Model): boolean
 	Character:SetAttribute("CameraCutscene", true)
 	Camera.CameraType = Enum.CameraType.Scriptable
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	UserInputService.MouseIconEnabled = true
+	CursorController:SetEnabled(true)
 	Mouse.Icon = ""
 	self:FocusPlayer()
 
@@ -294,6 +294,7 @@ function RealmFreecamController:Start(Realm: Model): boolean
 end
 
 function RealmFreecamController.KnitInit()
+	CursorController = Knit.GetController("CursorController")
 	Pointer = Knit.GetController("RealmPointerController")
 end
 

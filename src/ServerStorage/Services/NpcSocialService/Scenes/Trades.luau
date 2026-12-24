@@ -3,22 +3,19 @@ local ServerStorage = game:GetService("ServerStorage")
 local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialogue)
 
 -- Every trade of the village feels like itself: the NPC talks about what it is working on, teaches
--- the player the craft in a few steps (real details of the trade, told in the NPC's own voice), lets
--- them lend a hand (carefully, quickly or showing off) for a gift that fits the trade, and remembers
--- how it went. NPCs at work also start scenes of their own (a smith asking the player to judge a blade,
--- a weaver unsure between two colors, the teahouse maid offering tea...), which they bring up again later.
+-- the player the craft in a few steps (real details of the trade, told in the NPC's own voice) and
+-- later asks for the lesson back. NPCs at work also start scenes of their own (a smith asking the player
+-- to judge a blade, a weaver unsure between two colors, the teahouse maid offering tea...), which they
+-- bring up again later.
 --
 -- Most lines are built from two parts: a lead in the NPC's own nature ("Watch." for a stoic one, "M-me,
 -- teach?" for a timid one) and what its trade has to say (Crafts below), one bubble each.
 --
 -- Flags it leaves (per NPC and player):
---   TR_Taught         it taught the player the basics: a second lesson opens, lending a hand goes "as I
---                     showed you", and it may later ask the player to recite the lesson.
+--   TR_Taught         it taught the player the basics: a second lesson opens, and it may later ask the
+--                     player to recite the lesson.
 --   TR_LessonRecent   a lesson just ended: the next one waits.
 --   TR_Mocked         the player mocked the trade: the next lesson starts grudgingly.
---   TR_Helped         the player lent a hand lately: no more help (and gifts) for a while.
---   TR_Tried          the player lent a hand once; then TR_Knack (did well: "you've got the knack now",
---                     it asks for help again) or TR_Clumsy (made a mess: it teases them about it).
 --   TR_Callback       one of its own scenes left something to bring up ("the indigo you chose sold!"),
 --                     with the flag of what the player chose; told once when asked about its trade.
 
@@ -37,11 +34,10 @@ local function During(When: Dialogue.Condition, ...: string): Variant
 end
 
 -- What each trade has to say. Each field is a list of variants, each variant one to three bubbles (or
--- a Variant, for some moment only). Gift is what it gives for careful help.
+-- a Variant, for some moment only).
 local Crafts: { Craft } = {
 	{
 		Jobs = { "rice farmer" },
-		Gift = "Rice",
 		Now = {
 			During({ Season = { "Spring" } }, "Soaking the seed rice in the stream. It has to drink before it sprouts."),
 			During({ Season = { "Spring", "Summer" } }, "Transplanting. Bent double from dawn, row after row, singing so we don't weep."),
@@ -78,19 +74,9 @@ local Crafts: { Craft } = {
 			{ "My grandfather lived through the famine years. The rice rotted standing in a cold summer.", "He said: never trust one good year. Keep seed rice back, even if the children cry for it." },
 		},
 		Recall = { "Soak the seed, sow a nursery bed, then transplant in rows.", "Listen to the frogs before planting." },
-		Task = {
-			{ "Help me carry these seedling bundles to the far paddy. Mind the dikes, they're slick." },
-			{ "The water gate is choked with weeds. Help me clear it before the paddy dries." },
-		},
-		Careful = { { "Every bundle there and not a seedling bruised. You walked the dike like a heron." } },
-		Quick = { { "You ran the dikes! Two bundles fell in the mud, but the rest got there. Here, for your trouble." } },
-		Mess = { { "You slipped off the dike flat into the paddy. The frogs are still laughing.", "And you flattened a row. I'll replant it. ...Go and wash, {Sir}." } },
-		Again = { { "The water gate's choked again. Same as before?" } },
-		Tease = { { "The swordsman who fell in my paddy! The frogs still ask after you." } },
 	},
 	{
 		Jobs = { "carpenter" },
-		Gift = "Wood",
 		Now = {
 			{ "Fitting a new beam on the temple roof. Not one nail in it." },
 			{ "Planing cypress. Smell that? Hinoki. Better than incense." },
@@ -122,16 +108,9 @@ local Crafts: { Craft } = {
 			{ "My master rebuilt the shrine after the great fire. Took him six years.", "He made me sharpen chisels a whole year before I touched wood. I hated him. Now I thank him." },
 		},
 		Recall = { "Snap the ink line, cut to it, no nails.", "The north side of the tree faces north." },
-		Task = { { "Hold this beam steady while I tap the joint home. Don't let it drift." } },
-		Careful = { { "Didn't move a hair. Clean fit. You've the patience for this work." } },
-		Quick = { { "You shoved it in before I'd lined it up! ...It went, though. Lucky. Here." } },
-		Mess = { { "You swung the mallet like a sword. Split the tenon clean in two.", "That was a good piece of cypress, {Sir}. Was." } },
-		Again = { { "Beam needs holding again. You've a steady grip, as I recall." } },
-		Tease = { { "Ah, the one who split my tenon! I kept the halves. Made a fine stool." } },
 	},
 	{
 		Jobs = { "fisherman" },
-		Gift = "Fish",
 		Now = {
 			{ "Mending nets. The river eats them faster than I can tie them." },
 			{ "Setting eel traps along the bank. Bamboo tubes. The eels think they're a home." },
@@ -164,16 +143,9 @@ local Crafts: { Craft } = {
 			{ "My uncle taught me the river. One spring the snowmelt came all at once.", "He pushed me onto the bank and the water took his boat. I still fish his pools." },
 		},
 		Recall = { "Same size knots, cast from the hip.", "The big carp rest in the slow, dark pools." },
-		Task = { { "Hold the other end of this net while I find the tear. Taut, not too tight." } },
-		Careful = { { "Taut as a koto string. Found three tears, thanks to you." } },
-		Quick = { { "You yanked it so hard you found the tears for me. Made two new ones too. Here." } },
-		Mess = { { "You tangled yourself in it like a carp. I had to cut you out.", "That's an evening of knots you owe me, {Sir}." } },
-		Again = { { "Another torn net. You held it well last time. Same again?" } },
-		Tease = { { "Ha! The biggest carp I ever netted. Two swords and all." } },
 	},
 	{
 		Jobs = { "blacksmith" },
-		Gift = "Coin",
 		Now = {
 			{ "Drawing out a hoe blade. Farm tools pay for the rice; swords pay for the pride." },
 			{ "Folding steel. Heat, hammer, fold, again. Till my arms forget they're arms." },
@@ -205,16 +177,9 @@ local Crafts: { Craft } = {
 			{ "My master forged for a lord's house before it fell. Then he made plough blades till he died.", "He said the plough was the better work. It feeds people. I didn't understand then." },
 		},
 		Recall = { "Fold to drive out the slag; clay thick on the spine.", "Judge the heat by eye, in the dark." },
-		Task = { { "Work the bellows for me. Steady push, steady pull. The fire must breathe evenly." } },
-		Careful = { { "Even as a sleeping ox. The color held the whole time. Good." } },
-		Quick = { { "You pumped it like a madman! Nearly burned the steel, but it came out. Take this." } },
-		Mess = { { "You blew sparks into my eyebrows and the charcoal across the floor.", "I smell burnt hair, {Sir}. Mine." } },
-		Again = { { "The bellows want a steady arm again. You've done it before." } },
-		Tease = { { "My eyebrows grew back, {Sir}. No thanks to you." } },
 	},
 	{
 		Jobs = { "tofu maker" },
-		Gift = "Rice",
 		Now = {
 			{ "Grinding soybeans. Up before the rooster, like every day of my life." },
 			{ "Pressing tofu. Gently, or it weeps." },
@@ -244,16 +209,9 @@ local Crafts: { Craft } = {
 			{ "My mother made tofu here before me. She'd hum to the curds. Said they set better.", "I laughed at her. Now I hum too. ...Don't tell anyone that either." },
 		},
 		Recall = { "Grind, boil, strain, a few drops of nigari.", "Cut it under water, never in the air." },
-		Task = { { "Turn the millstone for me. Slow and even, and keep the water trickling in." } },
-		Careful = { { "Smooth as silk, that mash. My arms thank you, {Sir}." } },
-		Quick = { { "You spun it so fast the mash came out lumpy. It'll do for okara. Here." } },
-		Mess = { { "You knocked the whole box into the water tub. Tofu everywhere.", "The neighborhood cats will love you, {Sir}." } },
-		Again = { { "The millstone again, if you're willing. You turned it well last time." } },
-		Tease = { { "The cats still wait by my door for you, {Sir}. You fed them so well." } },
 	},
 	{
 		Jobs = { "silk farmer" },
-		Gift = "Berry",
 		Now = {
 			{ "Picking mulberry leaves. The worms eat day and night. You can hear them chewing." },
 			{ "Sorting cocoons. The white ones fetch the best price." },
@@ -285,16 +243,9 @@ local Crafts: { Craft } = {
 			{ "Two years ago a sickness went through the sheds. White, hard worms. All dead.", "Mother burned the trays and prayed at the shrine for a month. Then we began again." },
 		},
 		Recall = { "Fresh mulberry, five times a day, and keep it quiet.", "Four sleeps, then they spin." },
-		Task = { { "Help me carry mulberry branches to the shed. Shake the dew off first. Wet leaves sicken them." } },
-		Careful = { { "Every leaf dry, not one bruised. The worms are singing for you." } },
-		Quick = { { "Fast! A few wet ones, but I'll dry them by the brazier. Here." } },
-		Mess = { { "You marched into the shed shouting about how quiet it was.", "Half a tray stopped eating. They're sulking at you, {Sir}." } },
-		Again = { { "Mulberry branches again. The worms remember you, I swear." } },
-		Tease = { { "The worms still sulk when they hear a sword rattle, {Sir}." } },
 	},
 	{
 		Jobs = { "sake brewer" },
-		Gift = "Rice",
 		Now = {
 			{ "Washing polished rice. Every grain, till the water runs clear." },
 			During({ Season = { "Autumn", "Winter" } }, "Stirring the starter tank. Winter is for brewing; in summer the rice spoils."),
@@ -326,16 +277,9 @@ local Crafts: { Craft } = {
 			{ "Our old master brewer could taste which well the water came from.", "When he died we found a batch he'd set aside for his own funeral. Best sake I ever drank." },
 		},
 		Recall = { "Koji first, then the mash in three steps.", "Brew in winter, and no natto in the brewery." },
-		Task = { { "Help me haul these sacks of polished rice in. Off the floor, keep them dry." } },
-		Careful = { { "Not a grain spilled, and dry as a temple bell. Good hands." } },
-		Quick = { { "You hauled it in at a run! A sack split, but the sparrows needed feeding. Here." } },
-		Mess = { { "You knocked the koji tray off the shelf. Spores everywhere.", "If my next batch tastes of your sandals, {Sir}, I'll know why." } },
-		Again = { { "More rice to haul, if your back's willing." } },
-		Tease = { { "The batch after you spilled the koji? Tasted of feet. I named it after you." } },
 	},
 	{
 		Jobs = { "charcoal burner" },
-		Gift = "Wood",
 		Now = {
 			{ "Stacking oak for the kiln. Charcoal for the smith, the teahouse, the lord's braziers." },
 			{ "Watching the smoke. White means wet wood, blue means close, clear means seal it." },
@@ -367,16 +311,9 @@ local Crafts: { Craft } = {
 			{ "My father died up here. Fell asleep with the kiln open, and the smoke took him.", "I never sleep with my back to the kiln. Never." },
 		},
 		Recall = { "A slow burn, starved of air; read the smoke.", "Seal it when the smoke runs clear." },
-		Task = { { "Help me carry charcoal down to the cart. It's light, but it breaks if you drop it." } },
-		Careful = { { "Not a piece cracked. The smith pays for whole pieces. You've earned something." } },
-		Quick = { { "Down the hill like a boar! Half of it broken. Well, the teahouse takes small pieces. Here." } },
-		Mess = { { "You juggled them. Charcoal does not juggle, {Sir}.", "You're blacker than my kiln. The village children will run." } },
-		Again = { { "Charcoal for the cart again, if your back's up to it." } },
-		Tease = { { "The charcoal juggler! Your face stayed black for three days, they say." } },
 	},
 	{
 		Jobs = { "peddler" },
-		Gift = "Apple",
 		Now = {
 			{ "Restocking my box: needles, combs, hairpins, charms, and medicine from the north." },
 			{ "Counting Tetsu. The road is long and the margins are thin." },
@@ -408,16 +345,9 @@ local Crafts: { Craft } = {
 			{ "I started as a carrier for an old medicine seller. He knew every village on three roads.", "He died in a snowed-in pass. I walk his route now, with his box." },
 		},
 		Recall = { "Sell the road, and remember every name.", "Leave one thing unsold." },
-		Task = { { "Help me repack my box. Heavy things low, breakables wrapped, charms on top for show." } },
-		Careful = { { "Neat as a shrine offering! Nothing will rattle for a week." } },
-		Quick = { { "Thrown in like a thief's loot! But it shuts. I'll sort it on the road. Here." } },
-		Mess = { { "You dropped the box. Hairpins in the ditch, and a charm against foxes... in a fox hole.", "That's bad luck, {Sir}. For the fox, I hope." } },
-		Again = { { "My box needs packing again. Your hands were tidy last time." } },
-		Tease = { { "I'm still finding hairpins in that ditch, {Sir}." } },
 	},
 	{
 		Jobs = { "cooper" },
-		Gift = "Wood",
 		Now = {
 			{ "Shaving cedar staves for a sake cask. The brewery wants twenty by winter." },
 			{ "Plaiting bamboo hoops. They hold the barrel together, not glue." },
@@ -449,16 +379,9 @@ local Crafts: { Craft } = {
 			{ "My master made the tubs for the temple's sacred water. Not a drop lost in forty years.", "I made one for the shrine last spring. It leaked on the altar. I'll fix it if it kills me." },
 		},
 		Recall = { "Cedar staves, bamboo hoops, no glue.", "The wood swells and seals itself." },
-		Task = { { "Hold the staves in a ring while I slip the hoop over. All at once. Don't let one fall." } },
-		Careful = { { "Not one fell! A barrel on the first try. That's rare, {Sir}." } },
-		Quick = { { "You squeezed so hard it sprang together. And apart. Then together. Here." } },
-		Mess = { { "The staves burst out like a firework. One hit {Someone}'s dog.", "The dog's fine. My pride is not." } },
-		Again = { { "Staves need holding again, if your arms are free." } },
-		Tease = { { "{Someone}'s dog still runs when it sees you, {Sir}." } },
 	},
 	{
 		Jobs = { "sandal maker" },
-		Gift = "Coin",
 		Now = {
 			{ "Twisting straw for travel sandals. A traveler wears out a pair in three days." },
 			{ "Plaiting sandal thongs. A pair by lunch, if nobody talks to me." },
@@ -490,16 +413,9 @@ local Crafts: { Craft } = {
 			{ "My grandmother made sandals blind, by touch, till she was eighty.", "She said the straw tells you. I still don't hear it the way she did." },
 		},
 		Recall = { "Beat the straw wet, plait thick under the toes.", "Ankle ties for the road." },
-		Task = { { "Beat this straw for me. Wet it, lay it on the stone, mallet, turn, mallet." } },
-		Careful = { { "Soft as a cat's ear. That'll make sandals for a lord." } },
-		Quick = { { "You pounded it to bits! Enough left for a child's pair. Here." } },
-		Mess = { { "You beat the straw... and my toe. With the mallet.", "I'll be limping in my own sandals for a week, {Sir}." } },
-		Again = { { "Straw needs beating again. You did it soft as silk last time." } },
-		Tease = { { "My toe forgives you, {Sir}. My toenail doesn't." } },
 	},
 	{
 		Jobs = { "ferryman" },
-		Gift = "Fish",
 		Now = {
 			{ "Poling travelers across. The river changes its mood by the hour." },
 			{ "Caulking the boat with cedar bark and oil. She leaks like a basket." },
@@ -531,16 +447,9 @@ local Crafts: { Craft } = {
 			{ "My father ferried here, and his father. A lord's procession once crossed with us.", "Fourteen trips, all day, nobody allowed to look up. My father swore the lord sneezed." },
 		},
 		Recall = { "Pole off the bottom, lean upstream.", "Stay off the white water." },
-		Task = { { "Help me bail the boat. Scoop fast, she fills while we talk." } },
-		Careful = { { "Dry as a temple floor. She'll float a week now." } },
-		Quick = { { "You threw half the river over my head! Boat's empty, though. Here." } },
-		Mess = { { "You tipped her over. With you in her. And the bucket floated off.", "I fished you out first, then the bucket. Don't ask which was quicker." } },
-		Again = { { "She's filled up again. You bailed her well last time." } },
-		Tease = { { "The river remembers you, {Sir}. So does my bucket." } },
 	},
 	{
 		Jobs = { "porter" },
-		Gift = "Coin",
 		Now = {
 			{ "Resting between loads. Two baskets on a pole, the highway all day." },
 			{ "Waiting at the post station for the next load. And for my knees to stop shouting." },
@@ -571,16 +480,9 @@ local Crafts: { Craft } = {
 			{ "My brother carried with me. He fell on the ice at the pass three winters ago.", "I carry his share of loads to feed his children. So no, I don't rest much." },
 		},
 		Recall = { "The pole on the shoulder bone; bounce with it.", "Chant on the hills, change shoulders walking." },
-		Task = { { "Carry this basket to the end of the road for me. My shoulder's raw." } },
-		Careful = { { "Nothing broken, and you didn't even sweat. Here's your fair cut." } },
-		Quick = { { "Ran it there! A few eggs broke, but the merchant never counts. Here." } },
-		Mess = { { "You balanced it on one finger to show off. It went in the ditch.", "Those were the merchant's pickled plums, {Sir}. Were." } },
-		Again = { { "Another basket waiting. Are your shoulders up to it?" } },
-		Tease = { { "The ditch still smells of pickled plums, {Sir}. Everyone knows why." } },
 	},
 	{
 		Jobs = { "woodcutter" },
-		Gift = "Wood",
 		Now = {
 			{ "Felling cedar. The lord marks which trees we may cut; the rest are his." },
 			During({ Season = { "Autumn", "Winter" } }, "Splitting firewood for winter. Everyone wants it at once."),
@@ -612,16 +514,9 @@ local Crafts: { Craft } = {
 			{ "A cedar fell wrong once and pinned my uncle. Twelve of us lifted it with ropes.", "He walks with a stick now and tells everyone it was a bear." },
 		},
 		Recall = { "A notch on the side it falls, then cut from behind.", "Split along the grain and let the wedge work." },
-		Task = { { "Stack this split wood under the eaves. Bark up, so the rain runs off." } },
-		Careful = { { "Neat as a temple wall. It'll dry clean by the first snow." } },
-		Quick = { { "Thrown in a heap! It'll dry. Mostly. Here." } },
-		Mess = { { "You knocked the whole stack down on my axe handle. Snapped it.", "Now I need to carve a new handle. With what, {Sir}?" } },
-		Again = { { "More wood to stack. You built it neat as a wall last time." } },
-		Tease = { { "My new axe handle's fine, {Sir}. I carved your name in it. As a warning." } },
 	},
 	{
 		Jobs = { "potter" },
-		Gift = "Coin",
 		Now = {
 			{ "Throwing bowls on the wheel. Kick it with the foot, shape with the hands." },
 			{ "Waiting on the kiln. The firing takes two days, and I can't sleep through it." },
@@ -652,16 +547,9 @@ local Crafts: { Craft } = {
 			{ "My teacher threw his pots in the river when they weren't good enough. Most of them.", "I fished one out once. It's my best bowl, and he never knew." },
 		},
 		Recall = { "Wedge out the air, center before anything.", "Mend the crack with gold." },
-		Task = { { "Help me carry these unfired bowls to the kiln. They're dry, but fragile as eggshells." } },
-		Careful = { { "All of them, and not a crack. The kiln gods will be kind." } },
-		Quick = { { "You ran with them! Two cracked. I'll mend them with gold and charge double. Here." } },
-		Mess = { { "You stacked them in a tower to save trips. The tower fell.", "That was a week's work, {Sir}. Now it's shards for the garden path." } },
-		Again = { { "Bowls for the kiln again. Your hands were gentle as a nun's last time." } },
-		Tease = { { "My garden path is lovely now, {Sir}. Paved with my best bowls." } },
 	},
 	{
 		Jobs = { "umbrella maker" },
-		Gift = "Coin",
 		Now = {
 			{ "Gluing paper to bamboo ribs. Fifty ribs on a good umbrella." },
 			{ "Oiling umbrella paper. Persimmon juice, then oil, so the rain runs off." },
@@ -693,16 +581,9 @@ local Crafts: { Craft } = {
 			{ "My master made the long red umbrellas for a lord's procession.", "One blew away on the highway. He chased it a whole ri, and caught it. He still tells it." },
 		},
 		Recall = { "All the ribs from one pole; persimmon and oil on the paper.", "Burn the old umbrellas before they hop." },
-		Task = { { "Help me spread these umbrellas in the sun to dry. Open, in rows, careful with the paper." } },
-		Careful = { { "Not a single tear. Like a flower field! Good work." } },
-		Quick = { { "Fast! One got a thumb through it. I'll patch it. Here." } },
-		Mess = { { "You opened one with a flourish, like a fan dance. The wind took it.", "It's in the river now. Probably growing an eye as we speak." } },
-		Again = { { "Umbrellas to dry again. You laid them out like flowers last time." } },
-		Tease = { { "Seen a one-eyed umbrella hopping by the river, {Sir}? It's looking for you." } },
 	},
 	{
 		Jobs = { "lantern maker" },
-		Gift = "Coin",
 		Now = {
 			During({ Season = { "Summer" } }, "Pasting paper on lantern frames. Obon is near and every house wants new ones."),
 			{ "Painting the shrine's name on a lantern. One stroke at a time." },
@@ -734,16 +615,9 @@ local Crafts: { Craft } = {
 			{ "My mother made the floating lanterns. The year she died, I made hers myself.", "It drifted out farther than all the others. I like to think she was showing off." },
 		},
 		Recall = { "Spiral the bamboo, paste the washi, pull the form.", "Bold ink, one stroke." },
-		Task = { { "Hold the frame steady while I paste the paper on. Turn it slowly when I nod." } },
-		Careful = { { "Turned just right. Not one wrinkle. That's a lantern for the shrine." } },
-		Quick = { { "You spun it like a top! Some wrinkles. It'll do for a back alley. Here." } },
-		Mess = { { "You squeezed it flat. And then you sat on it.", "It's a lantern for a very thin ghost now, {Sir}." } },
-		Again = { { "The frame needs holding again. You turned it smooth last time." } },
-		Tease = { { "I hung the one you sat on by my door. The ghosts complain, {Sir}." } },
 	},
 	{
 		Jobs = { "cook" },
-		Gift = "Meat",
 		Now = {
 			{ "Simmering dashi. Kelp and dried bonito, and never let it boil." },
 			{ "Making soba for the evening. Flour, water, and the knife." },
@@ -775,16 +649,9 @@ local Crafts: { Craft } = {
 			{ "I learned in an inn kitchen on the highway, scrubbing pots for three years.", "The head cook beat me with a ladle. On my last day, he gave me his knife." },
 		},
 		Recall = { "Kelp out before the water boils.", "Pull the knife, don't press." },
-		Task = { { "Wash this rice for me. Swirl, drain, again, till the water runs clear." } },
-		Careful = { { "Clear as spring water. That rice will shine. Here, eat something." } },
-		Quick = { { "You swished half of it down the drain! The rest is clean. Here." } },
-		Mess = { { "You washed it with soapberry. Soap. In the rice.", "Tonight's rice will bubble, {Sir}. {Okami} will hear of it." } },
-		Again = { { "Rice to wash again. You washed it clear last time." } },
-		Tease = { { "The guests still talk about the bubbling rice, {Sir}. Thanks to you." } },
 	},
 	{
 		Jobs = { "weaver" },
-		Gift = "Bandage",
 		Now = {
 			{ "At the loom. Clack, clack. Ten feet a day, if no one interrupts." },
 			{ "Spinning thread. Hemp for summer, cotton for the rest of the year." },
@@ -816,16 +683,9 @@ local Crafts: { Craft } = {
 			{ "My grandmother wove her own burial kimono. It took her a whole winter.", "When she died, we found my name woven into the hem. I keep it folded, unused." },
 		},
 		Recall = { "Even tension on the warp, beat the weft home.", "Indigo turns blue in the air." },
-		Task = { { "Hold this skein while I wind it. Arms out, keep them still, don't let it tangle." } },
-		Careful = { { "Not a tangle! Patient arms. Here, take this. You'll need it on the road." } },
-		Quick = { { "Fast, but you let it tangle at the end. I'll pick it out. Here." } },
-		Mess = { { "You tried to wind it yourself. Now you're wrapped like a cocoon.", "I'll cut you out, {Sir}. But that thread goes on your bill." } },
-		Again = { { "Another skein to hold. You've the patience for it." } },
-		Tease = { { "My little silk moth! Come to be wrapped up again, {Sir}?" } },
 	},
 	{
 		Jobs = { "seamstress" },
-		Gift = "Bandage",
 		Now = {
 			{ "Unpicking a kimono to wash it. Every seam out, then sewn back in." },
 			During({ Season = { "Autumn", "Winter" } }, "Sewing a padded winter jacket. Cotton batting between the layers."),
@@ -857,16 +717,9 @@ local Crafts: { Craft } = {
 			{ "I sewed my sister's wedding kimono when I was fourteen. My first.", "The sleeve came off during the ceremony. She still laughs about it. I don't." },
 		},
 		Recall = { "Straight cuts, loose stitches, unpick to wash.", "A stitch on a baby's back, against evil." },
-		Task = { { "Thread these needles for me. My eyes aren't what they were." } },
-		Careful = { { "All threaded! Sharp eyes, steady hands. Take these strips, for wounds on the road." } },
-		Quick = { { "Fast fingers! Two you threaded twice. Never mind. Here." } },
-		Mess = { { "You stabbed yourself. Three times. And bled on the white silk.", "Well, now it's a red and white kimono. Festive." } },
-		Again = { { "Needles to thread again? Your eyes were sharp last time." } },
-		Tease = { { "The red and white kimono sold, {Sir}! The buyer said it had a story." } },
 	},
 	{
 		Jobs = { "teahouse maid" },
-		Gift = "Apple",
 		Now = {
 			{ "Serving tea and dango to travelers. And listening, and smiling." },
 			{ "Sweeping the doorstep. A clean doorway brings guests in." },
@@ -898,16 +751,9 @@ local Crafts: { Craft } = {
 			{ "{Okami} took me in when I was twelve, after my parents died of the fever.", "She taught me to bow so nobody sees you cry. I'm very good at bowing." },
 		},
 		Recall = { "Turn the cup so the guest sees its best face.", "Never fill a cup to the brim." },
-		Task = { { "Help me carry these trays out. Tea on the left, sake on the right. Don't mix them up." } },
-		Careful = { { "Not a drop spilled, and every guest got the right cup. Here, a little something." } },
-		Quick = { { "So fast! Only one porter got tea instead of sake. He nearly cried. Here." } },
-		Mess = { { "You served the monk sake and the drunk tea. The drunk sobered up and wants his coin back.", "The monk asked for seconds, though." } },
-		Again = { { "The trays are piling up again! You carried them so nicely last time." } },
-		Tease = { { "The monk still asks after you, {Sir}. He says you have a gift." } },
 	},
 	{
 		Jobs = { "herb seller" },
-		Gift = "Bandage",
 		Now = {
 			{ "Drying mugwort for moxa. The doctor buys it by the bundle." },
 			{ "Sorting roots. Ginseng, fishwort, and a few I shouldn't sell." },
@@ -939,16 +785,9 @@ local Crafts: { Craft } = {
 			{ "My grandmother was called a witch once. Then a lord's son fell sick and she cured him.", "After that they called her a saint. Same woman, same herbs. People are funny." },
 		},
 		Recall = { "Pick after the dew and leave the mother plants.", "A plantain leaf on a cut." },
-		Task = { { "Help me tie these bundles to dry. Stems up, heads down, not too tight or they mold." } },
-		Careful = { { "Neat bundles, good air between them. Here, wrappings for wounds. You'll need them." } },
-		Quick = { { "Tied in a hurry, some too tight. They'll mold a little. Here." } },
-		Mess = { { "You mixed the fishwort in with the mint. The tea will taste of fish.", "Doctor {Doctor} will be thrilled, {Sir}." } },
-		Again = { { "Bundles to tie again? You've the hands for it." } },
-		Tease = { { "The fish-mint tea, {Sir}! Doctor {Doctor} still asks who invented it." } },
 	},
 	{
 		Jobs = { "guard" },
-		Gift = "Meat",
 		Now = {
 			{ "Watching the road. Counting who comes, who goes, and who doesn't come back." },
 			During({ Time = { "Evening", "Night" } }, "Checking the clappers and the night lantern. Fire watch tonight."),
@@ -980,12 +819,6 @@ local Crafts: { Craft } = {
 			{ "My captain once took a ronin alive with a jitte against a drawn sword. Three cuts on him.", "He said the cuts were worth it. The ronin had killed a family. He hanged." },
 		},
 		Recall = { "Catch the blade with the hook, twist, then the rope.", "Watch the hands, not the eyes." },
-		Task = { { "Hold the lantern while I check the storehouse locks. High, so I can see the keyholes." } },
-		Careful = { { "Steady light, and you kept quiet. You'd make a decent watchman." } },
-		Quick = { { "You swung that lantern around like a festival dancer. The locks are fine, though. Here." } },
-		Mess = { { "You set the eaves on fire. A little. We put it out.", "'Mind the fire.' That's the one thing we shout all night, {Sir}." } },
-		Again = { { "Lantern duty again? You held it steady last time." } },
-		Tease = { { "The eaves still have a black spot, {Sir}. The captain calls it your mark." } },
 	},
 }
 
@@ -1087,76 +920,6 @@ local MasterLeads: Leads = {
 	Brave = { "You came back! Good. Now the real thing." },
 }
 
-local TaskLeads: Leads = {
-	Coward = { "You'd help? Thank the kami. Only... gently, please." },
-	Timid = { "Y-you'd really? Then... could you..." },
-	Meek = { "I couldn't ask it, {Sir}... but since you offer..." },
-	Gossip = { "A swordsman lending a hand! Quick, before anyone sees. Or after." },
-	Stoic = { "Mm. Here." },
-	Proud = { "Help? ...Very well. Don't spoil anything." },
-	Brave = { "Ha! Good. Grab hold." },
-	Any = { { Text = "From a stranger? That's kind. Well, if you mean it...", When = { Standing = { "Stranger" } } } },
-}
-
-local KnackLeads: Leads = {
-	Any = { "You've got the knack now, {Sir}. Here.", "Back again? Good. You've got the knack now." },
-	Proud = { "You again. Well, you've the knack for it now, I'll admit." },
-	Gossip = { "The swordsman with the knack! I've told everyone about you." },
-	Timid = { "Oh, it's you! You've... you've got the knack now." },
-	Stoic = { "You know the way. Go on." },
-}
-
-local ClumsyLeads: Leads = {
-	Any = { "Again? After last time? ...Fine. But gently.", "Hm. I remember last time. Slowly, please." },
-	Coward = { "Y-you again? Oh dear. Please... carefully this time." },
-	Proud = { "After the mess you made? ...One chance." },
-	Brave = { "Ha! Back for revenge on my work? Fine. Go on." },
-	Gossip = { "Oh, the whole village still laughs! Go on, give them a new story." },
-}
-
-local CarefulLeads: Leads = {
-	Coward = { "Slowly, yes, good... nothing broke! Nothing broke!" },
-	Timid = { "That's... that's very good, {Sir}." },
-	Meek = { "You've done it better than I would have, {Sir}." },
-	Gossip = { "Slow as a temple procession, but look at it!" },
-	Stoic = { "*nods* Good work." },
-	Proud = { "Hm. Acceptable. More than acceptable." },
-	Brave = { "Slow, but sure. I'll take it!" },
-}
-
-local TaughtLeads: Leads = {
-	Any = { "Just as I showed you! You were listening.", "You remembered the lesson. Good, good." },
-	Proud = { "My teaching, your hands. Of course it came out well." },
-	Timid = { "You... you did it just how I told you!" },
-}
-
-local QuickLeads: Leads = {
-	Coward = { "So fast! I can't look... oh. It's done?" },
-	Timid = { "Oh! That was... quick." },
-	Meek = { "Done already? I'd never manage it so fast." },
-	Gossip = { "Ha! Like a fox in a henhouse! Wait till {Woman} hears." },
-	Stoic = { "Fast. Sloppy. ...Done, though." },
-	Proud = { "Haste. My father would have wept. Still..." },
-	Brave = { "Ha! That's the way! Fast and fearless!" },
-}
-
-local MessLeads: Leads = {
-	Coward = { "Aaah! Stop, stop, please!" },
-	Timid = { "Oh no... oh no, no, no..." },
-	Meek = { "It's... it's no trouble, {Sir}. I'll fix it. Somehow." },
-	Gossip = { "Ha! Oh, everyone will hear about THIS." },
-	Stoic = { "...*a long silence*" },
-	Proud = { "Enough! Hands off my work." },
-	Brave = { "Ha! Bold, I'll give you that. Hopeless, but bold!" },
-}
-
-local NeedLeads: Leads = {
-	Any = { "{Sir}! You've got the knack now. Could you lend a hand again?", "Just who I needed! You've the knack for this, {Sir}." },
-	Coward = { "Oh, {Sir}! Thank the kami it's you. Would you help again?" },
-	Proud = { "You. You did decent work last time. Again?" },
-	Brave = { "Ha! My best helper! Come, come." },
-}
-
 local function Combine(A: Dialogue.Condition?, B: Dialogue.Condition?): Dialogue.Condition
 	local Result = table.clone((A or {}) :: any)
 	for Key, Value in (B or {}) :: any do
@@ -1180,17 +943,16 @@ local function LeadsFor(Leads: Leads, Nature: string): { Dialogue.Entry }
 end
 
 -- What each trade says for Beat, one entry per variant (and per nature lead when given). Extra is
--- added to every entry's When, and NextOf picks where each trade's lines lead.
-local function Speak(Beat: string, Leads: Leads?, Extra: Dialogue.Condition?, NextOf: ((Craft) -> string)?): { Dialogue.Entry }
+-- added to every entry's When.
+local function Speak(Beat: string, Leads: Leads?, Extra: Dialogue.Condition?): { Dialogue.Entry }
 	local Entries: { Dialogue.Entry } = {}
 	for _, Craft in Crafts do
-		local Next = if NextOf then NextOf(Craft) else nil
 		for _, Variant in Craft[Beat] or {} do
 			local Lines = Variant.Lines or Variant
 			local Base = Combine(Combine({ Job = Craft.Jobs }, Variant.When), Extra)
 			if not Leads then
 				local More = table.move(Lines, 2, #Lines, 1, {})
-				table.insert(Entries, { Text = Lines[1], More = More, When = Base, Next = Next })
+				table.insert(Entries, { Text = Lines[1], More = More, When = Base })
 				continue
 			end
 
@@ -1199,7 +961,7 @@ local function Speak(Beat: string, Leads: Leads?, Extra: Dialogue.Condition?, Ne
 					local Text = if typeof(Lead) == "string" then Lead else (Lead :: any).Text
 					local When = Combine(Base, if typeof(Lead) == "string" then nil else (Lead :: any).When)
 					When.Nature = { Nature }
-					table.insert(Entries, { Text = Text, More = Lines, When = When, Next = Next })
+					table.insert(Entries, { Text = Text, More = Lines, When = When })
 				end
 			end
 		end
@@ -1218,10 +980,6 @@ local function Say(Field: string, Generic: { Dialogue.Entry }): { Dialogue.Entry
 	return Entries
 end
 
-local function GiftNode(Craft: Craft): string
-	return "TR_Gift" .. Craft.Gift
-end
-
 -- An NPC at its work, with a scene to start: anyone not set against the player.
 local function AtWork(Jobs: { string }, Extra: Dialogue.Condition?): Dialogue.Condition
 	return Combine({ Job = Jobs, Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false }, Extra)
@@ -1231,9 +989,8 @@ end
 -- clears them, so each is told once.
 local CallbackFlags = {
 	"TR_Callback", "TR_BladeJudged", "TR_BladeHonest", "TR_Indigo", "TR_Red", "TR_Both", "TR_TeaGuest",
-	"TR_SakeSweet", "TR_SakeDry", "TR_SakeSour", "TR_Steadied", "TR_Carried", "TR_NetHelp", "TR_Fortune",
-	"TR_Peace", "TR_SwordChar", "TR_NewSandals", "TR_Charm", "TR_Tasted", "TR_TastedHonest", "TR_Tool",
-	"TR_HerbKnew", "TR_HerbWary", "TR_Bowl", "TR_PaddyHelped", "TR_Stance",
+	"TR_SakeSweet", "TR_SakeDry", "TR_SakeSour", "TR_NewSandals", "TR_Charm", "TR_Tasted",
+	"TR_TastedHonest", "TR_HerbKnew", "TR_HerbWary", "TR_Bowl", "TR_Stance",
 }
 
 local TradeCallbacks: { Dialogue.Entry } = {
@@ -1248,54 +1005,29 @@ local TradeCallbacks: { Dialogue.Entry } = {
 	{ Text = "I sweetened the next batch, as you liked it. The townsfolk bought every jug.", When = { Flag = "TR_SakeSweet" } },
 	{ Text = "The dry one went to the shrine as an offering. Your tongue is lucky, {Sir}.", When = { Flag = "TR_SakeDry" } },
 	{ Text = "You were right. Sour. A rat had drowned in the koji room. Lost the rat, saved the tank.", When = { Flag = "TR_SakeSour" } },
-	{ Text = "My back still remembers you, {Sir}. Hardly anyone stops to help.", When = { Flag = "TR_Steadied" } },
-	{ Text = "The swordsman who carried my load! I told everyone at the post station.", When = { Flag = "TR_Carried" } },
-	{ Text = "That net you held? I caught a carp as long as my arm with it. I owe you, {Sir}.", When = { Job = { "fisherman" }, Flag = "TR_NetHelp" } },
-	{ Text = "The rope you pulled free hasn't snagged since. Lucky hands, {Sir}.", When = { Job = { "ferryman" }, Flag = "TR_NetHelp" } },
-	{ Text = "Your 'fortune' lantern sold to a gambler. He won twice, then lost his house. Fortune is fickle.", When = { Job = { "lantern maker" }, Flag = "TR_Fortune" } },
-	{ Text = "Your 'fortune' umbrella sold to a merchant. Rained all the way home, he said. Still lucky.", When = { Job = { "umbrella maker" }, Flag = "TR_Fortune" } },
-	{ Text = "Your 'peace' lantern hangs at the shrine gate now. The priest asks who wrote it.", When = { Job = { "lantern maker" }, Flag = "TR_Peace" } },
-	{ Text = "The 'peace' umbrella went to an old monk. He says it's the only thing he owns.", When = { Job = { "umbrella maker" }, Flag = "TR_Peace" } },
-	{ Text = "The Shinsengumi bought your 'sword' lantern for the guard post. Burglars keep away from it.", When = { Job = { "lantern maker" }, Flag = "TR_SwordChar" } },
-	{ Text = "The 'sword' umbrella sold to a boy who wants to be a samurai. He fights the rain with it.", When = { Job = { "umbrella maker" }, Flag = "TR_SwordChar" } },
 	{ Text = "How are the sandals holding? ...Good, good. Straw likes you, {Sir}.", When = { Flag = "TR_NewSandals" } },
 	{ Text = "Did the charm work, {Sir}? You're alive. So it worked.", When = { Flag = "TR_Charm" } },
 	{ Text = "You liked the broth so much I've made it every day since. The porters fight over it.", When = { Job = { "cook" }, Flag = "TR_Tasted" } },
 	{ Text = "The tofu you liked? I've pressed it the same way every morning since.", When = { Job = { "tofu maker" }, Flag = "TR_Tasted" } },
 	{ Text = "I added your pinch of salt. {Okami} says it's the best broth in years.", When = { Job = { "cook" }, Flag = "TR_TastedHonest" } },
 	{ Text = "Less weight on the press, like you said. Even the monks noticed.", When = { Job = { "tofu maker" }, Flag = "TR_TastedHonest" } },
-	{ Text = "Back to hand me tools? I could use a good listener, {Sir}.", When = { Flag = "TR_Tool" } },
 	{ Text = "The one who knew mugwort! I'll have a harder one for you next time.", When = { Flag = "TR_HerbKnew" } },
 	{ Text = "Still sniffing for poison, {Sir}? Good habit. Keep it.", When = { Flag = "TR_HerbWary" } },
 	{ Text = "Eating from my cracked bowl, {Sir}? Every crack is a story. Tell it well.", When = { Flag = "TR_Bowl" } },
-	{ Text = "Thanks to you, the work got done in time. The field kami saw that, {Sir}.", When = { Flag = "TR_PaddyHelped" } },
 	{ Text = "Your back foot, swordsman. Still lazy? Ha, I'm only joking.", When = { Flag = "TR_Stance" } },
 }
 
--- Lines several options share
-local Thanks: { Dialogue.Entry } = { "*bows* Gratefully accepted.", "Thank you. That's generous.", "My thanks." }
 local StayCalm = { Standing = Civil, Attitude = Calm }
 local LessonDone = { "TR_Taught", "TR_LessonRecent@900" }
-local Helped = { "TR_Helped@1200", "TR_Tried", "TR_Knack" }
 local Tagged = "TR_Callback@7200"
 
 local Pack: Dialogue.Pack = {
 	Nodes = {
-		-- The trade: learn it, help with it
-		TR_Craft = { "TR_Teach", "TR_TeachMore", "TR_Lend", "TR_CraftBack" },
+		-- The trade: learn it
+		TR_Craft = { "TR_Teach", "TR_TeachMore", "TR_CraftBack" },
 		TR_Lesson = { "TR_LsMore", "TR_LsWhy", "TR_LsMock", "TR_LsStop" },
 		TR_Lesson2 = { "TR_LsSecret", "TR_LsTry", "TR_LsPraise", "TR_LsStop" },
 		TR_Master = { "TR_MsBow", "TR_MsHeir", "TR_LsStop" },
-		TR_LendHow = { "TR_LendCareful", "TR_LendQuick", "TR_LendShowOff", "TR_LendQuit" },
-		TR_GiftRice = { "TR_TakeRice", "TR_GiftRefuse" },
-		TR_GiftWood = { "TR_TakeWood", "TR_GiftRefuse" },
-		TR_GiftFish = { "TR_TakeFish", "TR_GiftRefuse" },
-		TR_GiftMeat = { "TR_TakeMeat", "TR_GiftRefuse" },
-		TR_GiftBandage = { "TR_TakeBandage", "TR_GiftRefuse" },
-		TR_GiftApple = { "TR_TakeApple", "TR_GiftRefuse" },
-		TR_GiftBerry = { "TR_TakeBerry", "TR_GiftRefuse" },
-		TR_GiftCoin = { "TR_TakeCoin", "TR_GiftRefuse" },
-		TR_Tease = { "TR_TeaseLaugh", "TR_TeaseRetry", "TR_TeaseDeny", "TR_TeaseBye" },
 		TR_Recall = { "TR_RecallSay", "TR_RecallForgot", "TR_RecallBye" },
 
 		-- Scenes an NPC at work starts
@@ -1304,17 +1036,12 @@ local Pack: Dialogue.Pack = {
 		TR_TeaServe = { "TR_TeaBuy", "TR_TeaSit", "TR_TeaPass" },
 		TR_TeaTalk = { "TR_TeaRumor", "TR_TeaPraise", "TR_TeaTip", "TR_TeaDone" },
 		TR_SakeTaste = { "TR_SakeSweet", "TR_SakeDry", "TR_SakeSour", "TR_SakeRefuse" },
-		TR_LoadHelp = { "TR_LoadSteady", "TR_LoadCarry", "TR_LoadPass" },
-		TR_NetPull = { "TR_NetHold", "TR_NetWhy", "TR_NetNo" },
-		TR_BrushPick = { "TR_BrushFortune", "TR_BrushPeace", "TR_BrushSword", "TR_BrushNo" },
 		TR_SandalOffer = { "TR_SandalBuy", "TR_SandalHaggle", "TR_SandalNo" },
 		TR_SandalDeal = { "TR_SandalCheap", "TR_SandalBuy", "TR_SandalNo" },
 		TR_CharmSale = { "TR_CharmBuy", "TR_CharmNews", "TR_CharmDoubt", "TR_CharmNo" },
 		TR_TasteTry = { "TR_TastePerfect", "TR_TasteHonest", "TR_TasteRude", "TR_TasteNo" },
-		TR_ToolPass = { "TR_ToolRight", "TR_ToolWrong", "TR_ToolAsk", "TR_ToolNo" },
 		TR_HerbSniff = { "TR_HerbMugwort", "TR_HerbPoison", "TR_HerbTell", "TR_HerbNo" },
 		TR_BowlSale = { "TR_BowlBuy", "TR_BowlGold", "TR_BowlNo" },
-		TR_PaddyAsk = { "TR_PaddyHelp", "TR_PaddySorry", "TR_PaddyNo" },
 		TR_StanceAsk = { "TR_StanceShow", "TR_StanceFirst", "TR_StanceNo" },
 	},
 
@@ -1475,237 +1202,6 @@ local Pack: Dialogue.Pack = {
 				{ Text = "I... don't know. I'm not good enough to teach anyone properly.", When = { Nature = { "Timid", "Meek", "Coward" } } },
 				{ Text = "Whoever has the nerve. Could be you, {Sir}!", When = { Nature = { "Brave" } } },
 			},
-		},
-
-		-- Lending a hand: how the player helps decides how it goes
-		TR_Lend = {
-			Label = "Lend a hand",
-			Show = { Standing = Civil, Attitude = Calm, NoFlag = "TR_Helped" },
-			Next = "TR_LendHow",
-			Player = { "Let me help with that.", "Put me to work. I mean it.", "I've two hands and nothing to do. Use them." },
-			Replies = Join(
-				Speak("Task", TaskLeads, { NoFlag = "TR_Tried" }),
-				Speak("Again", KnackLeads, { Flag = "TR_Knack" }),
-				Speak("Task", ClumsyLeads, { Flag = "TR_Clumsy" }),
-				{ "Then hold this, and don't let go." }
-			),
-		},
-
-		TR_LendCareful = {
-			Label = "Slow and careful",
-			Bond = 6,
-			Mood = 5,
-			Sets = Helped,
-			Clears = { "TR_Clumsy" },
-			Next = "Chat",
-			Player = { "I'll take it slow.", "Carefully, then.", { Text = "Just as you taught me.", When = { Flag = "TR_Taught" } } },
-			Replies = Join(
-				Speak("Careful", CarefulLeads, { NoFlag = "TR_Taught" }, GiftNode),
-				Speak("Careful", TaughtLeads, { Flag = "TR_Taught" }, GiftNode),
-				{ "Good work, {Sir}. Thank you." }
-			),
-		},
-
-		TR_LendQuick = {
-			Label = "Fast as I can",
-			Bond = 4,
-			Mood = 2,
-			Pay = 8,
-			Sets = Helped,
-			Clears = { "TR_Clumsy" },
-			Next = "Chat",
-			Player = { "Leave it to me. Quick as I can.", "*sets to work at a run*" },
-			Replies = Join(Speak("Quick", QuickLeads), { "Fast! Not pretty, but done. Here." }),
-		},
-
-		TR_LendShowOff = {
-			Label = "Show off a little",
-			Bond = 1,
-			Mood = -2,
-			Sets = { "TR_Helped@1200", "TR_Tried", "TR_Clumsy" },
-			Clears = { "TR_Knack" },
-			Next = "Chat",
-			Player = { "Watch this. A swordsman's hands are quick.", "*flourishes like it's a duel*", "Stand back. Let me show you how it's done." },
-			Replies = Join(Speak("Mess", MessLeads), { "...Please never help me again, {Sir}." }),
-		},
-
-		TR_LendQuit = {
-			Label = "Leave it to you",
-			Next = "Chat",
-			Player = { "Better leave it to you.", "On second thought, I'd only be in the way." },
-			Replies = {
-				"Hm. Suit yourself.",
-				{ Text = "Shy all of a sudden!", When = { Nature = { "Gossip", "Brave" } } },
-				{ Text = "Wise. It's skilled work.", When = { Nature = { "Proud", "Stoic" } } },
-				{ Text = "Oh... that's fine. Fine.", When = { Nature = Shy } },
-			},
-		},
-
-		-- The gift for careful help, fitting the trade
-		TR_TakeRice = {
-			Label = "Take the rice",
-			Give = { Item = "Rice", Count = 2 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "From my own paddy. Cook it slowly, and thank the frogs.", When = { Job = { "rice farmer" } } },
-				{ Text = "Polished rice, the brewing kind. Almost too fine to eat.", When = { Job = { "sake brewer" } } },
-				{ Text = "Rice to go with tofu. One without the other is sad.", When = { Job = { "tofu maker" } } },
-				"Eat well, {Sir}.",
-			},
-		},
-
-		TR_TakeWood = {
-			Label = "Take the wood",
-			Give = { Item = "WoodLog", Count = 2 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Good dry cedar. It'll burn clean at your camp.", When = { Job = { "woodcutter" } } },
-				{ Text = "Cypress offcuts. Too good for firewood, but burn them if you must.", When = { Job = { "carpenter" } } },
-				{ Text = "Cedar ends. Too short for staves, just right for a fire.", When = { Job = { "cooper" } } },
-				{ Text = "Oak. Burns long and hot. Nearly as good as my charcoal.", When = { Job = { "charcoal burner" } } },
-				"For your fire, {Sir}.",
-			},
-		},
-
-		TR_TakeFish = {
-			Label = "Take the fish",
-			Give = { Item = "Fish Coocked Meat", Count = 1 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Grilled on my own fire, with salt. Eat it while it's warm.", When = { Job = { "fisherman" } } },
-				{ Text = "Caught off the boat this morning. Grilled, with salt.", When = { Job = { "ferryman" } } },
-				"Eat it warm, {Sir}.",
-			},
-		},
-
-		TR_TakeMeat = {
-			Label = "Take the food",
-			Give = { Item = "Medium Cooked Meat", Count = 1 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Off the teahouse grill. Don't tell {Okami}.", When = { Job = { "cook" } } },
-				{ Text = "A skewer from the night stall. The Shinsengumi eats well, at least.", When = { Job = { "guard" } } },
-				"Eat, {Sir}. You earned it.",
-			},
-		},
-
-		TR_TakeBandage = {
-			Label = "Take the wrappings",
-			Give = { Item = "Bandage", Count = 2 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Strips of good cotton. For wounds, on the road.", When = { Job = { "weaver" } } },
-				{ Text = "Clean hemmed strips. Wrap them tight and change them daily.", When = { Job = { "seamstress" } } },
-				{ Text = "Clean wrappings with mugwort inside. For the next cut.", When = { Job = { "herb seller" } } },
-				"For the next cut, {Sir}. There's always a next one.",
-			},
-		},
-
-		TR_TakeApple = {
-			Label = "Take the apples",
-			Give = { Item = "Apple", Count = 2 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Apples from the north road. The sweetest I've carried.", When = { Job = { "peddler" } } },
-				{ Text = "From {Okami}'s basket. She won't miss two. Probably.", When = { Job = { "teahouse maid" } } },
-				"For the road, {Sir}.",
-			},
-		},
-
-		TR_TakeBerry = {
-			Label = "Take the berries",
-			Give = { Item = "Blueberry", Count = 3 },
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				{ Text = "Berries off the mulberry hedge. The worms get the leaves; we get these.", When = { Job = { "silk farmer" } } },
-				"For the road, {Sir}.",
-			},
-		},
-
-		TR_TakeCoin = {
-			Label = "Take the coin",
-			Pay = 12,
-			Next = "Chat",
-			Player = Thanks,
-			Replies = {
-				"Fair work, fair pay, {Sir}.",
-				{ Text = "For your arm. The forge pays its helpers.", When = { Job = { "blacksmith" } } },
-				{ Text = "Your cut of the load. Porters share.", When = { Job = { "porter" } } },
-				{ Text = "Don't spend it all at the teahouse. ...Or do.", When = { Nature = { "Gossip", "Brave" } } },
-			},
-		},
-
-		TR_GiftRefuse = {
-			Label = "Keep it, please",
-			Bond = 3,
-			Mood = 5,
-			Next = "Chat",
-			Player = { "Keep it. I didn't do it for pay.", "No, no. Keep it." },
-			Replies = {
-				"You're sure? ...Then I owe you, {Sir}. I won't forget.",
-				{ Text = "Refuse my gift? ...Hm. Then I'm in your debt. I dislike that.", When = { Nature = { "Proud" } } },
-				{ Text = "But... you're too kind, {Sir}. Truly.", When = { Nature = { "Meek" } } },
-				{ Text = "Refusing! Wait till I tell everyone how modest you are.", When = { Nature = { "Gossip" } } },
-				{ Text = "*bows* ...Thank you.", When = { Nature = { "Stoic" } } },
-				{ Text = "Ha! Then the next drink's on me.", When = { Nature = { "Brave" } } },
-				{ Text = "Oh... are you sure? Thank you... thank you.", When = { Nature = { "Timid", "Coward" } } },
-			},
-		},
-
-		-- Teased about the mess the player made
-		TR_TeaseLaugh = {
-			Label = "Laugh along",
-			Trust = 2,
-			Bond = 2,
-			Mood = 6,
-			Next = "Chat",
-			Player = { "Ha! I deserved that.", "*laughs* Fair. I was a disaster." },
-			Replies = {
-				"Ha! Good. Most swordsmen can't laugh at their own mess.",
-				{ Text = "Hm. At least you admit it.", When = { Nature = { "Proud" } } },
-				{ Text = "Ha! I'll tell them you laughed. They'll like you more.", When = { Nature = { "Gossip" } } },
-				{ Text = "*giggles* S-sorry. It was funny.", When = { Nature = { "Timid" } } },
-				{ Text = "*the corner of the mouth twitches*", When = { Nature = { "Stoic" } } },
-			},
-		},
-
-		TR_TeaseRetry = {
-			Label = "Let me try again",
-			Show = { NoFlag = "TR_Helped" },
-			Next = "TR_LendHow",
-			Player = { "Give me another chance.", "Let me make it right." },
-			Replies = {
-				"...Fine. One more chance. Gently.",
-				{ Text = "One chance. One.", When = { Nature = { "Proud", "Stoic" } } },
-				{ Text = "Ha! That's the spirit. Come on.", When = { Nature = { "Brave", "Gossip" } } },
-				{ Text = "Oh dear... all right. Slowly, please.", When = { Nature = Shy } },
-			},
-		},
-
-		TR_TeaseDeny = {
-			Label = "That never happened",
-			Trust = -1,
-			Next = "Chat",
-			Player = { "I don't know what you mean.", "That wasn't me." },
-			Replies = {
-				"Ha! The whole village saw, {Sir}.",
-				{ Text = "Not you? Oh, it was you. I told everyone it was you.", When = { Nature = { "Gossip" } } },
-				{ Text = "...It was you.", When = { Nature = { "Stoic" } } },
-				{ Text = "O-of course. My mistake. It was someone else. With your face.", When = { Nature = Shy } },
-			},
-		},
-
-		TR_TeaseBye = {
-			Label = "Leave with dignity",
-			Player = { "*walks off with great dignity*", "I'll be going." },
-			Replies = { "Ha! Go on, then.", { Text = "*watches you go, shaking with laughter*", When = { Nature = { "Gossip", "Brave" } } } },
 		},
 
 		-- Reciting the lesson
@@ -2013,142 +1509,6 @@ local Pack: Dialogue.Pack = {
 			},
 		},
 
-		-- A slipping load
-		TR_LoadSteady = {
-			Label = "Steady it",
-			Bond = 4,
-			Mood = 4,
-			Sets = { Tagged, "TR_Steadied@7200" },
-			Next = "Chat",
-			Player = { "*grabs the load* Got it. Tie it off.", "*braces the load* Go on, I have it." },
-			Replies = {
-				"*ties it off* There. Thank you, {Sir}. My back thanks you too.",
-				{ Text = "*tightens the strap* ...Thank you. It slipped. It doesn't usually.", When = { Nature = { "Proud" } } },
-				{ Text = "Oh, thank you, thank you! I thought it was going in the ditch.", When = { Nature = Shy } },
-				{ Text = "Ha! Strong grip. Thanks, {Sir}!", When = { Nature = { "Brave", "Gossip" } } },
-				{ Text = "*nods* Thanks.", When = { Nature = { "Stoic" } } },
-			},
-		},
-
-		TR_LoadCarry = {
-			Label = "I'll carry it a while",
-			Bond = 6,
-			Mood = 6,
-			Sets = { Tagged, "TR_Carried@7200" },
-			Next = "Chat",
-			Player = { "Give it here. I'll carry it to the crossroads.", "Let me take it. You rest." },
-			Replies = {
-				"You'd carry it? A swordsman? *hands it over* Heavier than it looks, eh?",
-				{ Text = "I don't need... *sighs* ...Fine. Only to the crossroads.", When = { Nature = { "Proud" } } },
-				{ Text = "A swordsman carrying my load! Nobody will believe this.", When = { Nature = { "Gossip" } } },
-				{ Text = "I couldn't... oh, you already have it. Thank you, {Sir}.", When = { Nature = { "Meek", "Timid" } } },
-				{ Text = "*a long look* ...Thank you.", When = { Nature = { "Stoic" } } },
-			},
-		},
-
-		TR_LoadPass = {
-			Label = "Walk on",
-			Trust = -1,
-			Mood = -4,
-			Player = { "*walks on*", "Not my load." },
-			Replies = {
-				"...Right. Of course. *the load thuds into the mud*",
-				{ Text = "Hmph. Didn't need you anyway.", When = { Nature = { "Proud" } } },
-				{ Text = "Swords and no hands, eh? Fine.", When = { Nature = { "Brave" } } },
-			},
-		},
-
-		-- A net or a rope to hold
-		TR_NetHold = {
-			Label = "Grab hold",
-			Trust = 1,
-			Bond = 3,
-			Give = { Item = "Fish Coocked Meat", Count = 1 },
-			Sets = { Tagged, "TR_NetHelp@7200" },
-			Next = "Chat",
-			Player = { "*grabs the end* Like this?", "Here. I've got it." },
-			Replies = {
-				{ Text = "There! The tear. An otter, by the bite. Take a fish for your trouble.", When = { Job = { "fisherman" } } },
-				{ Text = "Taut, good... found it. Take this fish, grilled this morning.", When = { Job = { "fisherman" } } },
-				{ Text = "*heave* Free! Thank you. Here, a grilled fish from the boat.", When = { Job = { "ferryman" } } },
-				{ Text = "There she comes! Strong arm. Take this. I caught it off the stern.", When = { Job = { "ferryman" } } },
-				"Thank you, {Sir}. Here, for your trouble.",
-			},
-		},
-
-		TR_NetWhy = {
-			Label = "What happened to it?",
-			Once = "TR_NetStory",
-			Trust = 1,
-			Next = "TR_NetPull",
-			Player = { "What tore it?", "How did it get caught?" },
-			Replies = {
-				{ Text = "A kappa, my wife says. An otter, I say. The kappa is more fun at the teahouse.", When = { Job = { "fisherman" } } },
-				{ Text = "A snag on a sunken log. The river hides things. Like old men hide debts.", When = { Job = { "fisherman" } } },
-				{ Text = "An old pine root under the water. Catches my rope every flood, like it wants to cross too.", When = { Job = { "ferryman" } } },
-				"The river, {Sir}. It's always the river.",
-			},
-		},
-
-		TR_NetNo = {
-			Label = "Not my trade",
-			Player = { "Not my trade, sorry.", "Find someone else." },
-			Replies = { "Hm. Swords don't fish, I suppose.", { Text = "Fine. I'll do it myself, like always.", When = { Nature = { "Proud" } } } },
-		},
-
-		-- A character to brush
-		TR_BrushFortune = {
-			Label = "Brush 'Fortune'",
-			Trust = 2,
-			Bond = 3,
-			Sets = { Tagged, "TR_Fortune@7200" },
-			Next = "Chat",
-			Player = { "*brushes the character for fortune*", "Fortune. Everyone wants fortune." },
-			Replies = {
-				"Fortune! Bold strokes. That'll sell by nightfall.",
-				{ Text = "Hm. Heavy on the last stroke. ...It has character, I'll give you that.", When = { Nature = { "Proud" } } },
-				{ Text = "Fortune! A gambler will buy that, mark my words.", When = { Nature = { "Gossip" } } },
-				{ Text = "Oh... it's lovely. Better than mine...", When = { Nature = { "Timid", "Meek" } } },
-			},
-		},
-
-		TR_BrushPeace = {
-			Label = "Brush 'Peace'",
-			Trust = 2,
-			Bond = 3,
-			Sets = { Tagged, "TR_Peace@7200" },
-			Next = "Chat",
-			Player = { "*brushes the character for peace*", "Peace. We could all use it." },
-			Replies = {
-				"Peace. From a swordsman's hand. The priest will want that one.",
-				{ Text = "*looks at it a long time* ...Good.", When = { Nature = { "Stoic" } } },
-				{ Text = "Ha! Peace, from you? I like it.", When = { Nature = { "Brave" } } },
-				{ Text = "Peace... yes. We need that here.", When = { Nature = { "Coward" } } },
-			},
-		},
-
-		TR_BrushSword = {
-			Label = "Brush 'Sword'",
-			Trust = 1,
-			Bond = 2,
-			Sets = { Tagged, "TR_SwordChar@7200" },
-			Next = "Chat",
-			Player = { "*brushes the character for sword*", "Sword. What else would I write?" },
-			Replies = {
-				"Sword! Sharp strokes. Of course.",
-				{ Text = "S-sword? On my work? Well... someone will buy it. I hope.", When = { Nature = { "Coward", "Timid" } } },
-				{ Text = "Ha! A sword! The Shinsengumi will want it for the guard post.", When = { Nature = { "Brave", "Gossip" } } },
-				{ Text = "Crude. Honest, but crude.", When = { Nature = { "Proud" } } },
-			},
-		},
-
-		TR_BrushNo = {
-			Label = "My hand is poor",
-			Next = "Chat",
-			Player = { "My brush hand is poor. Forgive me.", "I'd only ruin it." },
-			Replies = { "Pity. Swords and brushes, they're meant to go together.", { Text = "Shy! A shy swordsman! Ha!", When = { Nature = { "Gossip" } } } },
-		},
-
 		-- New sandals
 		TR_SandalBuy = {
 			Label = "Buy a pair (4 Tetsu)",
@@ -2303,62 +1663,6 @@ local Pack: Dialogue.Pack = {
 			Replies = { "More for the next guest, then." },
 		},
 
-		-- Handing over a tool
-		TR_ToolRight = {
-			Label = "Hand the right one",
-			Trust = 2,
-			Bond = 2,
-			Sets = { Tagged, "TR_Tool@7200" },
-			Next = "Chat",
-			Player = {
-				"Here.",
-				{ Text = "*hands over the narrow chisel*", When = { Job = { "carpenter" } } },
-				{ Text = "*hands over the curved knife*", When = { Job = { "cooper" } } },
-			},
-			Replies = {
-				"That's it. You listen. Rare, in a swordsman.",
-				{ Text = "Hm. At least you know narrow from wide.", When = { Nature = { "Proud" } } },
-				{ Text = "Ha! Better than my apprentice. Don't tell him.", When = { Nature = { "Gossip" } } },
-				{ Text = "*nods*", When = { Nature = { "Stoic" } } },
-			},
-		},
-
-		TR_ToolWrong = {
-			Label = "Hand whichever",
-			Trust = 1,
-			Next = "Chat",
-			Player = {
-				"This one?",
-				{ Text = "*hands over a wide chisel*", When = { Job = { "carpenter" } } },
-				{ Text = "*hands over a straight knife*", When = { Job = { "cooper" } } },
-			},
-			Replies = {
-				"That's the wrong one. ...I'll use it anyway. Somehow.",
-				{ Text = "Wrong. Of course. Give it here.", When = { Nature = { "Proud" } } },
-				{ Text = "Ha! Wrong one. Close enough, I'll make it work.", When = { Nature = { "Brave" } } },
-			},
-		},
-
-		TR_ToolAsk = {
-			Label = "Why so many tools?",
-			Once = "TR_ToolStory",
-			Trust = 1,
-			Next = "TR_ToolPass",
-			Player = { "Why so many of them?", "Do you really need all these?" },
-			Replies = {
-				{ Text = "Forty chisels, each for one cut. A carpenter's chest is a whole life, {Sir}.", When = { Job = { "carpenter" } } },
-				{ Text = "Each curve of stave wants its own knife. Like each sword wants its own hand.", When = { Job = { "cooper" } } },
-				"Every cut wants its own blade, {Sir}.",
-			},
-		},
-
-		TR_ToolNo = {
-			Label = "Get it yourself",
-			Mood = -4,
-			Player = { "Get it yourself.", "I'm not your apprentice." },
-			Replies = { "Hm. Thanks for nothing, {Sir}.", { Text = "Swords make people lazy.", When = { Nature = { "Proud", "Brave" } } } },
-		},
-
 		-- Smell this
 		TR_HerbMugwort = {
 			Label = "Mugwort?",
@@ -2442,37 +1746,6 @@ local Pack: Dialogue.Pack = {
 			Replies = { "Someone will love it. Cracked things find their people." },
 		},
 
-		-- The paddy, by season
-		TR_PaddyHelp = {
-			Label = "Gladly",
-			Bond = 4,
-			Mood = 4,
-			Give = { Item = "Rice", Count = 1 },
-			Sets = { Tagged, "TR_PaddyHelped@7200" },
-			Next = "Chat",
-			Player = { "Gladly. Show me.", "*rolls up sleeves* Where do I start?" },
-			Replies = {
-				{ Text = "Hand me seedlings as I plant. Three at a time... there. Take some rice for the help.", When = { Season = { "Spring", "Summer" } } },
-				{ Text = "Just in time! Not one sheaf got wet. Here, rice from last year's crop.", When = { Season = { "Autumn" } } },
-				{ Text = "Tight, twist, tight... there! A rope fit for the kami. Take some rice.", When = { Season = { "Winter" } } },
-				"Thank you, {Sir}. Take some rice.",
-			},
-		},
-
-		TR_PaddySorry = {
-			Label = "Sorry, I'll step back",
-			Trust = 1,
-			Next = "Chat",
-			Player = { "Forgive me. I'll step back.", "Sorry. I'll keep out of the way." },
-			Replies = { "No harm. Rice forgives. Usually.", { Text = "Hm. Watch where you walk next time.", When = { Nature = { "Proud" } } } },
-		},
-
-		TR_PaddyNo = {
-			Label = "Not now",
-			Player = { "Not now.", "I'm in a hurry." },
-			Replies = { "Hm. The rice won't wait for you either, {Sir}." },
-		},
-
 		-- A guard's curiosity
 		TR_StanceShow = {
 			Label = "Show my stance",
@@ -2513,19 +1786,7 @@ local Pack: Dialogue.Pack = {
 	},
 
 	Openers = {
-		-- Callbacks: how lending a hand went, and the lesson
-		{
-			Id = "TR_NeedHands",
-			When = { Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false, Flag = "TR_Knack", NoFlag = "TR_Helped" },
-			Lines = Speak("Again", NeedLeads),
-			Node = "TR_LendHow",
-		},
-		{
-			Id = "TR_Teased",
-			When = { Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false, Flag = "TR_Clumsy" },
-			Lines = Speak("Tease"),
-			Node = "TR_Tease",
-		},
+		-- Callbacks: the lesson
 		{
 			Id = "TR_StudentBack",
 			When = { Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false, Flag = "TR_Taught" },
@@ -2587,35 +1848,6 @@ local Pack: Dialogue.Pack = {
 			Node = "TR_SakeTaste",
 		},
 		{
-			Id = "TR_Load",
-			When = AtWork({ "porter", "woodcutter", "charcoal burner" }),
-			Lines = {
-				"Hup... {Sir}, could you steady this a moment? The strap's slipping.",
-				{ Text = "Careful, {Sir}! Steady my basket? If the charcoal falls, it's dust.", When = { Job = { "charcoal burner" } } },
-				{ Text = "Hold there, {Sir}! The rope on this bundle's going. Grab the end?", When = { Job = { "woodcutter" } } },
-				{ Text = "{Sir}! The pole's sliding off my shoulder... could you take one end?", When = { Job = { "porter" } } },
-			},
-			Node = "TR_LoadHelp",
-		},
-		{
-			Id = "TR_Net",
-			When = AtWork({ "fisherman", "ferryman" }),
-			Lines = {
-				{ Text = "Hold that end, would you, {Sir}? There's a tear somewhere, and my hands are full.", When = { Job = { "fisherman" } } },
-				{ Text = "Crossing, {Sir}? No? Then lend an arm. The tow rope's caught on a snag.", When = { Job = { "ferryman" } } },
-			},
-			Node = "TR_NetPull",
-		},
-		{
-			Id = "TR_Brush",
-			When = AtWork({ "lantern maker", "umbrella maker" }),
-			Lines = {
-				{ Text = "{Sir}, they say a swordsman's hand is a calligrapher's. Paint a character on this lantern?", When = { Job = { "lantern maker" } } },
-				{ Text = "{Sir}! Would you brush a character on this umbrella? A customer wants something bold.", When = { Job = { "umbrella maker" } } },
-			},
-			Node = "TR_BrushPick",
-		},
-		{
 			Id = "TR_Sandals",
 			When = AtWork({ "sandal maker" }),
 			Lines = {
@@ -2648,15 +1880,6 @@ local Pack: Dialogue.Pack = {
 			Node = "TR_TasteTry",
 		},
 		{
-			Id = "TR_Tool",
-			When = AtWork({ "carpenter", "cooper" }),
-			Lines = {
-				{ Text = "Hand me that chisel, {Sir}? No, the other one. The narrow one.", When = { Job = { "carpenter" } } },
-				{ Text = "{Sir}, pass me the drawknife? The curved one, by your foot.", When = { Job = { "cooper" } } },
-			},
-			Node = "TR_ToolPass",
-		},
-		{
 			Id = "TR_Herb",
 			When = AtWork({ "herb seller" }),
 			Lines = {
@@ -2676,16 +1899,6 @@ local Pack: Dialogue.Pack = {
 				{ Text = "Um... it cracked in the firing... but it holds rice. Eight Tetsu? Or less...", When = { Nature = Shy } },
 			},
 			Node = "TR_BowlSale",
-		},
-		{
-			Id = "TR_Paddy",
-			When = AtWork({ "rice farmer" }),
-			Lines = {
-				{ Text = "Mind your feet, {Sir}! The seedlings are new. Walk on the dike, not the mud.", When = { Season = { "Spring", "Summer" } } },
-				{ Text = "{Sir}, rain's coming over the hill. Would you help me get the sheaves under cover?", When = { Season = { "Autumn" } } },
-				{ Text = "{Sir}, the New Year rope for the shrine. Would you hold the end while I twist?", When = { Season = { "Winter" } } },
-			},
-			Node = "TR_PaddyAsk",
 		},
 		{
 			Id = "TR_Stance",

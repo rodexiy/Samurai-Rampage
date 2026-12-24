@@ -131,6 +131,40 @@ local HorseConfig = {
 		PitchVariation = 0.04,
 		Reverb = { DecayTime = 0.35, DryLevel = 0, WetLevel = -26 },
 	},
+	-- Walking up to the horse before mounting it.
+	Approach = {
+		-- How far from the horse's body the player passes, and how early the corner counts as turned.
+		BodyClearance = 1.4,
+		CornerReach = 0.3,
+		SideClearance = 1,
+		SlowDistance = 2.5,
+		MinimumSpeedRatio = 0.3,
+		AlignDistance = 1.4,
+		TurnResponse = 14,
+		ArriveDistance = 0.15,
+		ArriveAngle = math.rad(5),
+		-- Without getting this much closer in StuckTime, the player mounts from where they are.
+		ProgressDistance = 0.6,
+		StuckTime = 0.5,
+		Timeout = 3,
+		CancelDistance = 18,
+		ReplyTimeout = 1,
+		-- A horse someone rides faster than this is mounted at once, for nobody could walk up to it.
+		MovingSpeed = 3,
+	},
+	-- The pose the mounting animations start in: the torso from the root, standing beside the horse.
+	MountStartPoses = {
+		Left = CFrame.new(-2.0992, -0.7273, 0.3732) * CFrame.fromOrientation(math.rad(-11.067), math.rad(-91.515), math.rad(0.291)),
+		Right = CFrame.new(2.0992, -0.7273, 0.3732) * CFrame.fromOrientation(math.rad(-11.067), math.rad(91.515), math.rad(-0.291)),
+	},
+	-- The player's own pose melts into that one before the animation runs: longer from farther away.
+	MountSettle = {
+		MinimumTime = 0.12,
+		MaximumTime = 0.35,
+		GlideSpeed = 24,
+		Timeout = 1,
+		EntryTolerance = 5,
+	},
 	-- Camera that swings back behind the horse while riding.
 	CameraFollow = {
 		MinimumSpeed = 4,

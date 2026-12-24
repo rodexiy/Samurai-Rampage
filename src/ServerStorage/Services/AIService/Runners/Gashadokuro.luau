@@ -14,12 +14,12 @@ local Actions = {}
 local CombatAnimations
 
 local FinderService
+local CombatStanceService
 local ThreatService
 local WeaponService
 local MovementService
 local PostureService
 local AnimationService
-local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
@@ -100,37 +100,7 @@ function Gashadokuro:Block()
 end
 
 function Gashadokuro:MoveToTarget()
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
-
-	local AllyOffset = Vector3.zero
-
-	local Closest = nil
-	local ClosestDistance = math.huge
-	for _, CharacterIn in CharactersIn do
-		if CharacterIn == Target or CharacterIn == Character then
-			continue
-		end
-
-		if CharacterIn:GetAttribute("IsAI") and not CharacterIn:GetAttribute("Downed") then
-			local Distance = (CharacterIn:GetPivot().Position - Target:GetPivot().Position).Magnitude
-			if Distance < ClosestDistance then
-				Closest = CharacterIn
-				ClosestDistance = Distance
-			end
-		end
-	end
-
-	if Closest then
-		AllyOffset = -(CFrame.new(Character:GetPivot().Position, Closest:GetPivot().Position).LookVector * 10)
-	end
-
-	local PositionToMove = (CFrame.new(Target:GetPivot().Position, RootPart.CFrame.Position) * CFrame.new(
-		0,
-		0,
-		-Config.TargetOffset
-	)).Position + AllyOffset
-
-	Humanoid:MoveTo(PositionToMove)
+	CombatStanceService:Approach(Character, Target, Config.TargetOffset, true)
 end
 
 function Gashadokuro:LookAtTarget()
@@ -281,11 +251,11 @@ end
 function Gashadokuro.Start(_Config: { Lifes: { [string]: any } })
 	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
+	CombatStanceService = Knit.GetService("CombatStanceService")
 	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
 	AnimationService = Knit.GetService("AnimationService")
-	HitboxService = Knit.GetService("HitboxService")
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
@@ -332,7 +302,8 @@ function Gashadokuro.Start(_Config: { Lifes: { [string]: any } })
 	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
 
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll")
+		-- Back on its feet with nobody to fight, it must not keep staring at where the last one was.
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and BindedTarget ~= nil
 	end)
 
 	local HitboxDetected: BindableEvent = Character:FindFirstChild("HitboxDetected")
