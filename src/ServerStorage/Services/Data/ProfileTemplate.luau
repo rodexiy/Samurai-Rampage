@@ -47,6 +47,7 @@ return {
 	IntroCutsceneCompleted = false,
 	FirstMission = {},
 	SecondMission = {},
+	ShipwreckCleanup = { Cleaned = {}, Completed = false },
 	CompletedTriggers = {},
 
 	RaceVariant = 1,

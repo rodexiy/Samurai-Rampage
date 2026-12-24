@@ -42,6 +42,7 @@ type Conversation = {
 	Root: BasePart,
 	Hold: ConversationHold?,
 	Speakers: { Player },
+	KeepRoutineActivity: string?,
 }
 
 local Conversations: { [Model]: Conversation } = {}
@@ -144,7 +145,8 @@ end
 
 local function FaceSpeaker(NPC: Model, Conversation: Conversation)
 	local Activity = NPC:GetAttribute("RoutineActivity")
-	if Activity == "Stationary" or Activity == "Meditating" or NpcRoutineService:IsSleeping(NPC) or NpcRoutineService:IsSeated(NPC) then
+	if (Conversation.KeepRoutineActivity and Activity == Conversation.KeepRoutineActivity) or Activity == "Meditating"
+		or NpcRoutineService:IsSleeping(NPC) or NpcRoutineService:IsSeated(NPC) then
 		return
 	end
 
@@ -182,10 +184,10 @@ local function CheckConversations()
 	end
 end
 
-local function BeginConversation(NPC: Model, Root: BasePart, Player: Player)
+local function BeginConversation(NPC: Model, Root: BasePart, Player: Player, KeepRoutineActivity: string?)
 	local Conversation = Conversations[NPC]
 	if not Conversation then
-		Conversation = { Root = Root, Speakers = {} }
+		Conversation = { Root = Root, Speakers = {}, KeepRoutineActivity = KeepRoutineActivity }
 		Conversations[NPC] = Conversation
 	end
 	table.insert(Conversation.Speakers, Player)
@@ -292,14 +294,14 @@ function DialogService:IsInDialog(Player: Player): boolean
 	return Data ~= nil and Data.npc ~= nil and Data.npc ~= "" and Data.Character == Player.Character
 end
 
-function DialogService:GetDialogTree(player, npc: string)
+function DialogService:GetDialogTree(Player: Player, NPC: string, Model: Model?): (string | number)?
 	local DialogTreeIndex
 	local HighestPriority = 0
-	local Definition = Dialogs[npc]
+	local Definition = Dialogs[NPC]
 	for i, v in Definition.Trees or Definition do
 		if HighestPriority <= (v.priority or 0) then
 			if v.validation then
-				if not v.validation(player) then
+				if not v.validation(Player, Model) then
 					continue
 				end
 				DialogTreeIndex = i
@@ -388,7 +390,7 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	if Definition and Definition.BuildTree then
 		Tree = Definition.BuildTree(Player, NPCModel)
 	elseif Definition then
-		local TreeIndex = self:GetDialogTree(Player, NPC)
+		local TreeIndex = self:GetDialogTree(Player, NPC, NPCModel)
 		Tree = TreeIndex and (Definition.Trees or Definition)[TreeIndex]
 	end
 	if not Tree or not Tree[1] then
@@ -409,7 +411,7 @@ function DialogService:StartDialog(Player: Player, NPC: string, ModelFromPrompt:
 	WatchSource(Player, State)
 	LockDialogAttacks(Character)
 	if Root and NPCModel and NPCModel:IsA("Model") then
-		BeginConversation(NPCModel, Root, Player)
+		BeginConversation(NPCModel, Root, Player, Definition.KeepRoutineActivity)
 	end
 	self.Client.StartDialogEvent:Fire(Player, Body)
 	return Body

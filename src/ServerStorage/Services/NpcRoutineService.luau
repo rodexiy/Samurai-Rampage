@@ -304,7 +304,13 @@ end
 
 function NpcRoutineService:SetDialogPaused(Character: Model, Paused: boolean)
 	local Routine = Routines[Character]
-	if not Routine or Routine.Paused == Paused then
+	if not Routine then
+		if Paused then
+			NpcPathService:Cancel(Character)
+		end
+		return
+	end
+	if Routine.Paused == Paused then
 		return
 	end
 

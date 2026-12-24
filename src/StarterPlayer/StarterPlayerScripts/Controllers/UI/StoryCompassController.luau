@@ -327,6 +327,7 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 				Distance = Distance,
 				Bearing = BearingFromVector(FlatOffset),
 				Mode = Mode,
+				IconOnly = Target:GetAttribute("CompassIconOnly") == true,
 				Label = Target:GetAttribute("CompassLabel"),
 				IconText = Target:GetAttribute("CompassIconText"),
 				IconImage = Target:GetAttribute("CompassIconImage"),
@@ -349,9 +350,11 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 
 		Marker.Visible = true
 		Marker.Position = UDim2.fromScale(PositionScale, 0)
+		Marker.Label.Visible = not TargetData.IconOnly
 
 		if IsOffer then
 			Marker.Label.Text = TargetData.Label or Title
+			Marker.Distance.Visible = not TargetData.IconOnly
 			Marker.Distance.Text = FormatDistance(TargetData.Distance)
 		elseif TargetData.Mode == "MissionName" then
 			Marker.Size = UDim2.fromOffset(180, 48)
@@ -365,7 +368,7 @@ local function RenderTargets(CameraBearing: number, Origin: Vector3)
 			Marker.Label.Text = TargetData.Label or Title
 			Marker.Label.TextColor3 = GOLD
 			Marker.Label.TextSize = 12
-			Marker.Distance.Visible = true
+			Marker.Distance.Visible = not TargetData.IconOnly
 			Marker.Distance.Text = FormatDistance(TargetData.Distance)
 		else
 			local IconText = TargetData.IconText

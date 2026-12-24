@@ -80,6 +80,9 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 		if Options.CompassOnly == true then
 			Target:SetAttribute("CompassOnly", true)
 		end
+		if Options.CompassIconOnly == true then
+			Target:SetAttribute("CompassIconOnly", true)
+		end
 		if typeof(Options.CompassMode) == "string" then
 			Target:SetAttribute("CompassMode", Options.CompassMode)
 		end

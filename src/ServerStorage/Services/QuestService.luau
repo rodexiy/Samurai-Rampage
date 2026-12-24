@@ -13,6 +13,8 @@ local QuestService = Knit.CreateService({
 		MoveTargetBillboard = Knit.CreateSignal(),
 		RemoveTargetBillboard = Knit.CreateSignal(),
 		StoryChanged = Knit.CreateSignal(),
+		ShipwreckChanged = Knit.CreateSignal(),
+		CleanShipwreckDebris = Knit.CreateSignal(),
 	},
 })
 
@@ -85,6 +87,10 @@ end
 
 function QuestService:GetQuestData(QuestName: string): any
 	return GetQuests()[LegacyQuestNames[QuestName] or QuestName]
+end
+
+function QuestService.Client:GetShipwreckState(Player: Player): { Active: boolean, Cleaned: { [string]: boolean } }?
+	return GetQuests().ShipwreckCleanup:GetState(Player)
 end
 
 local function NormalizeQuestName(Name: string): string
@@ -268,12 +274,14 @@ end
 
 -- A target on someone who may be too far away to exist on the player's client: until they do, it is placed
 -- where they are and moves with them. Once they do, the client keeps it on them.
-function QuestService:FollowTarget(Player: Player, Title: string, Model: Model)
+function QuestService:FollowTarget(Player: Player, Title: string, Model: Model, Options: { [string]: any }?)
 	local Position = Model:GetPivot().Position
 	local Targets = FollowedTargets[Player] or {}
 	Targets[Title] = { Model = Model, Position = Position }
 	FollowedTargets[Player] = Targets
-	self:CreateTargetAtPosition(Player, Title, Position, { FollowTag = GetFollowTag(Model) })
+	local TargetOptions = if Options then table.clone(Options) else {}
+	TargetOptions.FollowTag = GetFollowTag(Model)
+	self:CreateTargetAtPosition(Player, Title, Position, TargetOptions)
 
 	if not Following then
 		Following = true
@@ -440,6 +448,10 @@ function QuestService.KnitStart()
 			Quest.Start()
 		end
 	end
+
+	QuestService.Client.CleanShipwreckDebris:Connect(function(Player: Player, Id: string)
+		GetQuests().ShipwreckCleanup:Clean(Player, Id)
+	end)
 
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		ClearOptions(Player)

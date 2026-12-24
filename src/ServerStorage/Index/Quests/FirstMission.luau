@@ -110,13 +110,6 @@ local function GetProgress(Player: Player): Progress?
 	return Data and Data.FirstMission
 end
 
-local function PublishShipwreckVisibility(Player: Player)
-	local Progress = GetProgress(Player)
-	local Visible = Progress ~= nil and Progress.Stage ~= "Complete" and GetAssets() ~= nil
-		and not PlaceService:IsTrading() and not PlaceService:IsHub() and not PlaceService:IsArena()
-	Player:SetAttribute("FirstMissionShipwreckVisible", Visible)
-end
-
 local function IsActive(Scene: Scene): boolean
 	return Scenes[Scene.Player] == Scene and Scene.Player.Parent == Players and Scene.Progress.Stage ~= "Complete"
 end
@@ -713,7 +706,6 @@ local function Finish(Scene: Scene)
 	local Assets = GetAssets()
 	local NextQuest = Assets and Assets:GetAttribute("NextQuest")
 	Scene.Progress.Stage = "Complete"
-	PublishShipwreckVisibility(Player)
 	QuestService:CompleteQuest(Player, QUEST)
 	ObjectiveService:ClearObjective(Player, QUEST, true)
 	FirstMission:Cleanup(Player)
@@ -969,7 +961,6 @@ function FirstMission:PrepareIntroWeapon(Player: Player)
 end
 
 function FirstMission:PrepareWakeUp(Player: Player)
-	PublishShipwreckVisibility(Player)
 	if self:UsesIntroWeapon(Player) then
 		EnsureScene(Player)
 	end
@@ -1020,7 +1011,6 @@ function FirstMission:GetSpawnCFrame(Player: Player): (CFrame?, boolean)
 end
 
 function FirstMission:CharacterReady(Player: Player)
-	PublishShipwreckVisibility(Player)
 	local Scene = Scenes[Player]
 	if not Scene or not Scene.Progress.Stage then
 		return
