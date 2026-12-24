@@ -326,7 +326,6 @@ local Rumors: Rumors = {
 			More = "The peddler left it at the teahouse. The potter cannot walk that far with his leg.",
 			Where = "Ask {Okami}. She keeps it behind the counter.",
 			Who = "{Okami} herself, who reads everyone's letters, I suspect.",
-			Hook = "Delivery",
 		},
 		{
 			Text = "The children of the charcoal burners are hungry, {Sir}. The ronin took their winter rice.",

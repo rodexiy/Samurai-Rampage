@@ -10,21 +10,27 @@ local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local NameGenerator = require(ReplicatedStorage.Shared.Utils.NameGenerator)
 local Favors = require(ServerStorage.Services.Services.NpcFavorService.Favors)
-local Villages = require(ServerStorage.Services.Services.WanderingNpcService.Villages)
+local Letters = require(ServerStorage.Services.Services.NpcFavorService.Letters)
 
 -- Favors village NPCs ask of players during a conversation (NpcSocialService drives the talk). An
 -- NPC proposes something that fits its trade, the season and what the world offers right now: bring
 -- it items (fish, logs, bandages), hunt the fox raiding the coops, drive
--- off a ronin near the village, find a thing it lost, or ride a parcel to another village in time.
+-- off a ronin near the village, find a thing it lost, or carry a letter to
+-- someone of the story, which the player can read on the way. A player has one favor at a time.
 -- Accepting shows an objective; the favor becomes Ready when its goal is met and is handed in with
 -- Complete, which pays the player and fires Completed. Trust and honor are the caller's business.
 local NpcFavorService = Knit.CreateService({
 	Name = "NpcFavorService",
-	Client = {},
+	Client = {
+		-- The letter the player carries, in their language, or nil once it is out of their hands.
+		LetterChanged = Knit.CreateSignal(),
+	},
 })
 
 export type Text = { Text: string, Values: { [string]: string }? }
 export type Offer = { Kind: string, Ask: { Text }, Data: any }
+-- A letter as the player reads it.
+export type ReadableLetter = { Recipient: string, Message: string, Signature: string }
 export type State = "None" | "Active" | "Ready" | "Failed"
 
 -- What an offer is about, kept from MakeOffer to Accept.
@@ -36,11 +42,9 @@ type OfferData = {
 	Count: number?,
 	-- Ronin and lost item favors: where the ronin appears or the thing lies.
 	Position: Vector3?,
-	-- Deliveries: who receives the parcel, or where it goes when no one in another village can.
+	-- Deliveries: the letter and who receives it.
 	Recipient: Model?,
-	Destination: Vector3?,
-	Radius: number?,
-	TimeLimit: number?,
+	Letter: Letters.Letter?,
 	Reward: number,
 	-- What the objective says: "Bring 2 salmon to Gonbei".
 	Objective: string,
@@ -62,24 +66,25 @@ type Favor = {
 	Spawned: { Instance },
 	Mob: Model?,
 	PlayerHit: boolean,
-	EndTime: number?,
 }
 
 type Weights = { [string]: number }
 
-local MaxActive = 3
+local MaxActive = 1
 local Rolls = Random.new()
 local ObjectiveTitle = "Favor"
 local CountWords = { "one", "two", "three" }
 local TickSeconds = 0.5
-local ArriveRadius = 12
+local ArriveRadius = 10
+local ArriveHeight = 10
 local RoninMinutes = 15
 local DownedRoninCleanup = 45
 local MaxRonins = 4
-local MinDeliveryDistance = 250
-local HorseSpeed = 30
-local DeliveryBuffer = 1.6
-local DeliveryTime = NumberRange.new(90, 600)
+-- Whoever is closer than this needs no one to carry them a letter.
+local MinDeliveryDistance = 100
+-- Tetsu a letter pays for each stud of the way, on top of its base, and the most that adds.
+local DistancePay = 0.03
+local MaxDistancePay = 60
 local GroundTries = 10
 
 -- How often each kind comes up for anyone, and how much more for some trades.
@@ -88,7 +93,7 @@ local BaseWeights: Weights = {
 	Fox = 1.5,
 	Ronin = 1,
 	LostItem = 1.5,
-	Delivery = 1.5,
+	Delivery = 2,
 }
 local JobWeights: { [string]: Weights } = {
 	["fisherman"] = { Fish = 5 },
@@ -121,16 +126,18 @@ local Spoken: { [string]: { string } } = {
 	WoodLog = { "log", "logs" },
 	Bandage = { "bandage", "bandages" },
 }
--- Tetsu paid per item brought.
+-- Tetsu paid per item brought. A fish pays FishPay, plus FishDifficultyPay for each point of its difficulty.
+local FishPay = 12
+local FishDifficultyPay = 0.3
 local ItemRewards: { [string]: number } = {
-	WoodLog = 20,
-	Bandage = 40,
+	WoodLog = 10,
+	Bandage = 15,
 }
 local KindRewards: { [string]: number } = {
-	Fox = 120,
-	Ronin = 260,
-	LostItem = 110,
-	Delivery = 70,
+	Fox = 50,
+	Ronin = 90,
+	LostItem = 40,
+	Delivery = 40,
 }
 -- What some trades add to the coins, now and then.
 local JobGifts: { [string]: { Item: string, Count: number } } = {
@@ -146,6 +153,8 @@ local PendingOffers: { [Player]: { [Model]: Offer } } = {}
 local WatchedNpcs: { [Model]: boolean } = {}
 local RoninFavors: { [Model]: Favor } = {}
 local DeliveryTicking = false
+-- The letters each player already carried, so that new ones come first.
+local CarriedLetters: { [Player]: { [Letters.Letter]: boolean } } = {}
 local CompletedEvent = Instance.new("BindableEvent")
 
 NpcFavorService.Completed = CompletedEvent.Event
@@ -157,6 +166,7 @@ local DamageService
 local InventoryService
 local ItemService
 local LayerService
+local LocalizationService
 local MobService
 local NpcChatterService
 local NpcSpeechService
@@ -254,8 +264,21 @@ local function DrawText(Lines: { Favors.Line }, Npc: Model, Data: OfferData): Te
 	return { Text = Pick(Fitting), Values = GetValues(Npc, Data) }
 end
 
+local function ToBubbles(Lines: { string }, Values: { [string]: string }): { Text }
+	local Bubbles: { Text } = {}
+	for _, Line in Lines do
+		table.insert(Bubbles, { Text = Line, Values = Values })
+	end
+	return Bubbles
+end
+
 -- The bubbles of one way to ask for the favor; trade-specific ways win half of the time.
 local function DrawAsk(Kind: string, Npc: Model, Data: OfferData): { Text }
+	local Values = GetValues(Npc, Data)
+	if Data.Letter then
+		return ToBubbles(Data.Letter.Ask, Values)
+	end
+
 	local Job = NpcChatterService:GetJob(Npc)
 	local Specific: { Favors.Ask } = {}
 	local Generic: { Favors.Ask } = {}
@@ -270,12 +293,7 @@ local function DrawAsk(Kind: string, Npc: Model, Data: OfferData): { Text }
 		return {}
 	end
 
-	local Values = GetValues(Npc, Data)
-	local Bubbles: { Text } = {}
-	for _, Bubble in Pick(Pool).Bubbles do
-		table.insert(Bubbles, { Text = Bubble, Values = Values })
-	end
-	return Bubbles
+	return ToBubbles(Pick(Pool).Bubbles, Values)
 end
 
 local function GetGroundFilter(): { Instance }
@@ -394,7 +412,7 @@ local function BuildFish(Npc: Model, Player: Player): OfferData?
 	end
 
 	local Most = if Fish.Weight >= 10 then 3 elseif Fish.Weight >= 5 then 2 else 1
-	return BuildItems(Npc, Player, Name, { Name }, Rolls:NextInteger(1, Most), math.floor(30 + Fish.Difficulty * 0.8))
+	return BuildItems(Npc, Player, Name, { Name }, Rolls:NextInteger(1, Most), math.floor(FishPay + Fish.Difficulty * FishDifficultyPay))
 end
 
 local function BuildWood(Npc: Model, Player: Player): OfferData?
@@ -478,84 +496,65 @@ local function BuildLostItem(Npc: Model, Player: Player): OfferData?
 	return Data
 end
 
--- Someone in another village to carry the parcel to.
-local function FindRecipient(Npc: Model): Model?
-	local Village = NpcChatterService:GetVillage(Npc)
-	local Candidates: { Model } = {}
-	for _, Member in NpcChatterService:GetMembers(nil, "Villager") do
-		if NpcChatterService:GetVillage(Member) ~= Village and IsAlive(Member) then
-			table.insert(Candidates, Member)
+-- Someone of the story as they stand in the world, if this place has them.
+local function FindRecipient(Recipient: Letters.Recipient): Model?
+	local Npcs = workspace:FindFirstChild("NPCs")
+	for _, Name in if Npcs then Recipient.Models else {} do
+		local Model = (Npcs :: Instance):FindFirstChild(Name)
+		if Model and Model:IsA("Model") and Model.PrimaryPart and IsAlive(Model) then
+			return Model
 		end
 	end
-	return if #Candidates > 0 then Pick(Candidates) else nil
+	return nil
 end
 
--- A timed delivery area (MissionBoardService DeliveryTimed) far enough from the NPC, for when no
--- other village has people in it.
-local function FindDeliveryArea(From: Vector3): BasePart | Model | nil
-	local Models = ReplicatedStorage.Assets:FindFirstChild("Models")
-	local Folder = Models and Models:FindFirstChild("TimedDeliveryAreas")
-	if not Folder then
-		return nil
-	end
+type Route = { Recipient: Letters.Recipient, Model: Model, Letter: Letters.Letter }
 
-	local Areas: { BasePart | Model } = {}
-	for _, Area in Folder:GetChildren() do
-		if (Area:IsA("BasePart") or Area:IsA("Model")) and (Area:GetPivot().Position - From).Magnitude >= MinDeliveryDistance then
-			table.insert(Areas, Area)
+-- Every letter the NPC could write to someone far enough away.
+local function FindRoutes(Npc: Model): { Route }
+	local Origin = Npc:GetPivot().Position
+	local IsGuard = NpcChatterService:GetJob(Npc) == "guard"
+	local Routes: { Route } = {}
+	for _, Recipient in Letters do
+		local Model = FindRecipient(Recipient)
+		if not Model or Flat(Model:GetPivot().Position - Origin).Magnitude < MinDeliveryDistance then
+			continue
+		end
+
+		for _, Letter in Recipient.Letters do
+			if (Letter.Guard == true) == IsGuard then
+				table.insert(Routes, { Recipient = Recipient, Model = Model, Letter = Letter })
+			end
 		end
 	end
-	return if #Areas > 0 then Pick(Areas) else nil
-end
-
-local function GetVillageName(Village: string?): string
-	local Config = Village and Villages[Village]
-	return if Config then Config.DisplayName elseif Village then Village else "the next village"
+	return Routes
 end
 
 local function BuildDelivery(Npc: Model, Player: Player): OfferData?
-	if HasKind(Player, "Delivery") then
+	local Routes = FindRoutes(Npc)
+	if #Routes == 0 then
 		return nil
 	end
 
-	local Origin = Npc:GetPivot().Position
-	local Data = NewData(Npc, Player, KindRewards.Delivery, "")
-	local Recipient = FindRecipient(Npc)
-	local RecipientName: string
-	local Place: string
-	if Recipient then
-		Data.Recipient = Recipient
-		Data.Destination = Recipient:GetPivot().Position
-		Data.Radius = ArriveRadius
-		RecipientName = NpcChatterService:GetName(Recipient) or NameGenerator:Male(false)
-		Place = GetVillageName(NpcChatterService:GetVillage(Recipient))
-	else
-		local Area = FindDeliveryArea(Origin)
-		if not Area then
-			return nil
+	local Carried = CarriedLetters[Player] or {}
+	local Fresh: { Route } = {}
+	for _, Route in Routes do
+		if not Carried[Route.Letter] then
+			table.insert(Fresh, Route)
 		end
-
-		local Size = if Area:IsA("BasePart") then Area.Size else Area:GetExtentsSize()
-		Data.Destination = Area:GetPivot().Position
-		Data.Radius = math.max(ArriveRadius, math.max(Size.X, Size.Z) / 2)
-		RecipientName = NameGenerator:Male(false)
-		local Label = Area:GetAttribute("DisplayName")
-		Place = if typeof(Label) == "string" then Label else Area.Name
 	end
 
-	local Destination = Data.Destination :: Vector3
-	local Distance = Flat(Destination - Origin).Magnitude
-	local TimeLimit = math.clamp(math.floor(45 + Distance / HorseSpeed * DeliveryBuffer), DeliveryTime.Min, DeliveryTime.Max)
-	local Parcel = Pick(Favors.Parcels)
-	Data.TimeLimit = TimeLimit
-	Data.Reward = math.floor(KindRewards.Delivery + math.min(Distance * 0.12, 330))
-	Data.Objective = `Deliver the {Parcel} to {RecipientName} in {Place}`
-	Data.Values.Item = Parcel
-	Data.Values.Recipient = RecipientName
-	Data.Values["Recipient.Gender"] = if Recipient then NpcChatterService:GetGender(Recipient) else "Male"
-	Data.Values.Place = Place
+	local Route = Pick(if #Fresh > 0 then Fresh else Routes)
+	local Origin = Npc:GetPivot().Position
+	local Destination = Route.Model:GetPivot().Position
+	local DistanceBonus = math.min(Flat(Destination - Origin).Magnitude * DistancePay, MaxDistancePay)
+	local Name = Route.Recipient.Name
+	local Data = NewData(Npc, Player, math.floor(KindRewards.Delivery + DistanceBonus), `Deliver the letter to {Name}`)
+	Data.Recipient = Route.Model
+	Data.Letter = Route.Letter
+	Data.Values.Recipient = Name
+	Data.Values["Recipient.Gender"] = Route.Recipient.Gender
 	Data.Values.Direction = Compass.GetDirection(Origin, Destination)
-	Data.Values.Minutes = tostring(math.max(1, math.floor(TimeLimit / 60)))
 	return Data
 end
 
@@ -634,15 +633,15 @@ local function IsItemFavor(Favor: Favor): boolean
 	return Favor.Data.Items ~= nil
 end
 
-local function ShowObjective(Favor: Favor, Text: string, Target: number, Current: number, EndTime: number?)
+local function ShowObjective(Favor: Favor, Text: string, Target: number, Current: number)
 	ObjectiveService:AddObjective(Favor.Player, Favor.ObjectiveName, {
-		{ Name = Text, TargetAmount = Target, CurrentAmount = Current, EndTime = EndTime },
+		{ Name = Text, TargetAmount = Target, CurrentAmount = Current },
 	}, ObjectiveTitle, false)
 end
 
-local function AddTarget(Favor: Favor, Title: string, Parent: Instance)
+local function AddTarget(Favor: Favor, Title: string, Model: Model)
 	table.insert(Favor.Targets, Title)
-	QuestService:CreateTarget(Favor.Player, Title, Parent)
+	QuestService:FollowTarget(Favor.Player, Title, Model)
 end
 
 local function AddTargetAt(Favor: Favor, Title: string, Position: Vector3)
@@ -671,6 +670,12 @@ local function ReleaseRonin(Favor: Favor)
 	end
 end
 
+local function TakeLetter(Favor: Favor)
+	if Favor.Data.Letter then
+		NpcFavorService.Client.LetterChanged:Fire(Favor.Player, nil)
+	end
+end
+
 -- Stops everything the favor runs and removes what it put in the world.
 local function Teardown(Favor: Favor)
 	for _, Connection in Favor.Connections do
@@ -692,6 +697,7 @@ local function Teardown(Favor: Favor)
 
 	ReleaseRonin(Favor)
 	RemoveTargets(Favor)
+	TakeLetter(Favor)
 end
 
 local function IsCurrent(Favor: Favor): boolean
@@ -863,34 +869,35 @@ local function StartLostItem(Favor: Favor): boolean
 	return true
 end
 
-local function GetDestination(Favor: Favor): Vector3?
-	local Recipient = Favor.Data.Recipient
-	if Recipient then
-		return if IsAlive(Recipient) then Recipient:GetPivot().Position else nil
-	end
-	return Favor.Data.Destination
+-- The letter as it is written, in the player's language.
+local function WriteLetter(Favor: Favor, Letter: Letters.Letter): ReadableLetter
+	local Values = GetValues(Favor.Npc, Favor.Data)
+	local Language = LocalizationService:GetLanguage(Favor.Player)
+	return {
+		Recipient = NpcSpeechService:Fill(Favor.Npc, "To {Recipient}", Values, Language),
+		Message = NpcSpeechService:Fill(Favor.Npc, Letter.Message, Values, Language),
+		Signature = NpcSpeechService:Fill(Favor.Npc, "{N}", Values, Language),
+	}
 end
 
-local function Deliver(Favor: Favor)
-	local Recipient = Favor.Data.Recipient
-	if Recipient then
-		local Values = GetValues(Favor.Npc, Favor.Data)
-		NpcSpeechService:Say(Recipient, Pick(Favors.Received), nil, true, nil, Values)
-	end
+local function Deliver(Favor: Favor, Recipient: Model)
+	local Letter = Favor.Data.Letter :: Letters.Letter
+	TakeLetter(Favor)
+	NpcSpeechService:Say(Recipient, Letter.Reply, nil, true, nil, GetValues(Favor.Npc, Favor.Data))
 	SetReady(Favor)
 end
 
 local function CheckArrival(Favor: Favor)
 	local Character = Favor.Player.Character
 	local Root = Character and Character.PrimaryPart
-	local Destination = GetDestination(Favor)
-	if not Root or not Destination then
+	local Recipient = Favor.Data.Recipient
+	if not Root or not Recipient or not IsAlive(Recipient) then
 		return
 	end
 
-	local Radius = Favor.Data.Radius or ArriveRadius
-	if Flat(Root.Position - Destination).Magnitude <= Radius and math.abs(Root.Position.Y - Destination.Y) <= Radius + 8 then
-		Deliver(Favor)
+	local Offset = Root.Position - Recipient:GetPivot().Position
+	if Flat(Offset).Magnitude <= ArriveRadius and math.abs(Offset.Y) <= ArriveHeight then
+		Deliver(Favor, Recipient)
 	end
 end
 
@@ -914,35 +921,24 @@ end
 
 local function StartDelivery(Favor: Favor): boolean
 	local Data = Favor.Data
-	local TimeLimit = Data.TimeLimit :: number
 	local Recipient = Data.Recipient
-	if Recipient and not IsAlive(Recipient) then
+	local Letter = Data.Letter
+	if not Recipient or not Letter or not IsAlive(Recipient) then
 		return false
 	end
 
-	Favor.EndTime = workspace:GetServerTimeNow() + TimeLimit
-	ShowObjective(Favor, Data.Objective, TimeLimit, 0, Favor.EndTime)
-	if Recipient then
-		AddTarget(Favor, Data.Values.Recipient, Recipient)
+	local Carried = CarriedLetters[Favor.Player] or {}
+	Carried[Letter] = true
+	CarriedLetters[Favor.Player] = Carried
 
-		local function OnRecipientLost()
-			if Favor.State == "Active" then
-				SetFailed(Favor, `{Data.Values.Recipient} can no longer receive the delivery.`)
-			end
-		end
-		table.insert(Favor.Connections, Recipient.Destroying:Connect(OnRecipientLost))
-		table.insert(Favor.Connections, Recipient:GetAttributeChangedSignal("Died"):Connect(function()
-			if Recipient:GetAttribute("Died") then
-				OnRecipientLost()
-			end
-		end))
-	else
-		AddTargetAt(Favor, Data.Values.Recipient, Data.Destination :: Vector3)
-	end
+	ShowObjective(Favor, Data.Objective, 1, 0)
+	-- Not just the name: a quest may already have a target on the same person.
+	AddTarget(Favor, `Letter to {Data.Values.Recipient}`, Recipient)
+	NpcFavorService.Client.LetterChanged:Fire(Favor.Player, WriteLetter(Favor, Letter))
 
-	table.insert(Favor.Threads, task.delay(TimeLimit, function()
-		if IsCurrent(Favor) and Favor.State == "Active" then
-			SetFailed(Favor, "The delivery failed. You ran out of time.")
+	table.insert(Favor.Connections, Recipient.Destroying:Connect(function()
+		if Favor.State == "Active" then
+			SetFailed(Favor, `{Data.Values.Recipient} can no longer receive the letter.`)
 		end
 	end))
 
@@ -1051,7 +1047,7 @@ function NpcFavorService:HasRoom(Player: Player): boolean
 end
 
 -- Something the NPC could ask of the player right now, or nil when nothing fits: it already has a
--- favor going with them, they carry too many, or the world has nothing to offer. Hook is the kind the
+-- favor going with them, the player already has another, or the world has nothing to offer. Hook is the kind the
 -- conversation leans toward ("Fish", "Wood", "Fox", "Ronin", "LostItem", "Delivery", "Medicine").
 function NpcFavorService:MakeOffer(Npc: Model, Player: Player, Hook: string?): Offer?
 	if not NpcChatterService:IsMember(Npc) or not IsAlive(Npc) or Player.Parent ~= Players then
@@ -1107,7 +1103,6 @@ function NpcFavorService:Accept(Npc: Model, Player: Player, Offer: Offer): Text?
 		Spawned = {},
 		Mob = nil,
 		PlayerHit = false,
-		EndTime = nil,
 	}
 	Favor.ObjectiveName = `NpcFavor_{Favor.Id}`
 	GetFavors(Player)[Npc] = Favor
@@ -1218,6 +1213,7 @@ local function OnPlayerRemoving(Player: Player)
 	end
 	PlayerFavors[Player] = nil
 	PendingOffers[Player] = nil
+	CarriedLetters[Player] = nil
 end
 
 function NpcFavorService.KnitInit()
@@ -1228,6 +1224,7 @@ function NpcFavorService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
 	LayerService = Knit.GetService("LayerService")
+	LocalizationService = Knit.GetService("LocalizationService")
 	MobService = Knit.GetService("MobService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")

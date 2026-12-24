@@ -213,6 +213,8 @@ local Dialogue: Dialogue = {
 		-- It remembers the player only vaguely, and not their name
 		Remember = { "RemindName", "RemindGuess", "RemindNever", "Goodbye" },
 		FavorOffer = { "AcceptFavor", "DeclineFavor" },
+		-- Talking about a favor that is still to be done
+		FavorTask = { "FavorGiveUp", "BackRoot" },
 		-- It came to the player for help (VillageEventService).
 		HelpRequest = { "HearHelp", "RefuseHelp" },
 
@@ -2491,7 +2493,7 @@ local Dialogue: Dialogue = {
 			Label = "Where's {T} again?",
 			Show = { Favor = { "Active" } },
 			Action = "FavorWhere",
-			Next = "Chat",
+			Next = "FavorTask",
 			Player = { "Remind me, where was {T}?" },
 			Replies = { "..." },
 		},
@@ -2522,10 +2524,20 @@ local Dialogue: Dialogue = {
 			Label = "About your request",
 			Show = { Favor = { "Task" } },
 			Action = "FavorCheck",
-			Next = "Talk",
+			Next = "FavorTask",
 			Player = { "About what you asked of me...", "About that favor..." },
 			Replies = { "No hurry, {Sir}. But don't forget us." },
 			Branches = { Done = { "..." } },
+		},
+
+		FavorGiveUp = {
+			Label = "I can't do it",
+			Show = { Favor = { "Active", "Task" } },
+			Action = "FavorFailed",
+			Next = "Chat",
+			Trust = -3,
+			Player = { "Forgive me. I can't do this for you after all." },
+			Replies = { "...It can't be helped, {Sir}.", "I see. I'll ask someone else, then." },
 		},
 
 		FavorTurnIn = {

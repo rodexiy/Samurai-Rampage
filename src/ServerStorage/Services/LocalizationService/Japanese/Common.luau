@@ -12,4 +12,9 @@ return {
 	["Never mind. It's too late now."] = "もういい。今となっては遅い。",
 	["Last I saw, {T} was {Direction} of here. The {T.Job}, remember?"] = "最後に見たとき、{T}はここから{Direction}のほうにいた。ほら、{T.Job}の。",
 	["A message? For me? I don't think so."] = "伝言？ おれに？ まさか。",
+	["You already owe someone a favor, {Sir}. Finish that one first."] = "もう誰かの頼みを引き受けているんでしょう、{Sir}。まずそちらを済ませてください。",
+	["One promise at a time, {Sir}. Come back when your hands are free."] = "約束は一つずつです、{Sir}。手が空いたらまた来てください。",
+	["I can't do it"] = "できそうにない",
+	["Forgive me. I can't do this for you after all."] = "すまない。やはり引き受けられそうにない。",
+	["I see. I'll ask someone else, then."] = "そうですか。では、ほかの人に頼みます。",
 }

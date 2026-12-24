@@ -12,7 +12,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 -- Talking to village NPCs, as in open world games: unarmed, press or hold the block input (F / L2)
 -- while facing an NPC to focus on it (the Talk Focus setting picks toggle or hold for each device), and
--- pick what to say from the options shown in the control hints.
+-- pick what to say from the options in the box at the bottom of the screen (NpcTalkController).
 -- Anyone lying beaten on the ground can be talked to the same way. Someone who waits for the player
 -- (a guard asking for their side) is the one focused, wherever the camera looks.
 -- Letting go (or pressing again, in toggle mode) pauses the conversation: focusing the same NPC again
@@ -27,7 +27,8 @@ type FocusInfo = { Name: string, Title: string, Options: { OptionInfo }, Busy: b
 type ChoiceResult = { Name: string, Title: string, Options: { OptionInfo } }
 type Slot = { Keyboard: Enum.KeyCode, Gamepad: Enum.KeyCode }
 -- The talk with one NPC, kept while the player lets go and comes back.
-type Conversation = { Npc: Model, Options: { OptionInfo }, Busy: boolean }
+type Conversation = { Npc: Model, Options: { OptionInfo }, Busy: boolean, Picked: number? }
+type Header = { Name: string, Title: string }
 -- Pause keeps the conversation for a while, End finishes it, Silent drops it (the server ended it).
 type StopMode = "Pause" | "End" | "Silent"
 
@@ -73,6 +74,7 @@ local CameraController
 local ControlHintsController
 local KeybindController
 local NpcSocialService
+local NpcTalkController
 
 local Target: Model? = nil
 local Focused: Model? = nil
@@ -82,7 +84,7 @@ local Toggled = false
 -- The talk input's press was taken here, so its release is too.
 local PressTaken = false
 local Current: Conversation? = nil
-local Header: ControlBindings.Binding? = nil
+local Header: Header? = nil
 -- Someone waiting for the player to talk to them: the talk hint points at them for a while.
 local Summoner: Model? = nil
 local SummonedUntil = 0
@@ -199,43 +201,43 @@ local function IsTogglingNow(): boolean
 	return IsToggleMode(IsGamepadInput(UserInputService:GetLastInputType()))
 end
 
--- "Kichibei, Rice farmer" once introduced; "???" before.
+-- Name and trade once introduced; "???" before.
 local function SetHeader(Name: string, Title: string)
-	local Label = if Title ~= "" then `{Name}, {Title}` else Name
-	Header = { Label = Label, Keyboard = Talk.Keyboard, Gamepad = Talk.Gamepad, Hold = not IsTogglingNow() }
+	Header = { Name = Name, Title = Title }
 end
 
-local function ShowHints()
-	local Entries: { ControlBindings.Binding } = {}
-	if Header then
-		table.insert(Entries, Header)
-	end
-
-	if Current and Current.Npc == Focused and not Current.Busy then
-		for Index, Option in Current.Options do
-			local Slot = SLOTS[Index]
-			if Slot then
-				table.insert(Entries, { Label = Option.Label, Keyboard = { Slot.Keyboard }, Gamepad = { Slot.Gamepad } })
-			end
-		end
-	end
-
-	ControlHintsController:Set(HINT_ID, Entries, { Priority = HINT_PRIORITY })
-end
-
--- The talk hints say "(hold)" only where the input is held.
-local function RefreshHoldLabels()
-	local Hold = not IsTogglingNow()
-	if Talk.Hold == Hold and (not Header or Header.Hold == Hold) then
+-- Draws the talk in its box. What was offered stays, dimmed, while the NPC answers.
+local function ShowTalk()
+	if not Header then
 		return
 	end
 
-	Talk.Hold = Hold
-	if Header then
-		Header.Hold = Hold
-		ShowHints()
+	local Chat = if Current and Current.Npc == Focused then Current else nil
+	local Options: { ControlBindings.Binding } = {}
+	for Index, Option in if Chat then Chat.Options else {} do
+		local Slot = SLOTS[Index]
+		if Slot then
+			table.insert(Options, { Label = Option.Label, Keyboard = { Slot.Keyboard }, Gamepad = { Slot.Gamepad } })
+		end
 	end
-	ControlHintsController:Refresh()
+
+	NpcTalkController:Show({
+		Name = Header.Name,
+		Title = Header.Title,
+		Options = Options,
+		Leave = if Toggled then Talk else nil,
+		Busy = Chat ~= nil and Chat.Busy,
+		Picked = if Chat then Chat.Picked else nil,
+	})
+end
+
+-- The talk hint says "(hold)" only where the input is held.
+local function RefreshHoldLabels()
+	local Hold = not IsTogglingNow()
+	if Talk.Hold ~= Hold then
+		Talk.Hold = Hold
+		ControlHintsController:Refresh()
+	end
 end
 
 -- Keeps the character turned toward the NPC while focusing on it.
@@ -269,7 +271,8 @@ local function ChooseOption(Index: number)
 	end
 
 	Chat.Busy = true
-	ShowHints()
+	Chat.Picked = Index
+	ShowTalk()
 	task.spawn(function()
 		local Result: ChoiceResult? = NpcSocialService:Choose(Chat.Npc, Option.Id)
 		if Current ~= Chat then
@@ -277,12 +280,13 @@ local function ChooseOption(Index: number)
 		end
 
 		Chat.Busy = false
+		Chat.Picked = nil
 		Chat.Options = if Result then Result.Options else {}
 		if Result and Focused == Chat.Npc then
 			SetHeader(Result.Name, Result.Title)
 		end
 		if Focused == Chat.Npc then
-			ShowHints()
+			ShowTalk()
 		end
 	end)
 end
@@ -319,6 +323,7 @@ local function StopFocus(Mode: StopMode)
 	end
 
 	ContextActionService:UnbindAction(OPTION_ACTION)
+	NpcTalkController:Hide()
 	ControlHintsController:Clear(HINT_ID)
 	CameraController:SetLookTarget(nil)
 	if TurnConnection then
@@ -400,8 +405,9 @@ local function StartFocus(Npc: Model, Info: FocusInfo)
 	Highlight = Outline
 
 	BindOptions()
-	ShowHints()
-	ControlHintsController:Refresh()
+	ShowTalk()
+	-- Nothing to hint at while talking: the box says it all.
+	ControlHintsController:Set(HINT_ID, {}, { Priority = HINT_PRIORITY })
 	FocusChanged:Fire(Npc)
 end
 
@@ -545,6 +551,17 @@ local function IsTalkInput(Input: InputObject): boolean
 	return KeybindController:Matches(Input, "Block", Device)
 end
 
+-- The talk pauses, or the request to start it is dropped.
+local function LetGo()
+	Holding = false
+	Toggled = false
+	if Focused then
+		StopFocus("Pause")
+	else
+		FocusRevision += 1
+	end
+end
+
 local function OnFocusInput(_: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	if not IsTalkInput(Input) then
 		return Enum.ContextActionResult.Pass
@@ -553,14 +570,8 @@ local function OnFocusInput(_: string, State: Enum.UserInputState, Input: InputO
 	if State == Enum.UserInputState.Begin then
 		-- In toggle mode, the second press lets go.
 		if Toggled and Holding then
-			Holding = false
-			Toggled = false
 			PressTaken = true
-			if Focused then
-				StopFocus("Pause")
-			else
-				FocusRevision += 1
-			end
+			LetGo()
 			return Enum.ContextActionResult.Sink
 		end
 
@@ -582,12 +593,7 @@ local function OnFocusInput(_: string, State: Enum.UserInputState, Input: InputO
 
 	PressTaken = false
 	if Holding and not Toggled then
-		Holding = false
-		if Focused then
-			StopFocus("Pause")
-		else
-			FocusRevision += 1
-		end
+		LetGo()
 	end
 	return Enum.ContextActionResult.Sink
 end
@@ -651,6 +657,7 @@ function SocialController.KnitInit()
 	ControlHintsController = Knit.GetController("ControlHintsController")
 	KeybindController = Knit.GetController("KeybindController")
 	NpcSocialService = Knit.GetService("NpcSocialService")
+	NpcTalkController = Knit.GetController("NpcTalkController")
 end
 
 function SocialController.KnitStart()
@@ -663,6 +670,8 @@ function SocialController.KnitStart()
 		return Target ~= nil and Focused == nil
 	end)
 
+	NpcTalkController.Chosen:Connect(ChooseOption)
+	NpcTalkController.Left:Connect(LetGo)
 	BindFocus()
 	KeybindController.Changed:Connect(BindFocus)
 	RefreshHoldLabels()
@@ -689,7 +698,7 @@ function SocialController.KnitStart()
 				if Info and Focused == Npc and Current then
 					Current.Options = Info.Options
 					SetHeader(Info.Name, Info.Title)
-					ShowHints()
+					ShowTalk()
 				end
 			end)
 			return

@@ -12,4 +12,9 @@ return {
 	["Never mind. It's too late now."] = "Deixa pra lá. Agora já é tarde.",
 	["Last I saw, {T} was {Direction} of here. The {T.Job}, remember?"] = "Da última vez que vi, {T} estava ao {Direction} daqui. {T.Job}, lembra?",
 	["A message? For me? I don't think so."] = "Um recado? Pra mim? Acho que não.",
+	["You already owe someone a favor, {Sir}. Finish that one first."] = "Você já está devendo um favor a alguém, {Sir}. Termine esse primeiro.",
+	["One promise at a time, {Sir}. Come back when your hands are free."] = "Uma promessa de cada vez, {Sir}. Volte quando estiver livre.",
+	["I can't do it"] = "Não vou conseguir",
+	["Forgive me. I can't do this for you after all."] = "Perdão. No fim, não vou conseguir fazer isso por você.",
+	["I see. I'll ask someone else, then."] = "Entendi. Vou pedir a outra pessoa, então.",
 }

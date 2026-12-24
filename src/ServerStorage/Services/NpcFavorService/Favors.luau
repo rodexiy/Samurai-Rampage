@@ -1,10 +1,10 @@
 -- What village NPCs say when they ask a player for a favor (NpcFavorService). Every line is a template:
 -- {Sir} is how the NPC addresses the player and is filled by the conversation; {N}, {N.Spouse},
 -- {N.SpouseWord} ("wife" or "husband"), {N.Son}, {Doctor}, {Lender}, {Village} and the rest come from
--- NpcChatterService:GetValues; NpcFavorService adds {Item}, {Count}, {Place}, {Direction}, {Recipient}
--- and {Minutes} where they make sense. Any person can be followed by a pronoun, which fits whether they
+-- NpcChatterService:GetValues; NpcFavorService adds {Item}, {Count}, {Direction} and {Recipient}
+-- where they make sense. Any person can be followed by a pronoun, which fits whether they
 -- are a man or a woman: {N.He}, {N.Spouse.Him}, {Recipient.His}, {Recipient.HeCap}, {Recipient.HisCap}.
--- Received lines are said by the recipient, but their {N} is still the NPC who asked for the favor.
+-- What is asked, written and answered about each letter (Delivery) is in Letters.
 --
 -- A line written as { Text = "...", Jobs = { "cook" } } is only said by NPCs of those trades.
 export type Line = string | { Text: string, Jobs: { string }? }
@@ -25,10 +25,6 @@ export type Kind = {
 
 export type Favors = {
 	Kinds: { [string]: Kind },
-	-- Said by the NPC a delivery is carried to, when the player arrives.
-	Received: { string },
-	-- What a delivery is: "Carry this {Item}".
-	Parcels: { string },
 	-- What an NPC may have lost: "my {Item}".
 	LostThings: { string },
 }
@@ -386,74 +382,30 @@ local Favors: Favors = {
 		},
 
 		Delivery = {
-			Ask = {
-				{
-					Bubbles = {
-						"This {Item} must reach {Recipient} in {Place} at once, {Sir}.",
-						"If it is late, the bargain is lost and my family with it. Have you a horse?",
-					},
-				},
-				{
-					Jobs = { "peddler", "porter" },
-					Bubbles = {
-						"My legs are too slow, and the {Item} is promised to {Recipient} in {Place}.",
-						"Ride hard, {Sir}, and I will pay you a porter's wage twice over.",
-					},
-				},
-				{
-					Bubbles = {
-						"{Recipient} in {Place} is waiting on this {Item}, {Sir}. {Recipient.HisCap} mother is gravely ill.",
-						"On foot I would never arrive in time. Could you ride there for me?",
-					},
-				},
-				{
-					Jobs = { "guard" },
-					Bubbles = {
-						"Orders for {Place}, {Sir}. {Recipient} must have this {Item} quickly.",
-						"I cannot leave my watch. Take a horse and ride.",
-					},
-				},
-			},
+			-- Each letter has its own (Letters).
+			Ask = {},
 			Accept = {
-				"Ride {Direction}, {Sir}, and do not stop to rest. You have {Minutes} minutes at most.",
-				"Thank you! Give it to {Recipient} {Recipient.Him}self and no one else.",
-				"Go now, {Sir}. Every moment counts.",
+				"Thank you, {Sir}. Put it in {Recipient}'s own hands.",
+				"Follow the road {Direction}, {Sir}, and you will find {Recipient}.",
+				{ Text = "The seal is thin, {Sir}. I trust you not to read it.", Jobs = { "guard" } },
 			},
 			Hint = {
-				"{Place} lies {Direction} of here. Follow the road and ask for {Recipient}.",
-				"You have no time to walk, {Sir}. Call your horse and ride.",
-				"Put the {Item} in {Recipient}'s own hands, {Sir}.",
+				"{Recipient} is {Direction} of here, {Sir}. Anyone on the road can point the way.",
+				"Put the letter in {Recipient}'s own hands, {Sir}, and no one else's.",
 			},
 			Thanks = {
-				"{Recipient} has it in time? Thank the gods. Here, take this for your trouble.",
-				"You rode like the wind, {Sir}. I owe you more than these coins.",
-				"The bargain is saved, and so is my family. Thank you, {Sir}.",
+				"{Recipient} read it? Then I can breathe again. Here, take this for your trouble.",
+				"You went all that way for me, {Sir}. I will not forget it.",
+				"I did not think a stranger would do this for me. Thank you, {Sir}.",
 			},
 			Failed = {
-				"Too late, {Sir}. {Recipient} would not wait. The fault is mine for asking so much.",
-				"The {Item} is worthless now. Still, you tried, and I thank you.",
-				"It did not arrive in time. Well, the gods decide these things.",
+				"No one could find {Recipient}? Then the letter will have to wait, {Sir}.",
 			},
 			GiveUp = {
-				"Then give it back, {Sir}. I will find a runner, if one can still be had.",
+				"Then give me the letter back, {Sir}. I will find someone else.",
 				"I understand. It was a long road to ask of a stranger.",
 			},
 		},
-	},
-
-	Received = {
-		"Ah, the {Item} from {N}! Just in time. Tell {N.Him} {N.He} has my thanks.",
-		"From {N}? Good. I had nearly given up hope.",
-		"You rode hard, I see. I will send word to {N} that it arrived.",
-	},
-
-	Parcels = {
-		"letter",
-		"packet of medicine",
-		"rice ledger",
-		"wedding gift",
-		"sealed contract",
-		"bolt of silk",
 	},
 
 	LostThings = {

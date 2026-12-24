@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -11,6 +12,8 @@ local QuestTargetController = Knit.CreateController({
 })
 
 local TargetTemplate = ReplicatedStorage.Assets.Billboards.QuestTarget :: BillboardGui
+-- How a target at a position glides to a new one; the server moves it about once a second.
+local MoveTween = TweenInfo.new(1, Enum.EasingStyle.Linear)
 local TouchSize = UDim2.fromOffset(160, 160)
 
 local Targets: { BillboardGui } = {}
@@ -149,6 +152,16 @@ function QuestTargetController:CreateTargetAtPosition(Title: string, Position: V
 	end
 end
 
+-- Moves a target made with CreateTargetAtPosition.
+function QuestTargetController:MoveTarget(Title: string, Position: Vector3)
+	for _, Target in Targets do
+		local Part = Target.Parent
+		if Target.Name == Title and Target:GetAttribute("DestroyParentOnRemove") and Part and Part:IsA("BasePart") then
+			TweenService:Create(Part, MoveTween, { Position = Position }):Play()
+		end
+	end
+end
+
 function QuestTargetController:RemoveTarget(Title: string)
 	for index = #Targets, 1, -1 do
 		local Target = Targets[index]
@@ -223,6 +236,9 @@ function QuestTargetController.KnitStart()
 	end)
 	QuestService.CreateTargetBillboardAtPosition:Connect(function(Title: string, Position: Vector3, Options: any)
 		QuestTargetController:CreateTargetAtPosition(Title, Position, Options)
+	end)
+	QuestService.MoveTargetBillboard:Connect(function(Title: string, Position: Vector3)
+		QuestTargetController:MoveTarget(Title, Position)
 	end)
 	QuestService.RemoveTargetBillboard:Connect(function(Title: string)
 		QuestTargetController:RemoveTarget(Title)

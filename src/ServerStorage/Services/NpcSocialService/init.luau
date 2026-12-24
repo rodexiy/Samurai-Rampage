@@ -166,6 +166,14 @@ local NoFavorLines = {
 	"Not today. Come by again another time, {Sir}.",
 	"I can't think of anything yet. Ask me again later.",
 }
+-- What it says instead while the player still owes a favor to someone: they carry one at a time.
+local BusyFavorLines = {
+	"You already owe someone a favor, {Sir}. Finish that one first.",
+	"One promise at a time, {Sir}. Come back when your hands are free.",
+}
+local TooLateLine = "Never mind. It's too late now."
+-- The objective of a message errand.
+local ErrandObjective = "NpcErrand"
 -- Conditions that make a line or option specific; such lines win over generic ones.
 local SpecificKeys = { "Job", "Wanted", "Heard", "Hurt", "Beaten", "Case", "Nature", "Flag" }
 
@@ -194,6 +202,8 @@ local OpenerChance = 0.5
 local OpenerSeconds = 240
 
 local Sessions: { [Player]: Session } = {}
+-- The title of the target each player's message errand shows.
+local ErrandTargets: { [Player]: string } = {}
 
 -- The villager each NPC talks about as {Neighbor}: the same one every time, while it lives.
 local Neighbors: { [Model]: Model } = setmetatable({}, { __mode = "k" }) :: any
@@ -238,6 +248,8 @@ local LocalizationService
 local NpcChatterService
 local NpcFactService
 local NpcFavorService
+local ObjectiveService
+local QuestService
 local NpcRewardLimitService
 local NpcJusticeService
 local NpcMemoryService
@@ -821,9 +833,39 @@ local function Rewarded(Context: ActionContext)
 	})
 end
 
+-- Whether the player already does a favor for someone, whatever its kind.
+local function IsCarryingFavor(Player: Player): boolean
+	return not NpcFavorService:HasRoom(Player) or NpcMemoryService:HasErrand(Player)
+end
+
+local function RemoveErrandTarget(Player: Player)
+	local Title = ErrandTargets[Player]
+	if Title then
+		ErrandTargets[Player] = nil
+		QuestService:RemoveTarget(Player, Title)
+	end
+end
+
+-- Shows what a message errand asks for next, and who to go to.
+local function ShowErrand(Player: Player, Text: string, Title: string, Npc: Model)
+	RemoveErrandTarget(Player)
+	ErrandTargets[Player] = Title
+	ObjectiveService:AddObjective(Player, ErrandObjective, { { Name = Text, TargetAmount = 1, CurrentAmount = 0 } }, "Favor", false)
+	QuestService:FollowTarget(Player, Title, Npc)
+end
+
+local function ClearErrand(Player: Player, Completed: boolean)
+	RemoveErrandTarget(Player)
+	ObjectiveService:ClearObjective(Player, ErrandObjective, Completed)
+end
+
 -- The NPC asks for help: one of NpcFavorService's favors, preferably the one the talk was about
 -- (Hook), or carrying a message to someone else of the village.
 local function AskFavor(Context: ActionContext, Hook: string?): ActionResult?
+	if IsCarryingFavor(Context.Player) then
+		return { Reply = BusyFavorLines[Picker:NextInteger(1, #BusyFavorLines)], Next = "Chat" }
+	end
+
 	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
 	if os.clock() - Memory.LastFavorAsk < FavorAskCooldown or NpcRewardLimitService:IsReached(Context.Player) then
 		return { Reply = NoFavorLines[Picker:NextInteger(1, #NoFavorLines)], Next = "Chat" }
@@ -869,33 +911,34 @@ end
 function Actions.AcceptFavor(Context: ActionContext): ActionResult?
 	local Offer = Context.Session.Offer
 	Context.Session.Offer = nil
-	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
+	-- They may have taken another one on since it asked.
+	if IsCarryingFavor(Context.Player) then
+		return { Reply = BusyFavorLines[Picker:NextInteger(1, #BusyFavorLines)], Next = "Chat" }
+	end
+
 	if Offer and Offer.Favor then
 		local Reply = TakeText(Context, NpcFavorService:Accept(Context.Npc, Context.Player, Offer.Favor))
 		if not Reply then
-			return nil
-		end
-		-- Whoever it is for was described to the player.
-		local Recipient = (Offer.Favor :: any).Data.Recipient
-		if Recipient then
-			NpcMemoryService:LearnName(Recipient, Context.Player)
+			return { Reply = TooLateLine, Next = "Chat" }
 		end
 		return { Reply = Reply, After = SwapNames(Context) }
 	end
 
 	local Target = Offer and Offer.Target
 	if not Offer or not Target or not Target.Parent then
-		return { Reply = "Never mind. It's too late now.", Next = "Chat" }
+		return { Reply = TooLateLine, Next = "Chat" }
 	end
 
+	local TargetName = NpcChatterService:GetName(Target) or "him"
 	NpcMemoryService:LearnName(Target, Context.Player)
-	Memory.Favor = {
+	NpcMemoryService:Get(Context.Npc, Context.Player).Favor = {
 		Target = Target,
-		TargetName = NpcChatterService:GetName(Target) or "him",
+		TargetName = TargetName,
 		TargetJob = NpcChatterService:GetJob(Target) or "villager",
 		Message = Offer.Message :: number,
 		State = "Active",
 	}
+	ShowErrand(Context.Player, `Take the message to {TargetName}`, `Message for {TargetName}`, Target)
 
 	return { After = SwapNames(Context) }
 end
@@ -916,7 +959,7 @@ function Actions.FavorCheck(Context: ActionContext): ActionResult?
 	local Thanks = TakeText(Context, NpcFavorService:Complete(Context.Npc, Context.Player))
 	if Thanks then
 		Rewarded(Context)
-		return { Reply = Thanks, Branch = "Done" }
+		return { Reply = Thanks, Branch = "Done", Next = "Talk" }
 	end
 
 	local Hint = TakeText(Context, NpcFavorService:Hint(Context.Npc, Context.Player))
@@ -931,6 +974,7 @@ function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 		end
 
 		Memory.Favor = nil
+		ClearErrand(Context.Player, true)
 		Rewarded(Context)
 		return nil
 	end
@@ -943,10 +987,12 @@ function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 	return { Reply = Thanks }
 end
 
+-- The player tells it the favor failed, or gives it up.
 function Actions.FavorFailed(Context: ActionContext): ActionResult?
 	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
 	if Memory.Favor then
 		Memory.Favor = nil
+		ClearErrand(Context.Player, false)
 		return nil
 	end
 
@@ -962,8 +1008,10 @@ function Actions.Deliver(Context: ActionContext): ActionResult?
 
 	Favor.State = "Delivered"
 	NpcMemoryService:AddTrust(Context.Npc, Context.Player, DeliverTrust)
-	Context.Values.Giver = NpcChatterService:GetName(Giver) or "a friend"
+	local GiverName = NpcChatterService:GetName(Giver) or "a friend"
+	Context.Values.Giver = GiverName
 	Context.Values["Giver.Gender"] = NpcChatterService:GetGender(Giver)
+	ShowErrand(Context.Player, `Return to {GiverName}`, GiverName, Giver)
 	local Errand = Dialogue.Errands[Favor.Message]
 
 	return { PlayerLine = Errand.Tell, Reply = Errand.Answer }
@@ -1942,11 +1990,11 @@ function NpcSocialService:GetTalk(Player: Player): (Model?, Model?)
 	return Session.Npc, Session.Companion
 end
 
--- Whether the NPC has no favor going with the player and hasn't just asked for one, and the player
+-- Whether the NPC hasn't just asked the player for a favor, and the player does none for anyone and
 -- hasn't done enough of them lately.
 function NpcSocialService:CanAskFavor(Npc: Model, Player: Player): boolean
 	local Memory = NpcMemoryService:Peek(Npc, Player)
-	return GetFavorState(Npc, Player) == "None" and not NpcRewardLimitService:IsReached(Player)
+	return GetFavorState(Npc, Player) == "None" and not IsCarryingFavor(Player) and not NpcRewardLimitService:IsReached(Player)
 		and (Memory == nil or os.clock() - Memory.LastFavorAsk >= FavorAskCooldown)
 end
 
@@ -1968,6 +2016,8 @@ function NpcSocialService.KnitInit()
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcFactService = Knit.GetService("NpcFactService")
 	NpcFavorService = Knit.GetService("NpcFavorService")
+	ObjectiveService = Knit.GetService("ObjectiveService")
+	QuestService = Knit.GetService("QuestService")
 	NpcRewardLimitService = Knit.GetService("NpcRewardLimitService")
 	NpcJusticeService = Knit.GetService("NpcJusticeService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
@@ -1982,6 +2032,9 @@ function NpcSocialService.KnitInit()
 end
 
 function NpcSocialService.KnitStart()
+	NpcMemoryService.ErrandLost:Connect(function(Player: Player)
+		ClearErrand(Player, false)
+	end)
 	-- Whatever took the NPC away (an alarm, a fight, its patience running out) ends the talk.
 	NpcChatterService:OnLeave(function(Npc: Model)
 		for Player, Session in Sessions do
@@ -2005,6 +2058,8 @@ function NpcSocialService.KnitStart()
 
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		EndSession(Player, false)
+		ErrandTargets[Player] = nil
+		NpcMemoryService:DropErrands(Player)
 	end)
 end
 

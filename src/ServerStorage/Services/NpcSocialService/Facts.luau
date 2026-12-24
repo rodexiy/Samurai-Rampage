@@ -9,7 +9,7 @@
 -- whose Gender matches the fact's Gender ("Male" or "Female"; a missing Gender fits both).
 -- Lines are said the first time the player hears the fact (one bubble each); Recall when asked again.
 -- Hook names the favor the fact can lead to ("Medicine", "Fox", "Ronin", "LostItem", "Fish",
--- "Wood", "Delivery").
+-- "Wood").
 --
 -- Text can use {N}, {N.Job}, {N.Workplace}, {N.Father}, {N.Mother}, {N.Spouse}, {N.SpouseWord}, {N.Son},
 -- {N.Daughter}, {N.Brother}, {N.Sister}, {Headman}, {Priest}, {Doctor}, {Magistrate}, {Lender}, {Okami},
@@ -577,7 +577,6 @@ local Facts: Facts = {
 		},
 		{
 			Needs = { "Brother" },
-			Hook = "Delivery",
 			Lines = {
 				"I have a letter for my brother {N.Brother}, {Sir}, but the peddler will not carry it for free.",
 				"It is about our mother's grave. He must know before the equinox visit.",
@@ -586,7 +585,6 @@ local Facts: Facts = {
 		},
 		{
 			Needs = { "Sister" },
-			Hook = "Delivery",
 			Lines = {
 				"No word from my sister {N.Sister} since the spring, {Sir}. Not even at Bon.",
 				"I have a parcel of dried persimmons for her. If someone would take it, I would know she lives.",
@@ -768,7 +766,6 @@ local Facts: Facts = {
 		{
 			Gender = "Female",
 			Needs = { "Away" },
-			Hook = "Delivery",
 			Lines = {
 				"{N.Spouse} is far off on the road, {Sir}, and the cold came early this year.",
 				"I sewed him a padded coat. If someone would carry it to the post town, I could sleep again.",
