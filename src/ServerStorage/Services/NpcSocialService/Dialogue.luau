@@ -12,7 +12,7 @@
 -- out (Goodbye, Back...). Small talk that goes on too long is wrapped up by the NPC.
 --
 -- Some conversations are not started by the player: a guard of the watch asking for their side
--- (Dispute, Questioned, Caught) or someone they must apologize to (Amends), see NpcJusticeService;
+-- (Dispute, Questioned, Archer, Caught) or someone they must apologize to (Amends), see NpcJusticeService;
 -- and anyone lying beaten on the ground (Downed). Their options answer with Action "Justice" and an
 -- Answer for NpcJusticeService, which says what the guard replies and what happens next.
 --
@@ -86,7 +86,9 @@ export type Condition = {
 }
 
 -- Opens a case of that kind with NpcJusticeService (a guard asking whether the player is wanted).
--- Then ends the talk with the NPC doing something: "Threatened" sends a villager to the guards.
+-- Then ends the talk with the NPC doing something: "Threatened" sends a villager to the guards, "Duel" has
+-- a ronin wait for the player to draw, "Attacks" has it draw first, and "Leaves" has one camping by the
+-- village go (RoninCampService).
 -- More: lines the NPC goes on to say after Text, one bubble each. Sets: flags it then holds about the
 -- player ("Name" for good, "Name@600" for 600 seconds).
 export type Entry = string | {
@@ -103,6 +105,8 @@ export type Option = {
 	Label: string,
 	Show: Condition?,
 	Player: { Entry },
+	-- What the player does as they say it (NpcSpeechService:Gesture), when the line itself doesn't tell.
+	Gesture: string?,
 	Replies: { Entry },
 	Next: string?,
 	NextWhenUpset: string?,
@@ -115,6 +119,8 @@ export type Option = {
 	-- An apology: if the NPC is calm once it answered, it forgives whatever the player did to it.
 	Mends: boolean?,
 	Action: string?,
+	-- For Action "CampPlea": what the player puts to the ronin (RoninCampService.Plea).
+	Plea: string?,
 	-- For Action "Justice": the player's answer.
 	Answer: string?,
 	-- What the Stress counts as for NpcTemperService: "Insult" (the default) or "Threaten", which
@@ -131,6 +137,11 @@ export type Option = {
 	-- For Action "Fact": "Family", "Worry" or "Secret". For Action "Opinion": a key of Facts.Opinions.
 	Fact: string?,
 	Topic: string?,
+	-- For Action "ReadLetter": the letters the NPC may hand over (kinds of ReceivedLetters) and the node
+	-- each leads to once the player has read it.
+	Letters: { [string]: string }?,
+	-- Only opens the letter read in this talk again: nothing is said and it costs no turn.
+	Rereads: boolean?,
 	-- For Action "Answer": what the player claims about themselves, "Key=Value".
 	Claim: string?,
 	-- Replies an action chooses between by name (NpcSocialService), instead of Replies.
@@ -175,7 +186,9 @@ export type Dialogue = {
 	-- What an NPC says in some cases: Lie, when it caught the player lying about themselves; SawIt, asked
 	-- who told it something it saw itself.
 	-- Swap: giving its name and asking the player's, when it asks a favor of someone it never met.
-	Greetings: { Lie: { Entry }, SawIt: { Entry }, Swap: { Entry } },
+	-- Camp: a ronin camped by the village, to the player sent to drive it off (RoninCampService).
+	-- ErrandCheck: asking how the message it gave the player went; ErrandRecall: what that was.
+	Greetings: { Lie: { Entry }, SawIt: { Entry }, Swap: { Entry }, Camp: { Entry }, ErrandCheck: { Entry }, ErrandRecall: { Entry } },
 	-- What an NPC may start on its own when the player walks up (more come from Scenes).
 	Openers: { Opener },
 }
@@ -213,6 +226,10 @@ local Dialogue: Dialogue = {
 		-- It remembers the player only vaguely, and not their name
 		Remember = { "RemindName", "RemindGuess", "RemindNever", "Goodbye" },
 		FavorOffer = { "AcceptFavor", "DeclineFavor" },
+		-- It asks how the favor it asked for went. Only the answers that are true are offered.
+		FavorCheckIn = { "FavorDone", "FavorTurnIn", "FavorFailed", "FavorTaskFailed", "FavorNotYet", "FavorRecall", "FavorGiveUp", "FavorAside" },
+		-- Talking about a favor that is still to be done
+		FavorTask = { "FavorGiveUp", "BackRoot" },
 		-- It came to the player for help (VillageEventService).
 		HelpRequest = { "HearHelp", "RefuseHelp" },
 
@@ -255,6 +272,8 @@ local Dialogue: Dialogue = {
 		-- The watch (NpcJusticeService)
 		Dispute = { "DisputeBlame", "DisputeSorry", "DisputeDefy" },
 		Questioned = { "CaseLie", "CaseExcuse", "CaseConfess", "CaseDefy" },
+		-- Someone was shot, and the player carries a bow or a gun.
+		Archer = { "ArcherExcuse", "ArcherLie", "ArcherConfess", "ArcherDefy" },
 		Caught = { "CaughtSorry", "CaughtExplain", "CaughtInsult" },
 		Amends = { "AmendsSorry", "AmendsMumble", "AmendsInsult", "AmendsRefuse" },
 		-- The guard wants a proper apology; the one owed it is still listening.
@@ -294,6 +313,7 @@ local Dialogue: Dialogue = {
 		-- Opening
 		Greet = {
 			Label = "Greet",
+			Gesture = "Bow",
 			Action = "Greet",
 			Trust = 1,
 			Next = "Chat",
@@ -409,10 +429,10 @@ local Dialogue: Dialogue = {
 				{ Text = "What's done is done, {Sir}. We start fresh.", When = { Nature = AnyNature, Flag = "Dogeza", Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false } },
 				{ Text = "Keep your hand off that sword this time, {Sir}.", When = { Nature = AnyNature, Flag = "Hilt", Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false } },
 				{ Text = "You again, {Sir}... I told you all I know.", When = { Role = { "Villager" }, Nature = AnyNature, Flag = "Forced", Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false } },
-				{ Text = "Did you find {T} yet, {Sir}?", When = { Nature = AnyNature, Favor = { "Active" }, Attitude = Calm, Hurt = false, Wanted = false } },
-				{ Text = "Did {T} get my message, {Sir}?", When = { Nature = AnyNature, Favor = { "Delivered" }, Attitude = Calm, Hurt = false, Wanted = false } },
-				{ Text = "Any luck with what I asked, {Sir}?", When = { Nature = AnyNature, Favor = { "Task" }, Attitude = Calm, Hurt = false, Wanted = false } },
-				{ Text = "You have the look of good news, {Sir}.", When = { Nature = AnyNature, Favor = { "Ready" }, Attitude = Calm, Hurt = false, Wanted = false } },
+				{ Text = "Did you find {T} yet, {Sir}?", When = { Nature = AnyNature, Favor = { "Active" }, Attitude = Calm, Hurt = false, Wanted = false }, Next = "FavorCheckIn" },
+				{ Text = "Did {T} get my message, {Sir}?", When = { Nature = AnyNature, Favor = { "Delivered" }, Attitude = Calm, Hurt = false, Wanted = false }, Next = "FavorCheckIn" },
+				{ Text = "Any luck with what I asked, {Sir}?", When = { Nature = AnyNature, Favor = { "Task" }, Attitude = Calm, Hurt = false, Wanted = false }, Next = "FavorCheckIn" },
+				{ Text = "You have the look of good news, {Sir}.", When = { Nature = AnyNature, Favor = { "Ready" }, Attitude = Calm, Hurt = false, Wanted = false }, Next = "FavorCheckIn" },
 				{ Text = "You look like someone carrying a message, {Sir}.", When = { Nature = AnyNature, Carrying = true, Attitude = Calm, Hurt = false, Wanted = false } },
 				{ Text = "{Sir}! The whole village speaks well of you.", When = { Role = { "Villager" }, Nature = AnyNature, Repute = Honored, Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false } },
 				{ Text = "You honor us by stopping, {Sir}.", When = { Role = { "Villager" }, Nature = AnyNature, Repute = Honored, Standing = Civil, Attitude = Calm, Hurt = false, Wanted = false } },
@@ -676,6 +696,7 @@ local Dialogue: Dialogue = {
 
 		RoninDecline = {
 			Label = "Not today",
+			Gesture = "NodNo",
 			Next = "Chat",
 			NextWhenUpset = "Tense",
 			Player = { "Not today.", "I've no quarrel with you." },
@@ -687,6 +708,7 @@ local Dialogue: Dialogue = {
 
 		Introduce = {
 			Label = "Introduce yourself",
+			Gesture = "Bow",
 			Show = { Met = false },
 			Trust = 2,
 			Action = "Introduce",
@@ -866,6 +888,7 @@ local Dialogue: Dialogue = {
 
 		Apologize = {
 			Label = "Apologize",
+			Gesture = "BowDeep",
 			Show = { Attitude = Upset },
 			Mood = 5,
 			Stress = -40,
@@ -1041,6 +1064,16 @@ local Dialogue: Dialogue = {
 			Label = "Back",
 			Menu = true,
 			Next = "Talk",
+			NextWhenUpset = "Tense",
+			Player = {},
+			Replies = {},
+		},
+
+		-- Leaves its question about the favor for later.
+		FavorAside = {
+			Label = "Something else",
+			Menu = true,
+			Next = "Chat",
 			NextWhenUpset = "Tense",
 			Player = {},
 			Replies = {},
@@ -1554,6 +1587,7 @@ local Dialogue: Dialogue = {
 
 		PromiseHelp = {
 			Label = "I'll handle it",
+			Gesture = "NodYes",
 			Mood = 6,
 			Next = "Chat",
 			Player = { "Perhaps I'll look into it.", "Leave it to me." },
@@ -1675,6 +1709,7 @@ local Dialogue: Dialogue = {
 
 		HelpTopic = {
 			Label = "Offer to help",
+			Gesture = "NodYes",
 			Needs = "TopicHook",
 			Action = "HelpWithTopic",
 			Next = "Talk",
@@ -2140,6 +2175,7 @@ local Dialogue: Dialogue = {
 
 		FromRefuse = {
 			Label = "Not your concern",
+			Gesture = "NodNo",
 			Action = "Answer",
 			Claim = "Origin=Refused",
 			Trust = -3,
@@ -2432,6 +2468,7 @@ local Dialogue: Dialogue = {
 
 		RefuseHelp = {
 			Label = "I can't now",
+			Gesture = "NodNo",
 			Next = "End",
 			Player = { "Forgive me, I can't right now.", "You'll have to ask someone else." },
 			Replies = {
@@ -2473,6 +2510,7 @@ local Dialogue: Dialogue = {
 
 		AcceptFavor = {
 			Label = "I'll do it",
+			Gesture = "NodYes",
 			Action = "AcceptFavor",
 			Next = "Talk",
 			Mood = 5,
@@ -2482,6 +2520,7 @@ local Dialogue: Dialogue = {
 
 		DeclineFavor = {
 			Label = "Not now",
+			Gesture = "NodNo",
 			Next = "Talk",
 			Player = { "Forgive me, not now." },
 			Replies = { "No matter. Another time.", "Mm. I'll ask someone else." },
@@ -2491,7 +2530,7 @@ local Dialogue: Dialogue = {
 			Label = "Where's {T} again?",
 			Show = { Favor = { "Active" } },
 			Action = "FavorWhere",
-			Next = "Chat",
+			Next = "FavorTask",
 			Player = { "Remind me, where was {T}?" },
 			Replies = { "..." },
 		},
@@ -2511,6 +2550,7 @@ local Dialogue: Dialogue = {
 
 		FavorFailed = {
 			Label = "About {T}...",
+			Gesture = "Bow",
 			Show = { Favor = { "Failed" } },
 			Action = "FavorFailed",
 			Next = "Chat",
@@ -2522,10 +2562,56 @@ local Dialogue: Dialogue = {
 			Label = "About your request",
 			Show = { Favor = { "Task" } },
 			Action = "FavorCheck",
-			Next = "Talk",
+			Next = "FavorTask",
 			Player = { "About what you asked of me...", "About that favor..." },
 			Replies = { "No hurry, {Sir}. But don't forget us." },
 			Branches = { Done = { "..." } },
+		},
+
+		FavorNotYet = {
+			Label = "Not yet",
+			Gesture = "NodNo",
+			Show = { Favor = { "Active", "Task" } },
+			Next = "Chat",
+			Sets = { "FavorChecked@60" },
+			Player = { "Not yet. I'm still working on it.", "No, I haven't done it yet.", "Give me a little more time." },
+			Replies = {
+				{ Text = "No hurry, {Sir}. It will keep a while longer.", When = { Nature = AnyNature } },
+				{ Text = "I see. Well, you know where to find me.", When = { Nature = AnyNature } },
+				{ Text = "Not yet? All right. Just don't forget me, {Sir}.", When = { Nature = AnyNature } },
+				{ Text = "These things take time. I'm glad you're still willing.", When = { Nature = AnyNature } },
+				{ Text = "Then I'll go on waiting. Thank you for telling me, {Sir}.", When = { Nature = AnyNature } },
+				{ Text = "O-of course, {Sir}! I didn't mean to rush you!", When = { Role = Villager, Nature = { "Coward", "Timid" } } },
+				{ Text = "Forgive me for asking, {Sir}. Whenever you can.", When = { Role = Villager, Nature = { "Meek" } } },
+				{ Text = "No? And I already told half the street you were on it!", When = { Role = Villager, Nature = { "Gossip" } } },
+				{ Text = "Hm. Then what are you doing here?", When = { Role = Villager, Nature = { "Stoic" } } },
+				{ Text = "I could have done it myself by now. ...But I'll wait.", When = { Role = Villager, Nature = { "Proud" } } },
+				{ Text = "Ha! Then get back out there, {Sir}! I believe in you.", When = { Role = Villager, Nature = { "Brave" } } },
+				{ Text = "Then see to it when you can. I still have my rounds.", When = { Role = Guard, Nature = AnyNature } },
+				{ Text = "Noted. Don't leave it too long, {Sir}.", When = { Role = Guard, Nature = AnyNature } },
+			},
+		},
+
+		-- It says again what it asked for (NpcSocialService); then the talk goes on as usual.
+		FavorRecall = {
+			Label = "What was it again?",
+			Show = { Favor = { "Active", "Task" } },
+			Action = "FavorRecall",
+			Next = "Chat",
+			Sets = { "FavorChecked@60" },
+			Player = { "Remind me, what did you need?", "What was it you asked of me again?", "Forgive me, it slipped my mind. What was it?" },
+			Replies = { "Never mind, {Sir}. It was a small thing." },
+		},
+
+		FavorGiveUp = {
+			Label = "I can't do it",
+			Gesture = "Bow",
+			Show = { Favor = { "Active", "Task" } },
+			Action = "FavorFailed",
+			Next = "Chat",
+			Trust = -3,
+			Player = { "Forgive me. I can't do this for you after all." },
+			Replies = { "...It can't be helped, {Sir}.", "I see. I'll ask someone else, then." },
 		},
 
 		FavorTurnIn = {
@@ -2539,6 +2625,7 @@ local Dialogue: Dialogue = {
 
 		FavorTaskFailed = {
 			Label = "About your request...",
+			Gesture = "Bow",
 			Show = { Favor = { "TaskFailed" } },
 			Action = "FavorFailed",
 			Next = "Talk",
@@ -2668,6 +2755,7 @@ local Dialogue: Dialogue = {
 
 		ApologizeHurt = {
 			Label = "Sorry for striking you",
+			Gesture = "BowDeep",
 			Trust = 3,
 			Mood = 10,
 			Stress = -40,
@@ -2738,6 +2826,7 @@ local Dialogue: Dialogue = {
 
 		DisputeSorry = {
 			Label = "Apologize",
+			Gesture = "BowDeep",
 			Action = "Justice",
 			Answer = "Sorry",
 			Player = { "Forgive me, watchman. It won't happen again.", "My fault. I'll leave them be." },
@@ -2811,6 +2900,52 @@ local Dialogue: Dialogue = {
 			Replies = { "..." },
 		},
 
+		ArcherExcuse = {
+			Label = "Make an excuse",
+			Action = "Justice",
+			Answer = "Excuse",
+			Player = {
+				"I hunt deer, nothing more. I've shot at no one.",
+				"I carry it for the road. There are bandits out there.",
+				"I came running when I heard the screams, same as you.",
+			},
+			Replies = { "..." },
+		},
+
+		ArcherLie = {
+			Label = "Lie: it wasn't me",
+			Action = "Justice",
+			Answer = "Lie",
+			Player = {
+				"It wasn't me. Look somewhere else.",
+				"Me? I haven't fired a shot all day.",
+				"Whoever it was, they're long gone. It wasn't me.",
+			},
+			Replies = { "..." },
+		},
+
+		ArcherConfess = {
+			Label = "Confess",
+			Action = "Justice",
+			Answer = "Confess",
+			Player = {
+				"...It was me. I regret that shot.",
+				"Yes. The shot was mine.",
+			},
+			Replies = { "..." },
+		},
+
+		ArcherDefy = {
+			Label = "Defy",
+			Action = "Justice",
+			Answer = "Defy",
+			Player = {
+				"And if it was me? What will you do?",
+				"Ask again and the next one is yours.",
+			},
+			Replies = { "..." },
+		},
+
 		CaughtSorry = {
 			Label = "Alright, I'm sorry",
 			Action = "Justice",
@@ -2843,6 +2978,7 @@ local Dialogue: Dialogue = {
 		-- Said to the one the guard has the player apologize to; it answers for itself.
 		AmendsSorry = {
 			Label = "Apologize",
+			Gesture = "BowDeep",
 			Action = "Justice",
 			Answer = "Apologize",
 			Player = {
@@ -2920,6 +3056,7 @@ local Dialogue: Dialogue = {
 
 		AsideSorry = {
 			Label = "Apologize to them",
+			Gesture = "BowDeep",
 			Action = "Justice",
 			Answer = "Apologize",
 			Player = {
@@ -2983,6 +3120,7 @@ local Dialogue: Dialogue = {
 
 		RedoSorry = {
 			Label = "Apologize properly",
+			Gesture = "BowDeep",
 			Action = "Justice",
 			Answer = "Apologize",
 			Player = {
@@ -3034,6 +3172,7 @@ local Dialogue: Dialogue = {
 
 		RedoRefuse = {
 			Label = "Refuse",
+			Gesture = "NodNo",
 			Action = "Justice",
 			Answer = "Refuse",
 			Player = { "No. I've said all I'm going to say.", "Forget it. I'm done apologizing." },
@@ -3042,6 +3181,7 @@ local Dialogue: Dialogue = {
 
 		AmendsRefuse = {
 			Label = "Refuse",
+			Gesture = "NodNo",
 			Action = "Justice",
 			Answer = "Refuse",
 			Player = {
@@ -4985,6 +5125,24 @@ local Dialogue: Dialogue = {
 			"Ask for {N} when you're back. {P}, was it? Good.",
 			{ Text = "Oh, I never said... I'm {N}. And you? ...{P}. Thank you, {P}.", When = { Role = Villager, Nature = Shy } },
 			{ Text = "{N}, of the Shinsengumi. Your name, for the log? ...{P}. Noted.", When = { Role = Guard, Nature = AnyNature } },
+		},
+		Camp = {
+			{ Text = "The village sent you. Say what you came to say, then.", When = { Nature = { "Stoic" } } },
+			{ Text = "You walk like someone with a message. I'm listening.", When = { Nature = { "Stoic" } } },
+			{ Text = "So they found someone to speak for them. Choose your words well.", When = { Nature = { "Proud" } } },
+			{ Text = "You address a samurai. Remember it when you open your mouth.", When = { Nature = { "Proud" } } },
+			{ Text = "Company! Did you bring coin, sake or trouble? I'll take any.", When = { Nature = { "Brave" } } },
+			{ Text = "Let me guess. They want me gone and nobody dared say it.", When = { Nature = { "Brave" } } },
+		},
+		ErrandCheck = {
+			"Did {T} get my message, {Sir}?",
+			"Did you find {T} yet, {Sir}?",
+			"{Sir}! Were you able to speak with {T}?",
+			"And my message, {Sir}? What did {T} say?",
+		},
+		ErrandRecall = {
+			"I gave you a message for {T}, {Sir}.",
+			"A word to {T}, {Sir}. That was all.",
 		},
 		SawIt = {
 			"Nobody had to tell me, {Sir}. I was there.",

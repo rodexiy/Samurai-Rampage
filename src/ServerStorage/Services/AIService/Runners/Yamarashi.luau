@@ -14,25 +14,26 @@ local Actions = {}
 local CombatAnimations
 
 local FinderService
+local CombatStanceService
+local CombatTurnService
 local ThreatService
 local WeaponService
 local MovementService
 local PostureService
 local AnimationService
-local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
 local DashSlashService
 
 
-local TimeOffset = math.random(1, 10000)
 
 local Target: Model = nil
 local BindedTarget: Model = nil
 local TargetConnections = {}
 
 local UpdateWait = 0.5
+local Attacking = false
 
 function Yamarashi:UnbindTarget()
 	MovementService:SetNpcRunning(Character, false)
@@ -110,39 +111,7 @@ function Yamarashi:Block()
 end
 
 function Yamarashi:MoveToTarget()
-	local Noise = math.noise(os.clock() + TimeOffset)
-
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
-
-	local AllyOffset = Vector3.zero
-
-	local Closest = nil
-	local ClosestDistance = math.huge
-	for _, CharacterIn in CharactersIn do
-		if CharacterIn == Target or CharacterIn == Character then
-			continue
-		end
-
-		if CharacterIn:GetAttribute("IsAI") and not CharacterIn:GetAttribute("Downed") then
-			local Distance = (CharacterIn:GetPivot().Position - Target:GetPivot().Position).Magnitude
-			if Distance < ClosestDistance then
-				Closest = CharacterIn
-				ClosestDistance = Distance
-			end
-		end
-	end
-
-	if Closest then
-		AllyOffset = -(CFrame.new(Character:GetPivot().Position, Closest:GetPivot().Position).LookVector * 10)
-	end
-
-	local PositionToMove = (CFrame.new(Target:GetPivot().Position, RootPart.CFrame.Position) * CFrame.new(
-		Noise * 30,
-		0,
-		-(Config.TargetOffset * (math.abs(Noise) * 7.5))
-	)).Position + AllyOffset
-
-	Humanoid:MoveTo(PositionToMove)
+	CombatStanceService:Approach(Character, Target, Config.TargetOffset)
 end
 
 function Yamarashi:LookAtTarget()
@@ -203,7 +172,11 @@ function Yamarashi:TryAttack()
 					WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 					return
 				end
+				local AttackTarget = Target
 				task.wait(math.random(10, 40) / 100)
+				if not Character.Parent or Target ~= AttackTarget then
+					return
+				end
 
 				WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 			else
@@ -232,6 +205,21 @@ function Yamarashi:CheckDistanceFromSpawn()
 		Humanoid:MoveTo(Character:GetAttribute("SpawnCFrame").Position)
 		return true
 	end
+end
+
+-- Swings on its own time: the wait before a blow must not keep it from turning and moving.
+function Yamarashi:Attack()
+	if Attacking then
+		return
+	end
+
+	Attacking = true
+	task.spawn(function()
+		CombatTurnService:Take(Character, Target, Config, function()
+			self:TryAttack()
+		end)
+		Attacking = false
+	end)
 end
 
 function Yamarashi:Run()
@@ -285,17 +273,9 @@ function Yamarashi:Run()
 
 	if not _Target and not Target or Character:GetAttribute("Ragdoll") then
 		MovementService:SetNpcRunning(Character, false)
-		if Character:GetAttribute("WeaponEquipped") then
-			Character:SetAttribute("WeaponEquipped", false)
-			task.delay(math.random(100, 500) / 100, function()
-				if Target then
-					return
-				end
-
-				Character:SetAttribute("InCombat", false)
-				WeaponService:Equip(Character, false, 1.5)
-			end)
-		end
+		WeaponService:HolsterAfterFight(Character, function(): boolean
+			return Target ~= nil
+		end)
 		return
 	end
 
@@ -324,17 +304,18 @@ function Yamarashi:Run()
 	self:LookAtTarget()
 	self:MoveToTarget()
 	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
-	self:TryAttack()
+	self:Attack()
 end
 
 function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
+	CombatStanceService = Knit.GetService("CombatStanceService")
+	CombatTurnService = Knit.GetService("CombatTurnService")
 	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
 	AnimationService = Knit.GetService("AnimationService")
-	HitboxService = Knit.GetService("HitboxService")
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
@@ -383,7 +364,8 @@ function Yamarashi.Start(_Config: { Lifes: { [string]: any } })
 	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
 
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll")
+		-- Back on its feet with nobody to fight, it must not keep staring at where the last one was.
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and BindedTarget ~= nil
 	end)
 
 	local HitboxDetected: BindableEvent = Character:FindFirstChild("HitboxDetected")

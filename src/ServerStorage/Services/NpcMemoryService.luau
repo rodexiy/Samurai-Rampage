@@ -93,22 +93,41 @@ local RecallHalfLife = 30 * 60
 -- Nobody forgets who did one of these for them.
 local MemorableFlags = { "Coin", "Sake", "Dogeza" }
 
+local ErrandLost = Instance.new("BindableEvent")
+-- Fires with a player whose errand can't be done any more: the one who gave it, or the one it was for, is gone.
+NpcMemoryService.ErrandLost = ErrandLost.Event
+
 local Memories: { [Model]: { [number]: Memory } } = {}
 
 local NpcNewsService
 
+local function LoseErrand(UserId: number)
+	local Player = Players:GetPlayerByUserId(UserId)
+	if Player then
+		ErrandLost:Fire(Player)
+	end
+end
+
 local function Forget(Npc: Model)
-	if not Memories[Npc] then
+	local Forgotten = Memories[Npc]
+	if not Forgotten then
 		return
 	end
 	Memories[Npc] = nil
 
+	for UserId, Memory in Forgotten do
+		if Memory.Favor and Memory.Favor.State ~= "Failed" then
+			LoseErrand(UserId)
+		end
+	end
+
 	-- Errands that were meant for it can't be done any more.
 	for _, Known in Memories do
-		for _, Memory in Known do
+		for UserId, Memory in Known do
 			local Favor = Memory.Favor
 			if Favor and Favor.Target == Npc and Favor.State == "Active" then
 				Favor.State = "Failed"
+				LoseErrand(UserId)
 			end
 		end
 	end
@@ -376,6 +395,28 @@ function NpcMemoryService:GetErrandsTo(Target: Model, Player: Player): { [Model]
 	end
 
 	return Found
+end
+
+-- Whether some NPC waits on an errand of the player, delivered or not.
+function NpcMemoryService:HasErrand(Player: Player): boolean
+	for _, Known in Memories do
+		local Memory = Known[Player.UserId]
+		if Memory and Memory.Favor and Memory.Favor.State ~= "Failed" then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- Nobody waits on the player's errands any longer.
+function NpcMemoryService:DropErrands(Player: Player)
+	for _, Known in Memories do
+		local Memory = Known[Player.UserId]
+		if Memory then
+			Memory.Favor = nil
+		end
+	end
 end
 
 function NpcMemoryService.KnitInit()

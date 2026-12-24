@@ -188,8 +188,18 @@ local function Notices(Npc: Model, Deed: Deed, Scene: Model): boolean
 end
 
 -- The deed happens in the village, at Scene: whoever it happened to and whoever notices know of it.
--- Called again as the same scene goes on, for those who only now look.
-function NpcNewsService:Break(Deed: Deed, Village: string, Scene: Model)
+-- Called again as the same scene goes on, for those who only now look. With Witnesses, only they do:
+-- whoever else saw it can't tell who did it.
+function NpcNewsService:Break(Deed: Deed, Village: string, Scene: Model, Witnesses: { Model }?)
+	if Witnesses then
+		for _, Npc in Witnesses do
+			if IsAlive(Npc) then
+				Learn(Npc, Deed, true)
+			end
+		end
+		return
+	end
+
 	local Now = os.clock()
 	if Now - (LastScans[Deed.Id] or -math.huge) < ScanCooldown then
 		return

@@ -46,6 +46,7 @@ local AnimalService
 local RenderService
 local LayerService
 local HitboxService
+local NpcShotService
 local AimEvent: UnreliableRemoteEvent
 local Caster = FastCast.new()
 local States: { [Player]: BowState } = {}
@@ -682,15 +683,25 @@ function BowService:HandleProjectileHit(Cast: any, Result: RaycastResult, Veloci
 		local Player = Players:GetPlayerFromCharacter(Target)
 		if not (Player and Data.ProtectedPlayers and table.find(Data.ProtectedPlayers, Player)) then
 			local Distance = (Data.Distance or 0) + (Result.Position - Data.Origin).Magnitude
+			local IsFirearm = Data.Config.IsFirearm == true
+			-- A village NPC reacts to being shot, but it has no one to fight if nobody saw the shooter.
+			local Shot = NpcShotService:Begin(Target, Data.Character, Data.Origin, IsFirearm)
 			local Outcome = self:ResolveProjectileHit(Target, Data.Character, Data.Config.GetDamage(Data.Charge, Distance), {
 				By = Data.Config.WeaponName, Ranged = true, NoStun = true,
-				IsFirearm = Data.Config.IsFirearm == true,
+				IsFirearm = IsFirearm,
+				NoCombat = Shot ~= nil and #Shot.Witnesses == 0,
 				RayCFrame = CFrame.lookAt(Result.Position, Result.Position + Velocity),
 			})
+			if Shot and Outcome then
+				NpcShotService:Land(Shot, Outcome)
+			end
 			if self:DeflectProjectile(Cast, Result, Velocity, Target, Outcome) then
 				return
 			end
 		end
+	end
+	if not Target and not Data.Harmless and Data.Character.Parent then
+		NpcShotService:Miss(Data.Character, Data.Origin, Result.Position, Data.Config.IsFirearm == true)
 	end
 	local ImpactType = BowConfig.GetImpactSoundType(HitPart, Result.Material)
 	SendImpact(Data, Result.Position, Velocity, HitPart, ImpactType, BodyImpact)
@@ -763,6 +774,7 @@ function BowService.KnitInit()
 	AnimalService = Knit.GetService("AnimalService")
 	LayerService = Knit.GetService("LayerService")
 	HitboxService = Knit.GetService("HitboxService")
+	NpcShotService = Knit.GetService("NpcShotService")
 
 	local Events = ReplicatedStorage.Assets:FindFirstChild("Events")
 	if not Events then

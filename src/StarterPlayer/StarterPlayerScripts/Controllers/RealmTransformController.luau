@@ -54,6 +54,7 @@ function RealmTransformController:GetMode(): string
 	return Mode
 end
 
+-- An invisible part with the bounds of the previewed object
 function RealmTransformController:GetAnchor(): BasePart?
 	return Anchor
 end
@@ -134,9 +135,7 @@ local function Refresh()
 	local Frame = Building.GetTransform(Origin, Position, Rotation)
 	Preview:PivotTo(Frame)
 	local Box = Frame * Bounds.Offset
-	local Half = Bounds.Size / 2
-	local Height = math.abs(Box.RightVector.Y) * Half.X + math.abs(Box.UpVector.Y) * Half.Y + math.abs(Box.LookVector.Y) * Half.Z
-	Anchor.Position = Box.Position - Vector3.yAxis * (Height + 1.5)
+	Anchor.Size, Anchor.CFrame = Bounds.Size, Box
 	local Exclude: { Instance } = { Preview, Effects }
 	if Object then
 		table.insert(Exclude, Object)

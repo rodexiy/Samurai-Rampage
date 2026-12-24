@@ -62,8 +62,8 @@ return function(Transform: any, Deletion: any, Mobile: any, Context: any): strin
 		local Third = Context.CreateObject("Third", 24)
 		local Fourth = Context.CreateObject("Fourth", 36)
 		Check(Deletion:Start() and Mobile:Select(Third), "Activate Delete and select an object on touch")
-		local Billboard = Context.PlayerGui:FindFirstChild("RealmMobileBillboard")
-		Check(Billboard ~= nil and Billboard.Apply.Visible and not Billboard.Delete.Visible, "Touch selection stays in Delete confirmation mode")
+		local Controls = Context.PlayerGui:FindFirstChild("RealmObjectControls")
+		Check(Controls ~= nil and Controls.Buttons.Apply.Visible and not Controls.Buttons.Delete.Visible, "Touch selection stays in Delete confirmation mode")
 		Deletion:Delete(Third)
 		Third:Destroy()
 		Service.DeletionResult:Fire(Context.DeleteRequest.Id, true)
@@ -71,8 +71,8 @@ return function(Transform: any, Deletion: any, Mobile: any, Context: any): strin
 		Check(Deletion:IsActive() and Context.PlayerGui:FindFirstChild("RealmToolSelection") ~= nil,
 			"After touch deletion, keep the tool and show how to select another object or close")
 		Check(Mobile:Select(Fourth), "Select another touch deletion target")
-		Billboard = Context.PlayerGui:FindFirstChild("RealmMobileBillboard")
-		Check(Billboard ~= nil and Billboard.Apply.Visible and not Billboard.Delete.Visible, "The next touch target retains Delete mode")
+		Controls = Context.PlayerGui:FindFirstChild("RealmObjectControls")
+		Check(Controls ~= nil and Controls.Buttons.Apply.Visible and not Controls.Buttons.Delete.Visible, "The next touch target retains Delete mode")
 		Mobile:Close()
 		Check(not Deletion:IsActive() and Context.PlayerGui:FindFirstChild("RealmToolSelection") == nil, "Touch Close disables the persistent tool")
 
@@ -88,7 +88,7 @@ return function(Transform: any, Deletion: any, Mobile: any, Context: any): strin
 		Service.TransformResult:Fire(Context.TransformRequest.Id, true)
 		task.wait()
 		Check(Transform:IsActive() and Transform:GetAnchor() == nil
-			and Context.PlayerGui:FindFirstChild("RealmTransformControls") == nil
+			and Context.PlayerGui:FindFirstChild("RealmObjectControls") == nil
 			and Context.PlayerGui:FindFirstChild("RealmToolSelection") ~= nil,
 			"After Apply on touch, replace object controls with persistent tool selection")
 		local Fifth = Context.CreateObject("Fifth", 48)

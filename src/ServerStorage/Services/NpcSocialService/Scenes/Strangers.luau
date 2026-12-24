@@ -1,6 +1,6 @@
 -- First meetings: what a villager or guard does when a stranger with swords walks up, and how the
 -- road from stranger to acquaintance goes. Each first-meeting scene leaves SG_FirstGood or
--- SG_FirstBad and a flag for what happened (SG_HelpedCart, SG_Snubbed...); SG_Mem / SG_BadMem tell a
+-- SG_FirstBad and a flag for what happened (SG_HiltFirst, SG_Snubbed...); SG_Mem / SG_BadMem tell a
 -- specific memory exists. The next meeting the NPC brings it up (SG_BackGood / SG_BackBad openers, or
 -- "Remember me?" / "About last time..." in Talk). "About me" in Personal lets the player tell where
 -- they come from, who taught them and why they travel, and then ask the NPC to open up in return.
@@ -26,11 +26,6 @@ end
 
 -- What the NPC says when it remembers a good first meeting.
 local GoodMemories: { Dialogue.Entry } = {
-	{ Text = "You! You're the one who pushed my cart out of the mud!", When = { Flag = "SG_HelpedCart" } },
-	{ Text = "The cart-pusher! My back still thanks you, {Sir}. So does the ox, in his way.", When = { Flag = "SG_HelpedCart" } },
-	{ Text = "The one who lifted my cart alone! {Someone} still calls me a liar.", When = { Flag = "SG_CartStrong" } },
-	{ Text = "Ah, my good stranger! You held it for me, bites and all. Thank you again.", When = { Flag = "SG_HeldIt" } },
-	{ Text = "The hen-catcher! She laid the next morning. I think you frightened an egg out of her.", When = { Flag = "SG_HenCatcher" } },
 	{ Text = "The tengu-slayer returns! Half the village has heard. I may have added a third tengu.", When = { Flag = "SG_TallTale" } },
 	{ Text = "*whispers* Any word from Lord Oda? I told no one. Well. Two people. Three.", When = { Flag = "SG_SpyJoke" } },
 	{ Text = "My secret-trading friend! I've saved one for you. A good one.", When = { Flag = "SG_GossipPact" } },
@@ -44,7 +39,6 @@ local GoodMemories: { Dialogue.Entry } = {
 	{ Text = "Well? Did you find those bandits, or only talk about them?", When = { Flag = "SG_PromisedHunt" } },
 	{ Text = "The one who gave me coin instead of taking it! I still have it. Hidden.", When = { Flag = "SG_PurseGift" } },
 	{ Text = "*shows off feet* New sandals! Hidden until today. You gave me courage, {Sir}.", When = { Flag = "SG_SandalStory" } },
-	{ Text = "My escort! I walked all the way home alone yesterday. Well. Half the way.", When = { Flag = "SG_Escorted" } },
 	{ Text = "{Sir}! Any word of my {N.Son}? ...No? It's all right. Thank you for asking around.", When = { Flag = "SG_SonPromise" } },
 	{ Text = "{Sir}! You saw my {N.Son}... where was it, exactly? Was he eating enough?", When = { Flag = "SG_SonLie" } },
 	{ Text = "Ah, my false guide! I still laugh about it. {Priest} laughed too.", When = { Flag = "SG_GuideJest" } },
@@ -69,9 +63,6 @@ local BadMemories: { Dialogue.Entry } = {
 	{ Text = "*bows quickly* I-I'm not staring, {Sir}. See? Not staring.", When = { Flag = "SG_Scolded" } },
 	{ Text = "You again. I've kept my hoe sharp since we last spoke.", When = { Flag = "SG_Menaced" } },
 	{ Text = "...You. You said my son was my concern. He still is.", When = { Flag = "SG_SnubbedSon" } },
-	{ Text = "Not my cart, you said. I pushed it alone, {Sir}. In the mud.", When = { Flag = "SG_CartRefused" } },
-	{ Text = "Find someone else, you said. I did. They were kinder.", When = { Flag = "SG_WouldntHold" } },
-	{ Text = "My hen never came back. A fox, I think. Thanks for that.", When = { Flag = "SG_HenLost" } },
 	{ Text = "YOU. I waited at the torii from dawn till noon. With rice balls. For you.", When = { Flag = "SG_FakeGuide" } },
 	{ Text = "My sword is my pass, you said. Still think so, swordsman?", When = { Role = Guard, Flag = "SG_PassRefused" } },
 	{ Text = "Hm. I remember you, {Sir}. Not fondly.", When = { Flag = "SG_FirstBad", NoFlag = "SG_BadMem" } },
@@ -96,7 +87,7 @@ local Pack: Dialogue.Pack = {
 		SG_BanditProof = { "SG_ProofWarn", "SG_ProofHunt", "SG_ProofNone" },
 
 		SG_PurseStart = { "SG_PurseCalm", "SG_PurseGive", "SG_PurseLaugh", "SG_PurseScare" },
-		SG_PurseAfter = { "SG_PurseSandals", "SG_PurseEscort", "SG_PurseBye" },
+		SG_PurseAfter = { "SG_PurseSandals", "SG_PurseBye" },
 
 		SG_SonStart = { "SG_SonSaw", "SG_SonNo", "SG_SonAsk", "SG_SonBrush" },
 		SG_SonCarry = { "SG_SonPromise", "SG_SonComfort", "SG_SonLeave" },
@@ -104,15 +95,6 @@ local Pack: Dialogue.Pack = {
 		SG_GuideStart = { "SG_GuidePlay", "SG_GuideCorrect", "SG_GuidePay", "SG_GuideWalk" },
 		SG_GuideLie = { "SG_GuideConfess", "SG_GuideKeep", "SG_GuideRun" },
 		SG_GuideReal = { "SG_GuideLook", "SG_GuideRoad", "SG_GuideNo" },
-
-		SG_CartStart = { "SG_CartPush", "SG_CartLift", "SG_CartPlank", "SG_CartNo" },
-		SG_CartAfter = { "SG_CartRice", "SG_CartName", "SG_CartKeep" },
-
-		SG_HoldStart = { "SG_HoldYes", "SG_HoldWhy", "SG_HoldNo" },
-		SG_HoldBack = { "SG_HoldBit", "SG_HoldAsk", "SG_HoldGlad" },
-
-		SG_HenStart = { "SG_HenDive", "SG_HenSlow", "SG_HenSword", "SG_HenNo" },
-		SG_HenAfter = { "SG_HenApples", "SG_HenName", "SG_HenNothing" },
 
 		SG_ShelterStart = { "SG_ShelterThank", "SG_ShelterRefuse" },
 		SG_ShelterTalk = { "SG_ShelterStory", "SG_ShelterQuiet", "SG_ShelterGo" },
@@ -666,17 +648,6 @@ local Pack: Dialogue.Pack = {
 			},
 		},
 
-		SG_PurseEscort = {
-			Label = "I'll walk with you",
-			Bond = 5,
-			Sets = { "SG_FirstGood", "SG_Escorted", "SG_Mem" },
-			Next = "Chat",
-			Player = { "Shall I walk with you? Nobody will touch your sandals.", "I'll walk with you a while." },
-			Replies = {
-				{ Text = "You'd... do that? *looks around* To the corner, then. Where people can see.", More = { "...Thank you, {Sir}. I'm {N}. I'll tell the others you're a decent sort." } },
-			},
-		},
-
 		SG_PurseBye = {
 			Label = "Be well",
 			Next = "Chat",
@@ -865,241 +836,6 @@ local Pack: Dialogue.Pack = {
 			Next = "Chat",
 			Player = { "I haven't seen him. Sorry.", "No one like that." },
 			Replies = { "Ah well. The mountain's waited a thousand years. It can wait a day more." },
-		},
-
-		-- A cart stuck in the mud
-		SG_CartPush = {
-			Label = "Push together",
-			Bond = 6,
-			Mood = 6,
-			Next = "SG_CartAfter",
-			Player = { "On three. Push!", "*sets a shoulder to the cart* Together, then." },
-			Replies = {
-				{ Text = "*heave* ...*heave* ...It's moving! It's moving!", More = { "*panting* Kami bless your back, {Sir}. I'd have been here till nightfall." } },
-				{ Text = "*the wheel lurches free with a wet sound* Ha! There!", More = { "You're covered in mud now. I'm sorry. And grateful. Mostly grateful." } },
-			},
-		},
-
-		SG_CartLift = {
-			Label = "Lift it alone",
-			Bond = 6,
-			Mood = 8,
-			Sets = { "SG_CartStrong" },
-			Next = "SG_CartAfter",
-			Player = { "Stand back. *lifts the cart by the axle*", "*squats, grips the wheel and heaves*" },
-			Replies = {
-				{ Text = "*stares* You... lifted it. Alone. Who ARE you?", More = { "Wait till I tell {Someone}. He won't believe me. I barely believe me." } },
-			},
-		},
-
-		SG_CartPlank = {
-			Label = "Use a plank",
-			Trust = 2,
-			Bond = 4,
-			Next = "SG_CartAfter",
-			Player = { "Put a plank under the wheel. Then we rock it.", "Stones under the wheel first. Then pull." },
-			Replies = {
-				{ Text = "A plank... *rocks the cart* ...Oh! Why didn't I think of that?", More = { "Because I was too busy cursing the ox, that's why. Thank you, {Sir}." } },
-			},
-		},
-
-		SG_CartNo = {
-			Label = "Not my cart",
-			Bond = -3,
-			Mood = -5,
-			Sets = { "SG_FirstBad", "SG_CartRefused", "SG_BadMem" },
-			Next = "Chat",
-			Player = { "Not my cart, not my problem.", "I'm not your ox." },
-			Replies = {
-				"...No. Of course not. *goes back to pushing alone*",
-				"Hmph. Two swords and no back. Fine.",
-			},
-		},
-
-		SG_CartRice = {
-			Label = "A little rice?",
-			Bond = 1,
-			Give = { Item = "Rice", Count = 1 },
-			Sets = { "SG_FirstGood", "SG_HelpedCart", "SG_Mem" },
-			Next = "Chat",
-			Player = { "A handful of rice wouldn't go amiss.", "Pushing carts makes one hungry." },
-			Replies = {
-				"Rice you'll have! *presses a bundle into your hands* Fresh from the paddies.",
-				"Ha! Fair pay for a strong back. Here, take it, before the tax men do.",
-			},
-		},
-
-		SG_CartName = {
-			Label = "Just your name",
-			Bond = 3,
-			Sets = { "SG_FirstGood", "SG_HelpedCart", "SG_Mem" },
-			Next = "Chat",
-			Player = { "Only your name. So I know whose cart I pushed.", "Tell me who I helped, that's enough." },
-			Replies = { "{N}. The {N.Job}. And now I owe you, so don't go far." },
-		},
-
-		SG_CartKeep = {
-			Label = "It was nothing",
-			Bond = 4,
-			Mood = 5,
-			Sets = { "SG_FirstGood", "SG_HelpedCart", "SG_Mem" },
-			Next = "Chat",
-			Player = { "It was nothing. {GoodDay}.", "Pay me in good words to the neighbours." },
-			Replies = {
-				"Nothing! It was everything, {Sir}. I'm {N}. You'll be welcome at my door.",
-				"Then good words you'll get. The whole village will hear of the stranger who pushed my cart.",
-			},
-		},
-
-		-- "Hold this!"
-		SG_HoldYes = {
-			Label = "Take it",
-			Trust = 1,
-			Next = "SG_HoldBack",
-			Player = { "*takes it* ...Go on, then.", "*holds it out at arm's length*" },
-			Replies = {
-				"*dashes off* ...*returns, panting* Thank you! Thank you. It didn't give you trouble?",
-				"*runs, shouts at someone, runs back* There! Done. Oh, you held it so carefully!",
-			},
-		},
-
-		SG_HoldWhy = {
-			Label = "Wait, why?",
-			Once = "SG_HoldWhy",
-			Next = "SG_HoldStart",
-			Player = { "Wait, why? Where are you going?", "What's the hurry?" },
-			Replies = {
-				"{Someone}'s goat is in my garden again! Please!",
-				"The pot's boiling over! Please, {Sir}, quickly!",
-			},
-		},
-
-		SG_HoldNo = {
-			Label = "Find someone else",
-			Bond = -2,
-			Mood = -4,
-			Sets = { "SG_FirstBad", "SG_WouldntHold", "SG_BadMem" },
-			Next = "Chat",
-			Player = { "Find someone else.", "I'm not a shelf." },
-			Replies = {
-				"*looks around frantically* Fine! Fine! *runs off still holding it*",
-				"Hmph! I'll remember that, {Sir}!",
-			},
-		},
-
-		SG_HoldBit = {
-			Label = "It bit me",
-			Bond = 5,
-			Sets = { "SG_FirstGood", "SG_HeldIt", "SG_Mem" },
-			Next = "Chat",
-			Player = { "It bit me. Twice.", "*hands it back* It has opinions." },
-			Replies = {
-				"*laughs* It bites everyone! Means it likes you. Sort of. Thank you, {Sir}.",
-				"Oh no, I'm sorry! Let me see. ...You'll live. Thank you, truly.",
-			},
-		},
-
-		SG_HoldAsk = {
-			Label = "What was the rush?",
-			Bond = 4,
-			Sets = { "SG_FirstGood", "SG_HeldIt", "SG_Mem" },
-			Next = "Chat",
-			Player = { "What was the rush?", "Everything all right?" },
-			Replies = {
-				{ Text = "{Someone}'s goat. In my garden. Again. Third time this month!", More = { "One day I'll cook that goat. Don't tell {Someone}. Thank you, {Sir}." } },
-			},
-		},
-
-		SG_HoldGlad = {
-			Label = "Glad to help",
-			Bond = 5,
-			Sets = { "SG_FirstGood", "SG_HeldIt", "SG_Mem" },
-			Next = "Chat",
-			Player = { "Glad to help.", "Any time." },
-			Replies = {
-				"Strangers don't usually help. You've a good heart, {Sir}. I'm {N}.",
-				"I'll remember this. Come by {N.Workplace} if you ever need anything.",
-			},
-		},
-
-		-- A runaway hen
-		SG_HenDive = {
-			Label = "Dive for her",
-			Bond = 6,
-			Mood = 8,
-			Sets = { "SG_FirstGood", "SG_HenCatcher", "SG_Mem" },
-			Next = "SG_HenAfter",
-			Player = { "*dives* Got... no... GOT her!", "*lunges, slips, grabs a leg*" },
-			Replies = {
-				"*claps* You got her! You've feathers in your hair, but you got her!",
-				"*bursts out laughing* Oh, your face! You're in the mud! But she's caught!",
-			},
-		},
-
-		SG_HenSlow = {
-			Label = "Corner her slowly",
-			Bond = 6,
-			Mood = 5,
-			Sets = { "SG_FirstGood", "SG_HenCatcher", "SG_Mem" },
-			Next = "SG_HenAfter",
-			Player = { "*crouches, arms wide, edges closer*", "Easy, bird... easy..." },
-			Replies = {
-				{ Text = "*the hen stops, tilts her head, walks into your hands* ...How?!", More = { "She has never once let ME catch her like that." } },
-			},
-		},
-
-		SG_HenSword = {
-			Label = "Draw on her",
-			Once = "SG_HenSword",
-			Mood = -3,
-			Next = "SG_HenStart",
-			Player = { "*reaches for the hilt*", "Stand back. I'll handle this." },
-			Replies = {
-				"Don't you DARE cut my hen! Catch her, don't kill her!",
-				"No! No swords! She's family! Well... she's eggs!",
-			},
-		},
-
-		SG_HenNo = {
-			Label = "Not my hen",
-			Bond = -2,
-			Mood = -4,
-			Sets = { "SG_FirstBad", "SG_HenLost", "SG_BadMem" },
-			Next = "Chat",
-			Player = { "Not my hen.", "I don't chase chickens." },
-			Replies = {
-				"*runs past you after the hen* Thanks for nothing!",
-				"*watches the hen vanish into the reeds* ...She's gone. Lovely.",
-			},
-		},
-
-		SG_HenApples = {
-			Label = "Anything to eat?",
-			Bond = 1,
-			Give = { Item = "Apple", Count = 2 },
-			Next = "Chat",
-			Player = { "Chasing hens makes one hungry.", "I'd not say no to a bite." },
-			Replies = { "Ha! No eggs, she won't lay today. Take these apples instead!" },
-		},
-
-		SG_HenName = {
-			Label = "What's her name?",
-			Trust = 2,
-			Bond = 2,
-			Next = "Chat",
-			Player = { "Does she have a name?", "What do you call her?" },
-			Replies = {
-				"Lady Okiku. She rules the yard. And I'm {N}, her servant, it seems.",
-				"Ume. Older than half the village children, and twice as stubborn. I'm {N}.",
-			},
-		},
-
-		SG_HenNothing = {
-			Label = "Glad to help",
-			Bond = 3,
-			Next = "Chat",
-			Player = { "Glad I could help.", "Keep a better eye on her." },
-			Replies = { "You're a strange one, {Sir}. Swords and hens. I like you." },
 		},
 
 		-- Shelter from the rain or snow
@@ -1700,42 +1436,6 @@ local Pack: Dialogue.Pack = {
 			},
 			Node = "SG_GuideStart",
 			Chance = 0.6,
-		},
-		{
-			Id = "SG_Cart",
-			When = Fresh({ Role = Villager, Time = { "Morning", "Day", "Evening" } }),
-			Lines = {
-				"{Sir}! Could you lend a back? My cart's sunk to the axle and the ox won't pull.",
-				{ Text = "This mud! {Sir}, please, the wheel's stuck and the rice will spoil in the wet!", When = { Weather = { "Rain" } } },
-				{ Text = "I don't ask strangers for help. But this wheel won't move and you look strong. Well?", When = { Nature = { "Proud" } } },
-				{ Text = "*grunting at a stuck wheel* ...Hands. Need two more.", When = { Nature = { "Stoic" } } },
-				{ Text = "Oh! Er... {Sir}, if it's no trouble, if you're not busy, if... the wheel...", When = { Nature = { "Coward", "Timid" } } },
-			},
-			Node = "SG_CartStart",
-		},
-		{
-			Id = "SG_Hold",
-			When = Fresh({ Role = Villager, Time = { "Morning", "Day" } }),
-			Lines = {
-				"Quick, {Sir}, hold this hen! Don't let go, she bites! I'll be right back!",
-				"Hold this basket, {Sir}! Just a moment, the pot's boiling over!",
-				{ Text = "Hold this tray, {Sir}! Carefully! Those silkworms are worth more than me!", When = { Job = { "silk farmer" } } },
-				{ Text = "{Sir}! Hold this eel, quick! Don't squeeze!", When = { Job = { "fisherman" } } },
-				{ Text = "Hold this tray? Please! Don't spill, {Okami} counts every cup!", When = { Job = { "teahouse maid", "cook" } } },
-				{ Text = "Hold this pot, {Sir}! It's still wet, mind your thumbs!", When = { Job = { "potter" } } },
-				{ Text = "Hold this lantern frame, {Sir}! Gently, the paper's still drying!", When = { Job = { "lantern maker", "umbrella maker" } } },
-			},
-			Node = "SG_HoldStart",
-		},
-		{
-			Id = "SG_Hen",
-			When = Fresh({ Role = Villager, Time = { "Morning", "Day" } }),
-			Lines = {
-				"My hen! Catch her, {Sir}! She's heading for the road!",
-				"{Sir}! Don't move! There's a hen behind you, and she's the only one that lays!",
-				{ Text = "Stop that hen! {Sir}, please! The fox will have her by nightfall!", When = { Time = { "Day" } } },
-			},
-			Node = "SG_HenStart",
 		},
 		{
 			Id = "SG_Shelter",

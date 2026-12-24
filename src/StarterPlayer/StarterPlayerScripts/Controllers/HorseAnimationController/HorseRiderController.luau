@@ -1,5 +1,7 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local HorseRiderStateController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseRiderStateController)
 
 local HorseRiderController = {}
@@ -9,6 +11,9 @@ export type State = {
 	Rest: CFrame?,
 	IsPassenger: boolean?,
 	Mounting: boolean?,
+	-- Whether the rider's body already is where the mounting animation starts, and where it came from.
+	Settled: boolean?,
+	Body: CFrame?,
 }
 
 function HorseRiderController.Create(IsPassenger: boolean?): State
@@ -22,6 +27,36 @@ function HorseRiderController.Reset(State: State)
 	State.Joint = nil
 	State.Rest = nil
 	State.Mounting = false
+	State.Settled = false
+	State.Body = nil
+end
+
+-- The torso from the root, as posed on this frame.
+local function GetBodyPose(RiderRoot: BasePart): CFrame
+	local Joint = RiderRoot:FindFirstChild("RootJoint")
+	return if Joint and Joint:IsA("Motor6D") then Joint.C0 * Joint.Transform * Joint.C1:Inverse() else CFrame.identity
+end
+
+-- The weld takes the root to the saddle at once. Until the mounting animation has faded in, this keeps
+-- the body where the rider stood and brings it to where the animation starts. The root, from the seat.
+local function Settle(State: State, Character: Model, RiderRoot: BasePart, Track: AnimationTrack?): CFrame?
+	local Entry = Character:GetAttribute("HorseMountEntry")
+	local MountedAt = Character:GetAttribute("HorseMountTime")
+	local Side = Character:GetAttribute("HorseMountSide")
+	local Stand = if typeof(Side) == "string" then HorseRiderStateController.GetStandFrame(Side) else nil
+	local Weight = if Track then Track.WeightCurrent else 0
+	if State.Settled or typeof(Entry) ~= "CFrame" or typeof(MountedAt) ~= "number" or not Stand or Weight >= 0.999
+		or workspace:GetServerTimeNow() - MountedAt > HorseConfig.MountSettle.Timeout then
+		State.Settled = true
+		return nil
+	end
+
+	local Pose = GetBodyPose(RiderRoot)
+	if Weight <= 0 then
+		State.Body = Entry * Pose
+		return Entry
+	end
+	return (State.Body or Entry):Lerp(Stand, Weight) * Pose:Inverse()
 end
 
 function HorseRiderController.Update(State: State, Model: Model, SaddleMotion: CFrame)
@@ -50,8 +85,13 @@ function HorseRiderController.Update(State: State, Model: Model, SaddleMotion: C
 		if Clip and Character then
 			local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 			local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
+			local Track = Animator and HorseRiderStateController.GetMountTrack(Animator, Clip)
+			local Settling = Settle(State, Character :: Model, RiderRoot, Track)
 			local Offset = Animator and HorseRiderStateController.GetMountOffset(Animator, Clip)
-			if Offset then
+			if Settling then
+				State.Mounting = true
+				Seat *= Settling
+			elseif Offset then
 				State.Mounting = true
 				Seat *= CFrame.new(Offset)
 			end

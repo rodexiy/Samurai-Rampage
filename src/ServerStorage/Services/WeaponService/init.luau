@@ -21,6 +21,12 @@ local WeaponVisualService
 
 local WeaponsModules = {}
 
+-- How long a mob keeps its blade in hand once the fight is over, and those about to sheathe it.
+local HolsterDelay = NumberRange.new(3, 5)
+local HolsterRetrySeconds = 1
+local Holstering: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local HolsterRolls = Random.new()
+
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
@@ -353,6 +359,35 @@ function WeaponService:SetEquippedState(Character: Model, State: boolean)
 		Character:SetAttribute("ConfettiOnSword", false)
 		Appearance.SetAnimationPreset(Character, "Default")
 	end
+end
+
+local function Holster(Character: Model, IsFighting: () -> boolean)
+	if IsFighting() or not Character:IsDescendantOf(workspace) or Character:GetAttribute("Died")
+		or not Character:GetAttribute("WeaponEquipped") then
+		Holstering[Character] = nil
+		return
+	end
+
+	-- On the ground it waits until it is back on its feet.
+	Character:SetAttribute("InCombat", false)
+	if Character:GetAttribute("Ragdoll") or Character:GetAttribute("Downed") then
+		task.delay(HolsterRetrySeconds, Holster, Character, IsFighting)
+		return
+	end
+
+	Holstering[Character] = nil
+	WeaponService:Equip(Character, false, 1.5)
+end
+
+-- A mob's fight is over: it sheathes its weapon in a few seconds, unless IsFighting by then. Safe to
+-- call again meanwhile.
+function WeaponService:HolsterAfterFight(Character: Model, IsFighting: () -> boolean)
+	if Holstering[Character] or not Character:GetAttribute("WeaponEquipped") then
+		return
+	end
+
+	Holstering[Character] = true
+	task.delay(HolsterRolls:NextNumber(HolsterDelay.Min, HolsterDelay.Max), Holster, Character, IsFighting)
 end
 
 function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: number)

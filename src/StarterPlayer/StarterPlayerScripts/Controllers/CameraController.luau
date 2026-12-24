@@ -92,9 +92,11 @@ local SavedMenuMouseIcon: boolean? = nil
 local SavedShiftLockCursor: string? = nil
 local HotbarController
 local MenuController
+local CursorController
 local KeybindController
 local IntroCutsceneController
 local HorseAnimationController
+local GuardFacingController
 local BowDrawStarted: number? = nil
 local BowDrawSeed = 0
 local BowFocusZoom = false
@@ -187,7 +189,7 @@ local function ReleaseForcedMouse()
 		CameraUtils.restoreMouseBehavior()
 	end
 	if SavedMouseIcon ~= nil then
-		UserInputService.MouseIconEnabled = SavedMouseIcon
+		CursorController:SetEnabled(SavedMouseIcon)
 	end
 	SavedMouseIcon = nil
 	ForcedMouseApplied = false
@@ -223,16 +225,16 @@ local function UpdateMenuMouse()
 	if MouseUnlocked and not Orbiting then
 		if not MenuMouseApplied then
 			ReleaseForcedMouse()
-			SavedMenuMouseIcon = UserInputService.MouseIconEnabled
+			SavedMenuMouseIcon = CursorController:IsEnabled()
 			MenuMouseApplied = true
 		end
 
 		CameraUtils.setMouseBehaviorOverride(Enum.MouseBehavior.Default)
-		UserInputService.MouseIconEnabled = true
+		CursorController:SetEnabled(true)
 	elseif MenuMouseApplied then
 		CameraUtils.restoreMouseBehavior()
 		if SavedMenuMouseIcon ~= nil then
-			UserInputService.MouseIconEnabled = SavedMenuMouseIcon
+			CursorController:SetEnabled(SavedMenuMouseIcon)
 		end
 		SavedMenuMouseIcon = nil
 		MenuMouseApplied = false
@@ -477,13 +479,13 @@ local function ApplyForcedShiftLock()
 		and not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Downed")
 		and not Character:GetAttribute("Died") and not Character:GetAttribute("Meditating") then
 		if not ForcedMouseApplied then
-			SavedMouseIcon = UserInputService.MouseIconEnabled
+			SavedMouseIcon = CursorController:IsEnabled()
 			ForcedMouseApplied = true
 		end
 		if not IsNativeShiftLocked() then
 			CameraUtils.setMouseBehaviorOverride(Enum.MouseBehavior.LockCenter)
 		end
-		UserInputService.MouseIconEnabled = false
+		CursorController:SetEnabled(false)
 	else
 		ReleaseForcedMouse()
 	end
@@ -1016,7 +1018,8 @@ end
 
 local function UpdateCharacterRotation(DeltaTime: number)
 	local FirstPerson = Camera ~= nil and Character ~= nil and FirstPersonController.IsFirstPerson(Camera, Character)
-	local Aiming = CameraController:IsFacingCamera()
+	local GuardDirection = if Character and GuardFacingController then GuardFacingController:GetDirection(Character) else nil
+	local Aiming = CameraController:IsFacingCamera() or GuardDirection ~= nil
 	local DialogDirection = RootPart and GetDialogDirection(RootPart)
 	if Camera and Camera.CameraType == Enum.CameraType.Custom and IsShiftLocked() and not FirstPerson and not Aiming then
 		-- Native shift lock also changes Humanoid rotation; retain only its cursor/shoulder behavior.
@@ -1068,7 +1071,7 @@ local function UpdateCharacterRotation(DeltaTime: number)
 	end
 	Humanoid.AutoRotate = false
 
-	local Direction = DialogDirection or (if FirstPerson and not Aiming then Humanoid.MoveDirection else Camera.CFrame.LookVector)
+	local Direction = DialogDirection or GuardDirection or (if FirstPerson and not Aiming then Humanoid.MoveDirection else Camera.CFrame.LookVector)
 	Direction *= Vector3.new(1, 0, 1)
 	if Direction.Magnitude < 0.001 then
 		CharacterRotation = RootPart.CFrame.Rotation
@@ -1211,9 +1214,11 @@ end
 function CameraController.KnitInit()
 	HotbarController = Knit.GetController("HotbarController")
 	MenuController = Knit.GetController("MenuController")
+	CursorController = Knit.GetController("CursorController")
 	KeybindController = Knit.GetController("KeybindController")
 	IntroCutsceneController = Knit.GetController("IntroCutsceneController")
 	HorseAnimationController = Knit.GetController("HorseAnimationController")
+	GuardFacingController = Knit.GetController("GuardFacingController")
 end
 
 -- Moves a camera resting at the old default to the new one; effects in progress settle on it by themselves.

@@ -314,6 +314,8 @@ function HorseService:Dismount(Player: Player, Mode: DismountMode?)
 
 	Rider.Weld:Destroy()
 	Rider.Character:SetAttribute("HorseMountSide", nil)
+	Rider.Character:SetAttribute("HorseMountEntry", nil)
+	Rider.Character:SetAttribute("HorseMountTime", nil)
 	Rider.Character:SetAttribute("Mounted", nil)
 	Rider.Character:SetAttribute("InHorse", false)
 	State.Model:SetAttribute(if IsDriver then "RiderUserId" else "PassengerUserId", nil)
@@ -382,7 +384,26 @@ function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirectio
 	return true
 end
 
-function HorseService:Mount(Player: Player, Model: Model)
+-- The owner is walking up to their horse: it stops coming over and waits for them.
+function HorseService:Approach(Player: Player, Model: Model)
+	local State = HorsesByModel[Model]
+	if State and State.Owner == Player and not State.Rider then
+		HorseCallService:Cancel(Model)
+		State.CoastingVelocity = nil
+	end
+end
+
+-- Where the player stood as they mounted. Their client knows it best, for the server sees them a moment
+-- late; only the animation starts from it, and only when it is close to what the server sees.
+local function GetEntryFrame(Root: BasePart, Claimed: any): CFrame
+	if typeof(Claimed) ~= "CFrame" or not ((Claimed.Position - Root.Position).Magnitude <= HorseConfig.MountSettle.EntryTolerance) then
+		return Root.CFrame
+	end
+
+	return CFrame.lookAt(Claimed.Position, Claimed.Position + HorseGrounding.HorizontalDirection(Claimed.LookVector))
+end
+
+function HorseService:Mount(Player: Player, Model: Model, Claimed: any)
 	local State = HorsesByModel[Model]
 	local Character = Player.Character
 	if not State or not Character or MountedHorses[Player] or not State.Root:IsDescendantOf(workspace)
@@ -425,6 +446,9 @@ function HorseService:Mount(Player: Player, Model: Model)
 	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
 	local SeatFrame = State.Root.CFrame * Seat
 	local Side = SeatFrame:PointToObjectSpace(Root.Position).X
+	-- Where the player stood, from the seat: every client starts the mounting animation from there.
+	Character:SetAttribute("HorseMountEntry", SeatFrame:ToObjectSpace(GetEntryFrame(Root, Claimed)))
+	Character:SetAttribute("HorseMountTime", workspace:GetServerTimeNow())
 	Character:SetAttribute("HorseMountSide", if Side < 0 then "Left" else "Right")
 	Character:SetAttribute("InHorse", true)
 	Humanoid.AutoRotate = false
@@ -623,9 +647,6 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	Prompt.Style = Enum.ProximityPromptStyle.Custom
 	Prompt:SetAttribute("HideObjectName", true)
 	Prompt.Parent = Root
-	Prompt.Triggered:Connect(function(TriggeringPlayer: Player)
-		self:Mount(TriggeringPlayer, Model)
-	end)
 
 	Model.Parent = HorseFolder
 	local Grounding = assert(HorseGrounding.Create(Model), "Horse grounding constraints are missing")
@@ -797,13 +818,19 @@ function HorseService.KnitStart()
 	LayerService:OnLayerChanging(DismountBeforeLayerChange)
 	LayerService:OnLayerChanged(MoveHorseWithOwner)
 
-	HorseService.Client.Request:Connect(function(Player: Player, Action: string)
+	HorseService.Client.Request:Connect(function(Player: Player, Action: string, Model: any, Frame: any)
 		if Action == "Toggle" then
 			HorseService:Summon(Player)
 		elseif Action == "Spawn" then
 			HorseService:Spawn(Player)
 		elseif Action == "Dismount" then
 			HorseService:Dismount(Player)
+		elseif typeof(Model) == "Instance" and Model:IsA("Model") then
+			if Action == "Approach" then
+				HorseService:Approach(Player, Model)
+			elseif Action == "Mount" then
+				HorseService:Mount(Player, Model, Frame)
+			end
 		end
 	end)
 

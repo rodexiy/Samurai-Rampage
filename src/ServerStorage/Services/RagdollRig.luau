@@ -24,6 +24,8 @@ type RigState = {
 	Motors: { Motor6D },
 	Objects: { Instance },
 	Colliders: { BasePart },
+	Facing: AlignOrientation?,
+	FacingTorque: number,
 	CarryConnection: RBXScriptConnection?,
 	DestroyConnection: RBXScriptConnection?,
 }
@@ -106,6 +108,9 @@ function RagdollRig.Enable(Character: Model, Humanoid: Humanoid, Root: BasePart)
 		return false
 	end
 
+	-- What turns an NPC to whoever it looks at (AIService). Whoever enables it meanwhile, on a limp body it only
+	-- makes it thrash around, and one that never lies still never gets up.
+	local Facing = Root:FindFirstChild("LookPlayer") :: AlignOrientation?
 	local State: RigState = {
 		Humanoid = Humanoid,
 		RequiresNeck = Humanoid.RequiresNeck,
@@ -115,6 +120,8 @@ function RagdollRig.Enable(Character: Model, Humanoid: Humanoid, Root: BasePart)
 		Motors = {},
 		Objects = {},
 		Colliders = {},
+		Facing = Facing,
+		FacingTorque = if Facing then Facing.MaxTorque else 0,
 	}
 	Active[Character] = State
 	State.DestroyConnection = Character.Destroying:Once(function()
@@ -123,6 +130,9 @@ function RagdollRig.Enable(Character: Model, Humanoid: Humanoid, Root: BasePart)
 	Humanoid.RequiresNeck = false
 	Humanoid.BreakJointsOnDeath = false
 	Root.CanCollide = false
+	if Facing then
+		Facing.MaxTorque = 0
+	end
 
 	for _, Motor: Motor6D in Character:QueryDescendants("Motor6D") do
 		local Frame = AttachmentCFrames[Motor.Name]
@@ -168,6 +178,9 @@ function RagdollRig.Restore(Character: Model)
 	end
 	if State.Root.Parent then
 		State.Root.CanCollide = State.RootCanCollide
+	end
+	if State.Facing then
+		State.Facing.MaxTorque = State.FacingTorque
 	end
 	if State.Humanoid.Parent then
 		State.Humanoid.RequiresNeck = State.RequiresNeck

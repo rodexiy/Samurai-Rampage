@@ -2858,6 +2858,59 @@ local Lines: { [string]: Category } = {
 			"Ha... it's been years since anyone put me down.",
 		},
 	},
+	-- A ronin camped by the village (RoninCampService): someone sent to drive it off walks up, by its
+	-- nature; they come with a blade out; and beaten, it gives up its camp.
+	RoninCampNoticeStoic = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Another one. Sit, if you came to talk.",
+			"They sent you, did they. Hm.",
+			"I heard you coming a while ago. Speak.",
+		},
+	},
+	RoninCampNoticeProud = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"That's close enough. State your business.",
+			"So the village has a champion. How sweet.",
+			"Look all you like. I'm not leaving for a stare.",
+		},
+	},
+	RoninCampNoticeBrave = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Ha! A visitor! Fight or drink?",
+			"You're not a farmer. Good. Farmers cry.",
+			"Did they send you? Tell me they sent you!",
+		},
+	},
+	RoninCampBlade = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Urgent = true,
+		Lines = {
+			"Put that away, or use it.",
+			"A bare blade is a question. You have a breath to take it back.",
+			"Sheathe it, or I'll take it as an answer.",
+		},
+	},
+	RoninCampBeaten = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"All right. All right... You win. I'm going.",
+			"I yield. This village has better teeth than I thought.",
+			"Enough. The road was calling me anyway.",
+		},
+	},
 	RoninGrudgeRise = {
 		Cooldown = 0,
 		CrowdGap = 0,
@@ -2931,6 +2984,304 @@ local Lines: { [string]: Category } = {
 			"One step out of line, and you're in the stocks.",
 			"Hmph. You again.",
 			"Keep your blade sheathed and your mouth shut.",
+		},
+	},
+
+	-- Shots at the village (NpcShotService). Hit by an arrow from someone it never saw.
+	VillagerShot = {
+		Urgent = true,
+		Cooldown = 5,
+		CrowdGap = 0.5,
+		Radius = 120,
+		Tone = "Shout",
+		Lines = {
+			"Aagh! An arrow! Who shot me?!",
+			"My shoulder! Somebody shot me!",
+			"I'm hit! It came out of nowhere!",
+			"Help! There's an arrow in me!",
+			"It hurts! Where are they shooting from?!",
+		},
+	},
+
+	-- The same, by a gun.
+	VillagerShotGun = {
+		Urgent = true,
+		Cooldown = 5,
+		CrowdGap = 0.5,
+		Radius = 120,
+		Tone = "Shout",
+		Lines = {
+			"Aagh! I'm shot! Somebody has a gun!",
+			"My shoulder! Who fired that?!",
+			"I'm bleeding! Someone, help me!",
+			"That thunder... it hit me! Help!",
+		},
+	},
+
+	-- Someone nearby was shot, and nobody knows by whom.
+	VillagerSeesShot = {
+		Urgent = true,
+		Cooldown = 6,
+		CrowdGap = 0.8,
+		Radius = 150,
+		Tone = "Shout",
+		Lines = {
+			"An arrow! Get down!",
+			"Someone's shooting at us! Run!",
+			"Where did that come from?!",
+			"There's an archer hiding somewhere! Take cover!",
+			"Watchmen! Somebody was shot!",
+		},
+	},
+
+	VillagerSeesShotGun = {
+		Urgent = true,
+		Cooldown = 6,
+		CrowdGap = 0.8,
+		Radius = 150,
+		Tone = "Shout",
+		Lines = {
+			"A gunshot! Everybody run!",
+			"Someone's firing a gun! Get inside!",
+			"Watchmen! There's a gunman out there!",
+		},
+	},
+
+	-- It spots someone with a bow or a gun in hand soon after a shot.
+	VillagerPointsShooter = {
+		Urgent = true,
+		Cooldown = 20,
+		CrowdGap = 4,
+		Radius = 120,
+		Tone = "Shout",
+		Lines = {
+			"That one! Look what they're holding!",
+			"Watchmen! Over here! The shooter!",
+			"It was them! It's still in their hands!",
+		},
+	},
+
+	-- A guard shot by someone it never saw.
+	GuardShot = {
+		Urgent = true,
+		Cooldown = 5,
+		CrowdGap = 0.5,
+		Radius = 120,
+		Tone = "Shout",
+		Lines = {
+			"Argh! I'm hit! Find the shooter!",
+			"Show yourself, coward!",
+			"You dare shoot at the Shinsengumi?!",
+		},
+	},
+
+	-- A guard who heard of a shot, calling the others to search.
+	GuardShotAlarm = {
+		Urgent = true,
+		Cooldown = 6,
+		CrowdGap = 1.5,
+		Radius = 150,
+		Tone = "Shout",
+		Lines = {
+			"It came from the {Direction}! Search there!",
+			"Someone's shooting at people! Spread out!",
+			"Find whoever fired that! Move!",
+			"To the {Direction}! Don't let them slip away!",
+		},
+	},
+
+	GuardShotSearch = {
+		Cooldown = 10,
+		CrowdGap = 3,
+		Radius = 80,
+		Lines = {
+			"It came from around here. Look everywhere.",
+			"Nobody? ...They can't have gone far.",
+			"This is where I'd shoot from. Keep looking.",
+		},
+	},
+
+	GuardShotGiveUp = {
+		Cooldown = 10,
+		CrowdGap = 3,
+		Radius = 80,
+		Lines = {
+			"Nothing. They slipped away.",
+			"No one here. Keep an eye out for anyone with a bow or a gun.",
+			"Lost them. They may be walking among us by now.",
+		},
+	},
+
+	-- A ronin shot from hiding goes looking for whoever did it.
+	RoninShot = {
+		Urgent = true,
+		Cooldown = 4,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Shout",
+		Lines = {
+			"Tch. Shot from hiding? Coward.",
+			"Show yourself! Face me!",
+			"I'll find you. And then we'll see.",
+		},
+	},
+
+	RoninShotGiveUp = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Gone. Hide well, coward.",
+			"Run, then. I don't forget.",
+		},
+	},
+
+	-- To an unarmed player, while the shooter is still loose.
+	GuardWarnsShooter = {
+		Cooldown = 60,
+		CrowdGap = 15,
+		Radius = 60,
+		Lines = {
+			"Stay off the open street. There's a shooter about.",
+			"Seen anyone with a bow or a gun? If you do, tell us.",
+		},
+	},
+
+	-- A guard with questions for a player who carries a bow or a gun (NpcJusticeService:StartArcher).
+	GuardArcherStop = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 70,
+		Lines = {
+			"You there, with the {Weapon}! Don't move!",
+			"You with the {Weapon}. A word.",
+			"Hold it! What's that {Weapon} for?",
+		},
+	},
+
+	GuardArcherAskDrawn = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Someone was just shot, and here you are, {Weapon} in hand. Explain yourself.",
+			"A shot, and then you with a {Weapon} in your hands. Well? Speak.",
+		},
+	},
+
+	GuardArcherAsk = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"We're looking for whoever shot at our people. And you carry a {Weapon}. Where were you?",
+			"That {Weapon} on your back. Someone was shot around here. Know anything about it?",
+		},
+	},
+
+	-- The guard takes the player's word.
+	GuardArcherLetGo = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"...Alright. Plenty of people carry a {Weapon}. If you see anything, let us know.",
+			"Very well, you may go. Anything strange you see, tell one of us.",
+			"Hm. Fine. Keep it on your back, and tell us if you see anyone.",
+		},
+	},
+
+	-- The shots only came close.
+	GuardArcherWarned = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"Then watch where you shoot. Next time someone gets hurt, and I won't be asking.",
+			"Put it away. The village is no shooting range.",
+		},
+	},
+
+	-- The weapon is still in the player's hands: no excuse will do.
+	GuardArcherRejects = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"Do you take me for a fool? It's still in your hands!",
+			"Enough lies! To me, I found the shooter!",
+		},
+	},
+
+	GuardArcherAccuses = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"So it was you! To me, I found the shooter!",
+			"That's all I needed. You'll pay for that shot!",
+		},
+	},
+
+	-- The ronin that was shot, to a player with a bow or a gun on their back.
+	RoninArcherAsk = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"You. That {Weapon}. Someone shot me from hiding not long ago.",
+			"Stop. I was shot in the back, and you carry a {Weapon}. Talk.",
+		},
+	},
+
+	RoninArcherBelieves = {
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 60,
+		Lines = {
+			"...Hm. You don't have a coward's eyes. Go.",
+			"Then it wasn't you. If you find them, they're mine.",
+		},
+	},
+
+	RoninArcherDoubts = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"Lies. Defend yourself!",
+			"You're a poor liar. Let's end this.",
+		},
+	},
+
+	RoninArcherConfessed = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"At least you own it. Now face me properly!",
+		},
+	},
+
+	-- The ronin that was shot finds a player with the weapon still in hand.
+	RoninArcherSees = {
+		Urgent = true,
+		Cooldown = 0,
+		CrowdGap = 0,
+		Radius = 80,
+		Tone = "Angry",
+		Lines = {
+			"There you are, coward!",
+			"So it was you. No more hiding!",
 		},
 	},
 }

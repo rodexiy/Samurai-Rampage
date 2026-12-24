@@ -7,7 +7,8 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 -- Village guard. Post guards hold a post for a while and then move to the post that has been empty
 -- the longest; patrollers walk the streets. Either one drops its duty to hunt an attacker it has
 -- heard about through CrimeService, and goes back to it once the attacker is gone or lost.
--- A ronin (Kind = "Ronin" in its config) walks the streets and fights the same way, for itself.
+-- A ronin (Kind = "Ronin" in its config) walks the streets and fights the same way, for itself; one that
+-- camps (GuardRole "Camp", RoninCampService) stays where it spawned.
 local Guard = {}
 
 type Duty = {
@@ -41,7 +42,6 @@ local SpotCheckSeconds = 0.3
 local LostCheckSeconds = 0.5
 local ArriveDistance = 3
 local LookDistance = 10
-local HolsterDelay = NumberRange.new(1, 5)
 
 local Character: Model
 local Humanoid: Humanoid
@@ -57,12 +57,13 @@ local Actions: { [string]: any } = {}
 local CombatAnimations: any
 
 local AnimationService
+local CombatStanceService
+local CombatTurnService
 local CrimeService
 local DashSlashService
 local EnemyReactionService
 local FinderService
 local GuardPostService
-local HitboxService
 local MovementService
 local NpcCrowdService
 local NpcChatterService
@@ -76,10 +77,10 @@ local ThreatService
 local WeaponService
 
 local Rolls = Random.new()
-local TimeOffset = Rolls:NextNumber(0, 10000)
 local Revision = 0
 local Target: Model? = nil
 local BoundTarget: Model? = nil
+local Attacking = false
 local TargetConnections: { RBXScriptConnection } = {}
 local OnWatch: BasePart? = nil
 local PatrolGoal: Vector3? = nil
@@ -137,8 +138,8 @@ local function GoTo(Goal: Vector3, Run: boolean): boolean
 	return NpcPathService:WalkToPosition(Character, Goal, nil, Run)
 end
 
-local function FacePost(Post: BasePart)
-	local Facing = Flat(Post.CFrame.LookVector)
+local function FaceAlong(Direction: Vector3)
+	local Facing = Flat(Direction)
 	if Facing.Magnitude < 0.05 then
 		return
 	end
@@ -172,7 +173,7 @@ end
 
 local function StandWatch(Post: BasePart, Expected: number)
 	OnWatch = Post
-	FacePost(Post)
+	FaceAlong(Post.CFrame.LookVector)
 	task.delay(Rolls:NextNumber(Duty.PostSeconds.Min, Duty.PostSeconds.Max), DoDuty, Expected)
 end
 
@@ -205,6 +206,21 @@ local function KeepPost(Expected: number)
 	end
 end
 
+-- Stands at its camp, walking back to it first when something led it away.
+local function KeepCamp(Expected: number)
+	local Camp = Character:GetAttribute("SpawnCFrame") :: CFrame
+	local Reached = IsAt(Camp.Position) or (CanMove() and NpcPathService:WalkToPosition(Character, Camp.Position))
+	if not IsCurrent(Expected) then
+		return
+	end
+
+	if Reached then
+		FaceAlong(Camp.LookVector)
+	else
+		task.delay(Duty.RetrySeconds, DoDuty, Expected)
+	end
+end
+
 function DoDuty(Expected: number)
 	if not IsCurrent(Expected) or Target then
 		return
@@ -223,7 +239,9 @@ function DoDuty(Expected: number)
 		return
 	end
 
-	if Role == "Post" then
+	if Role == "Camp" then
+		KeepCamp(Expected)
+	elseif Role == "Post" then
 		KeepPost(Expected)
 	else
 		Patrol(Expected)
@@ -336,39 +354,6 @@ local function Block()
 	end)
 end
 
--- Circles in on the target and keeps clear of the other AIs fighting it.
-local function MoveToTarget()
-	if not Target then
-		return
-	end
-
-	local Noise = math.noise(os.clock() + TimeOffset)
-	local TargetPosition = Target:GetPivot().Position
-
-	local Closest: Model? = nil
-	local ClosestDistance = math.huge
-	for _, Nearby in HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character) do
-		if Nearby == Target or Nearby == Character or not Nearby:GetAttribute("IsAI") or Nearby:GetAttribute("Downed")
-			or CrimeService:AreFoes(Character, Nearby) then
-			continue
-		end
-
-		local Distance = (Nearby:GetPivot().Position - TargetPosition).Magnitude
-		if Distance < ClosestDistance then
-			Closest, ClosestDistance = Nearby, Distance
-		end
-	end
-
-	local AllyOffset = Vector3.zero
-	if Closest then
-		AllyOffset = -(CFrame.new(Character:GetPivot().Position, Closest:GetPivot().Position).LookVector * 10)
-	end
-
-	local Approach = CFrame.new(TargetPosition, Root.Position)
-		* CFrame.new(Noise * 30, 0, -(Config.TargetOffset * (math.abs(Noise) * 7.5)))
-	Humanoid:MoveTo(Approach.Position + AllyOffset)
-end
-
 local function TryAttack()
 	if not Target or DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
 		return
@@ -386,7 +371,11 @@ local function TryAttack()
 
 	if Rolls:NextInteger(1, 5) > 1 then
 		if not Target:GetAttribute("PostureBreak") then
+			local AttackTarget = Target
 			task.wait(Rolls:NextNumber(0.1, 0.4))
+			if not Character.Parent or Target ~= AttackTarget then
+				return
+			end
 		end
 		WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
 		return
@@ -402,32 +391,32 @@ local function TryAttack()
 	WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
 end
 
+-- Swings on its own time: the wait before a blow must not keep it from turning and moving.
+local function Attack()
+	if Attacking or not Target then
+		return
+	end
+
+	Attacking = true
+	task.spawn(function()
+		CombatTurnService:Take(Character, Target, Config, TryAttack)
+		Attacking = false
+	end)
+end
+
 local function Fight()
+	if not Target then
+		return
+	end
 	if not Character:GetAttribute("WeaponEquipped") then
 		WeaponService:Equip(Character, true)
 	end
 
 	BindTarget()
 	LookAtTarget()
-	MoveToTarget()
+	CombatStanceService:Approach(Character, Target, Config.TargetOffset)
 	MovementService:RunTowardTarget(Character, Target, Config.RunDistance)
-	TryAttack()
-end
-
-local function Holster()
-	if not Character:GetAttribute("WeaponEquipped") then
-		return
-	end
-
-	Character:SetAttribute("WeaponEquipped", false)
-	task.delay(Rolls:NextNumber(HolsterDelay.Min, HolsterDelay.Max), function()
-		if Target then
-			return
-		end
-
-		Character:SetAttribute("InCombat", false)
-		WeaponService:Equip(Character, false, 1.5)
-	end)
+	Attack()
 end
 
 -- Runs to where the attacker was last reported, stopping early if it comes into sight.
@@ -465,7 +454,9 @@ local function EndHunt(Expected: number)
 		return
 	end
 
-	Holster()
+	WeaponService:HolsterAfterFight(Character, function(): boolean
+		return Target ~= nil
+	end)
 	Restart()
 end
 
@@ -601,6 +592,8 @@ end
 
 local function GetServices()
 	AnimationService = Knit.GetService("AnimationService")
+	CombatStanceService = Knit.GetService("CombatStanceService")
+	CombatTurnService = Knit.GetService("CombatTurnService")
 	CrimeService = Knit.GetService("CrimeService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
@@ -609,7 +602,6 @@ local function GetServices()
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
-	HitboxService = Knit.GetService("HitboxService")
 	MovementService = Knit.GetService("MovementService")
 	NpcCrowdService = Knit.GetService("NpcCrowdService")
 	NpcPathService = Knit.GetService("NpcPathService")
@@ -664,16 +656,36 @@ function Guard.Start(GuardConfig: { Lifes: { [string]: any }, Duty: Duty?, Kind:
 
 	-- Back on its feet it faces the target or the post again, never a stale direction.
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll") and (BoundTarget ~= nil or OnWatch ~= nil)
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and BoundTarget ~= nil
+		if OnWatch and not BoundTarget and not Character:GetAttribute("Ragdoll") and not Character:GetAttribute("Chatting") then
+			FaceAlong(OnWatch.CFrame.LookVector)
+		end
 	end)
 
 	CrimeService:Register(Character, Kind, OnAlarm)
 	NpcChatterService:Register(Character, VillageName, Kind)
+	-- A ronin camping by a village lives off its people: whoever takes it on commits no crime.
+	if Role == "Camp" then
+		CrimeService:SetOutlaw(Character, true)
+	end
 
-	-- Done talking, a post guard looks out from its post again.
+	-- Done talking, a post guard looks out from its post again, or walks back to it if it was led away;
+	-- so does one that camps.
 	Character:GetAttributeChangedSignal("Chatting"):Connect(function()
-		if not Character:GetAttribute("Chatting") and OnWatch and not Target then
-			FacePost(OnWatch)
+		if Character:GetAttribute("Chatting") or Target then
+			return
+		elseif Role == "Camp" then
+			Restart()
+			return
+		elseif not OnWatch then
+			return
+		end
+
+		if IsAt(OnWatch.Position) then
+			FaceAlong(OnWatch.CFrame.LookVector)
+		else
+			OnWatch = nil
+			Restart()
 		end
 	end)
 

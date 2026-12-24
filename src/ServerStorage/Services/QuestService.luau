@@ -1,3 +1,4 @@
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
@@ -9,6 +10,7 @@ local QuestService = Knit.CreateService({
 	Client = {
 		CreateTargetBillboard = Knit.CreateSignal(),
 		CreateTargetBillboardAtPosition = Knit.CreateSignal(),
+		MoveTargetBillboard = Knit.CreateSignal(),
 		RemoveTargetBillboard = Knit.CreateSignal(),
 		StoryChanged = Knit.CreateSignal(),
 	},
@@ -25,6 +27,13 @@ local ReputationService
 type QuestOptions = { PrivateLayer: boolean?, DisableCombat: boolean?, BlockPlayerDamage: boolean? }
 type ActiveQuest = { Name: string, Options: QuestOptions, Layer: number?, PreviousLayer: number? }
 local ActiveQuests: { [Player]: ActiveQuest } = {}
+
+-- Targets on someone who walks around, by their title (see FollowTarget).
+type Followed = { Model: Model, Position: Vector3 }
+local FollowSeconds = 1
+local FollowStep = 3
+local FollowedTargets: { [Player]: { [string]: Followed } } = {}
+local Following = false
 
 local QuestsData: { [string]: any }?
 local StoryStates: { [Player]: { [string]: any } } = {}
@@ -228,7 +237,58 @@ function QuestService:CreateTargetAtPosition(Player: Player, Title: string, Posi
 	QuestService.Client.CreateTargetBillboardAtPosition:Fire(Player, Title, Position, Options)
 end
 
+local function UpdateFollowed()
+	for Player, Targets in FollowedTargets do
+		for Title, Target in Targets do
+			local Position = Target.Model:GetPivot().Position
+			if Target.Model:IsDescendantOf(workspace) and (Position - Target.Position).Magnitude >= FollowStep then
+				Target.Position = Position
+				QuestService.Client.MoveTargetBillboard:Fire(Player, Title, Position)
+			end
+		end
+	end
+
+	if next(FollowedTargets) then
+		task.delay(FollowSeconds, UpdateFollowed)
+	else
+		Following = false
+	end
+end
+
+-- The tag that lets a client find Model once it exists there; a far away one cannot be sent by reference.
+local function GetFollowTag(Model: Model): string
+	local Tag = Model:GetAttribute("FollowTag") :: string?
+	if not Tag then
+		Tag = "Follow_" .. HttpService:GenerateGUID(false)
+		Model:SetAttribute("FollowTag", Tag)
+		Model:AddTag(Tag)
+	end
+	return Tag :: string
+end
+
+-- A target on someone who may be too far away to exist on the player's client: until they do, it is placed
+-- where they are and moves with them. Once they do, the client keeps it on them.
+function QuestService:FollowTarget(Player: Player, Title: string, Model: Model)
+	local Position = Model:GetPivot().Position
+	local Targets = FollowedTargets[Player] or {}
+	Targets[Title] = { Model = Model, Position = Position }
+	FollowedTargets[Player] = Targets
+	self:CreateTargetAtPosition(Player, Title, Position, { FollowTag = GetFollowTag(Model) })
+
+	if not Following then
+		Following = true
+		task.delay(FollowSeconds, UpdateFollowed)
+	end
+end
+
 function QuestService:RemoveTarget(Player: Player, Title: string)
+	local Targets = FollowedTargets[Player]
+	if Targets then
+		Targets[Title] = nil
+		if not next(Targets) then
+			FollowedTargets[Player] = nil
+		end
+	end
 	QuestService.Client.RemoveTargetBillboard:Fire(Player, Title)
 end
 
@@ -384,6 +444,7 @@ function QuestService.KnitStart()
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		ClearOptions(Player)
 		StoryStates[Player] = nil
+		FollowedTargets[Player] = nil
 	end)
 end
 

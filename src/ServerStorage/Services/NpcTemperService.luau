@@ -951,7 +951,7 @@ function NpcTemperService:IsActing(Npc: Model): boolean
 	return Record ~= nil and Record.Acting
 end
 
--- The NPC the player is holding the talk input on (staring at it on purpose), or nil.
+-- The NPC the player has the talk focus on, or nil. Nobody minds being looked at meanwhile.
 function NpcTemperService:SetFocused(Player: Player, Npc: Model?)
 	Focused[Player] = Npc
 end
@@ -962,12 +962,10 @@ function NpcTemperService:SetTalking(Player: Player, Npc: Model?)
 end
 
 local function IsStaring(Player: Player, Character: Model, Root: BasePart, Npc: Model, Gap: number, Speed: number): boolean
-	-- One that is asking the player for help wants to be looked at.
-	if Talking[Player] == Npc or NpcMemoryService:HasFlag(Npc, Player, "HelpRequest") then
+	-- The talk focus turns the player to someone by itself, toward whoever stands behind them too. And
+	-- one that is asking the player for help wants to be looked at.
+	if Focused[Player] or Talking[Player] == Npc or NpcMemoryService:HasFlag(Npc, Player, "HelpRequest") then
 		return false
-	end
-	if Focused[Player] == Npc then
-		return true
 	end
 	if Gap > StareRadius or Speed > StillSpeed then
 		return false

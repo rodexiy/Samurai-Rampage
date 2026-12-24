@@ -10,6 +10,9 @@ local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local MenuController = Knit.CreateController({
 	Name = "MenuController",
 })
+-- Fires while any menu is open, each time one opens or closes.
+local MenuOpened = Instance.new("BindableEvent")
+MenuController.MenuOpened = MenuOpened.Event
 
 local Player = Players.LocalPlayer
 local PlayerGui: PlayerGui
@@ -17,6 +20,7 @@ local Menus: ScreenGui
 local Hud: ScreenGui
 local Temporary: ScreenGui?
 local EnabledTable = {}
+local CursorController
 local HotbarController
 local InventoryModalController
 type CloseBinding = { Callback: () -> (), Order: number }
@@ -26,6 +30,7 @@ local CloseInputHandled = false
 local HudFocused = false
 local FocusedHud: ScreenGui? = nil
 local DialogHudFocused = false
+local ReadingHudFocused = false
 local BuildingMode = false
 local BuildHud: ScreenGui?
 local SavedHudStates: { [ScreenGui]: boolean } = {}
@@ -56,6 +61,9 @@ local function IsStandaloneHud(Gui: Instance): boolean
 end
 
 local function IsFocusedHud(Gui: ScreenGui): boolean
+	if ReadingHudFocused then
+		return false
+	end
 	if DialogHudFocused then
 		return Gui.Name == "Tetsu" and Gui.Parent == Hud
 	end
@@ -64,11 +72,11 @@ local function IsFocusedHud(Gui: ScreenGui): boolean
 end
 
 local function HasHudFocus(): boolean
-	return HudFocused or DialogHudFocused
+	return HudFocused or DialogHudFocused or ReadingHudFocused
 end
 
 local function FocusHudGui(Gui: ScreenGui)
-	if not HasHudFocus() or (Gui.Name == "Reputation" and Gui.Parent == Hud) then
+	if not HasHudFocus() or (Gui.Name == "Reputation" and Gui.Parent == Hud and not ReadingHudFocused) then
 		return
 	end
 
@@ -153,6 +161,17 @@ function MenuController:IsCursorMenuOpen(): boolean
 	return CursorMenuOpen
 end
 
+-- Includes the skill tree, which handles the mouse by itself.
+function MenuController:IsAnyMenuOpen(): boolean
+	for Menu in BoundMenus do
+		if Menu.Enabled then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function UpdateMenuState()
 	local MenuOpen = false
 	CursorMenuOpen = false
@@ -164,7 +183,11 @@ local function UpdateMenuState()
 		end
 	end
 
-	if BuildingMode or MenuOpen or Water.BlocksActions(Player.Character) then
+	if MenuOpen then
+		MenuOpened:Fire()
+	end
+
+	if BuildingMode or ReadingHudFocused or MenuOpen or Water.BlocksActions(Player.Character) then
 		if SavedPromptEnabled == nil then
 			SavedPromptEnabled = ProximityPromptService.Enabled
 		end
@@ -173,6 +196,17 @@ local function UpdateMenuState()
 	elseif SavedPromptEnabled ~= nil then
 		ProximityPromptService.Enabled = SavedPromptEnabled
 		SavedPromptEnabled = nil
+	end
+
+	CursorController:Refresh()
+end
+
+-- Leaves nothing of the HUD on screen, nor any prompt, while the player reads something.
+function MenuController:SetReadingHudFocus(Active: boolean)
+	ReadingHudFocused = Active
+	RefreshHudFocus()
+	if Menus then
+		UpdateMenuState()
 	end
 end
 
@@ -408,6 +442,7 @@ function MenuController:DisableMenu()
 end
 
 function MenuController.KnitInit()
+	CursorController = Knit.GetController("CursorController")
 	HotbarController = Knit.GetController("HotbarController")
 	InventoryModalController = Knit.GetController("InventoryModalController")
 end
@@ -487,6 +522,10 @@ function MenuController.KnitStart()
 	local Shortcut = (Hud:FindFirstChild("MainMenuShortcut") or Hud:WaitForChild("Level")) :: ScreenGui
 	Shortcut.Name = "MainMenuShortcut"
 	Shortcut.Enabled = false
+
+	-- The place keeps the alerts turned off, and nothing else turns them on
+	local Alerts = Hud:WaitForChild("Alerts") :: ScreenGui
+	MenuController:SetHudGuiEnabled(Alerts, true)
 
 	for _, Menu in Hud:GetChildren() do
 		if Menu:IsA("ScreenGui") then

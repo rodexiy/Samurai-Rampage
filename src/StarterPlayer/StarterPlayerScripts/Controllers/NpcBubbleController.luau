@@ -23,6 +23,8 @@ type Bubble = {
 	Tail: TextLabel,
 	Tone: BubbleConfig.Tone,
 	Tween: Tween?,
+	-- The name floating over someone of the story, out of the way while they speak.
+	NameTag: BillboardGui?,
 	Leaving: boolean,
 }
 
@@ -127,6 +129,9 @@ local function Remove(Bubble: Bubble)
 	if Bubbles[Bubble.Speaker] == Bubble then
 		Bubbles[Bubble.Speaker] = nil
 	end
+	if Bubble.NameTag then
+		Bubble.NameTag.Enabled = true
+	end
 	Bubble.Gui:Destroy()
 end
 
@@ -157,6 +162,18 @@ local function GetSpeakerInfo(Speaker: Model, Unknown: boolean?): (string?, Colo
 		if IsGuard then BubbleConfig.NameColors.Guard else BubbleConfig.NameColors.Villager
 end
 
+-- Hides the name over the speaker's head, where the bubble goes, and returns it to be shown again.
+local function HideNameTag(Speaker: Model): BillboardGui?
+	-- Not every one of them has the same PrimaryPart.
+	local NameTag = Speaker:FindFirstChild("Npc", true)
+	if not NameTag or not NameTag:IsA("BillboardGui") or not NameTag.Enabled then
+		return nil
+	end
+
+	NameTag.Enabled = false
+	return NameTag
+end
+
 local function Build(Speaker: Model, Head: BasePart, Tone: BubbleConfig.Tone, Unknown: boolean?): Bubble
 	local Gui = Template:Clone()
 	local Group = Gui:FindFirstChild("Bubble") :: CanvasGroup
@@ -185,6 +202,7 @@ local function Build(Speaker: Model, Head: BasePart, Tone: BubbleConfig.Tone, Un
 		Tail = Tail,
 		Tone = Tone,
 		Tween = nil,
+		NameTag = HideNameTag(Speaker),
 		Leaving = false,
 	}
 	Bubble.Stroke.Color = GetStrokeColor(Bubble)

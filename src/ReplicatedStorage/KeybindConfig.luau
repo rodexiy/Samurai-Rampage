@@ -127,6 +127,15 @@ KeybindConfig.Binds = {
 		Shared = true,
 		KeysOnly = true,
 	},
+	{
+		Action = "ReadLetter",
+		Label = "Read Letter",
+		Description = "Only while you carry someone's letter, so it can share a key.",
+		Keyboard = Enum.KeyCode.L,
+		Gamepad = Enum.KeyCode.ButtonR3,
+		Shared = true,
+		Hints = { "ReadLetter" },
+	},
 } :: { Bind }
 
 -- Inputs a bind may use. Everything else is reserved for menus, movement, the hotbar or Roblox.

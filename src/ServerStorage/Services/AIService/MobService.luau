@@ -18,6 +18,12 @@ local EquipmentService
 local HitboxService
 local LayerService
 local MobData = require(ReplicatedStorage.Shared.Index.Mobs)
+local OutfitConfig = require(ReplicatedStorage.Shared.OutfitConfig)
+
+local SkinPicker = Random.new()
+local FacePicker = Random.new()
+-- What is left of each config's shuffled skins, so all of them show up before any repeats.
+local SkinDecks: { [string]: { string } } = {}
 
 local function ScaleModel(Model: Model, Scale: number)
 	-- Native scaling preserves built-in Head meshes instead of enlarging them twice.
@@ -64,6 +70,29 @@ function MobService:LoadRandomHair(Character: Model, Gender: string): Instance
 	return Hair
 end
 
+-- Gives a layered face its own eyes, and the skin around them the colour of the head.
+function MobService:PaintFace(Character: Model)
+	local Head = Character:FindFirstChild("Head") :: BasePart?
+	if not Head then
+		return
+	end
+
+	local EyeColor = OutfitConfig.PickEyeColor(FacePicker)
+	for _, Name in { "EyeR", "EyeL" } do
+		local Eye = Head:FindFirstChild(Name) :: Decal?
+		if Eye then
+			Eye.Color3 = EyeColor
+		end
+	end
+	Character:SetAttribute("EyesColor", EyeColor)
+
+	local Mask = Head:FindFirstChild("Mask") :: Decal?
+	local BodyColors = Character:FindFirstChildWhichIsA("BodyColors")
+	if Mask then
+		Mask.Color3 = if BodyColors then BodyColors.HeadColor3 else Head.Color
+	end
+end
+
 function MobService:LoadRandomFace(Character: Model, Gender: string)
 	local RandomFace = game.ReplicatedStorage.Assets.Faces[Gender]:GetChildren()[math.random(
 		1,
@@ -71,16 +100,12 @@ function MobService:LoadRandomFace(Character: Model, Gender: string)
 	)]
 	local FaceHolder = RandomFace:Clone()
 
-	local Eyes = FaceHolder:FindFirstChild("EyesFace")
-	if Eyes then
-		Eyes.Color3 = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
-	end
-
 	for _, Decal in FaceHolder:GetChildren() do
 		Decal.Parent = Character.Head
 	end
 
 	FaceHolder:Destroy()
+	MobService:PaintFace(Character)
 end
 
 -- Every mob is a layered entity: public world (Layer 0) unless LayerId names a private Layer.
@@ -93,6 +118,30 @@ local function AssignLayer(Mob: Model, LayerId: number?): boolean
 	end
 
 	return (LayerService:SetLayer(Mob, Target))
+end
+
+-- Config.Skin is one name in Mobs.CustomSkins, or a list of them to deal out.
+local function PickSkinName(ConfigName: string, Skin: string | { string }): string?
+	if typeof(Skin) == "string" then
+		return Skin
+	end
+
+	local Deck = SkinDecks[ConfigName]
+	if not Deck or #Deck == 0 then
+		Deck = table.clone(Skin)
+		SkinPicker:Shuffle(Deck)
+		SkinDecks[ConfigName] = Deck
+	end
+
+	return table.remove(Deck)
+end
+
+local function FindSkin(Mobs: Folder, ConfigName: string?, Config: { [string]: any }?): Model?
+	local Skins = Mobs:FindFirstChild("CustomSkins")
+	local SkinName = if Skins and ConfigName and Config and Config.Skin then PickSkinName(ConfigName, Config.Skin) else nil
+	local Skin = if Skins and SkinName then Skins:FindFirstChild(SkinName) else nil
+
+	return if Skin and Skin:IsA("Model") and Skin.PrimaryPart then Skin else nil
 end
 
 function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: number?): Model?
@@ -119,10 +168,9 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 		Config = require(ServerStorage.Services.Services.AIService.Configs[Equipment])
 	end
 
-	local Skins = Config and Config.Skin and Mobs:FindFirstChild("CustomSkins")
-	local Skin = Skins and Skins:FindFirstChild(Config.Skin)
-	local UseSkin = Skin and Skin:IsA("Model") and Skin.PrimaryPart ~= nil
-	local MobClone = if UseSkin then Skin:Clone() else Mob:Clone()
+	local Skin = FindSkin(Mobs, Equipment, Config)
+	local UseSkin = Skin ~= nil
+	local MobClone = if Skin then Skin:Clone() else Mob:Clone()
 	MobClone.Name = MobName
 	MobClone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	if MobName == "Ronin" then
@@ -144,6 +192,9 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 
 	MobClone.Parent = workspace
 	MobClone:SetAttribute("IsAI", true)
+	if Skin then
+		MobClone:SetAttribute("Skin", Skin.Name)
+	end
 	if MobName == "Default" or UseSkin then
 		MobClone:AddTag("Entity")
 	end
@@ -166,6 +217,11 @@ function MobService:CreateMob(MobName: string, Equipment: string?, LayerId: numb
 
 	if Config then
 		for Attribute, Equipments in Config.Equipment or {} do
+			-- A skin wears what it was made with; only its weapon comes from the config.
+			if UseSkin and Attribute ~= "Weapon" then
+				continue
+			end
+
 			local SelectedEquipment = Equipments[math.random(1, #Equipments)]
 
 			if SelectedEquipment == "None" then

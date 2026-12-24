@@ -14,20 +14,37 @@ function HorseRiderStateController.GetMountAnimation(Side: string?): Animation?
 	return if Side then MountAnimations[Side] else nil
 end
 
-function HorseRiderStateController.GetMountOffset(Animator: Animator, Clip: Animation): Vector3?
-	local EndOffset = Clip:GetAttribute("EndOffset")
-	if typeof(EndOffset) ~= "Vector3" then
-		return nil
-	end
-
+function HorseRiderStateController.GetMountTrack(Animator: Animator, Clip: Animation): AnimationTrack?
 	for _, Track in Animator:GetPlayingAnimationTracks() do
 		if Track.Animation and Track.Animation.AnimationId == Clip.AnimationId then
-			-- Keep the authored landing aligned with the saddle, including during the pose fade.
-			return -EndOffset * Track.WeightCurrent
+			return Track
 		end
 	end
 
 	return nil
+end
+
+function HorseRiderStateController.GetMountOffset(Animator: Animator, Clip: Animation): Vector3?
+	local EndOffset = Clip:GetAttribute("EndOffset")
+	local Track = HorseRiderStateController.GetMountTrack(Animator, Clip)
+	if typeof(EndOffset) ~= "Vector3" or not Track then
+		return nil
+	end
+
+	-- Keep the authored landing aligned with the saddle, including during the pose fade.
+	return -EndOffset * Track.WeightCurrent
+end
+
+-- Where the torso is, from the seat, as the mounting animation of that side starts.
+function HorseRiderStateController.GetStandFrame(Side: string): CFrame?
+	local Clip = MountAnimations[Side]
+	local EndOffset = Clip and Clip:GetAttribute("EndOffset")
+	local Pose = HorseConfig.MountStartPoses[Side]
+	if typeof(EndOffset) ~= "Vector3" or not Pose then
+		return nil
+	end
+
+	return CFrame.new(-EndOffset) * Pose
 end
 
 function HorseRiderStateController.GetTorsoTransform(Animator: Animator): CFrame?

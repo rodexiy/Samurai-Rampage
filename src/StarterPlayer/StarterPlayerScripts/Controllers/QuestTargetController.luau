@@ -1,6 +1,8 @@
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -11,6 +13,8 @@ local QuestTargetController = Knit.CreateController({
 })
 
 local TargetTemplate = ReplicatedStorage.Assets.Billboards.QuestTarget :: BillboardGui
+-- How a target at a position glides to a new one; the server moves it about once a second.
+local MoveTween = TweenInfo.new(1, Enum.EasingStyle.Linear)
 local TouchSize = UDim2.fromOffset(160, 160)
 
 local Targets: { BillboardGui } = {}
@@ -130,6 +134,28 @@ function QuestTargetController:CreateTarget(Title: string, Parent: Instance?, Op
 	return Target
 end
 
+-- Puts the target on the tagged model while it exists on this client. The server's positions come late, so
+-- they only serve while the model is too far away to be streamed in.
+local function FollowTagged(Target: BillboardGui, Tag: string)
+	local function Attach(Model: Instance)
+		Target.Adornee = (Model :: Model).PrimaryPart or Model :: Model
+	end
+
+	local Added = CollectionService:GetInstanceAddedSignal(Tag):Connect(Attach)
+	local Removed = CollectionService:GetInstanceRemovedSignal(Tag):Connect(function()
+		Target.Adornee = nil
+	end)
+	Target.Destroying:Once(function()
+		Added:Disconnect()
+		Removed:Disconnect()
+	end)
+
+	local Model = CollectionService:GetTagged(Tag)[1]
+	if Model then
+		Attach(Model)
+	end
+end
+
 function QuestTargetController:CreateTargetAtPosition(Title: string, Position: Vector3, Options: any)
 	local TargetPart = Instance.new("Part")
 	TargetPart.Name = Title .. "Target"
@@ -146,6 +172,19 @@ function QuestTargetController:CreateTargetAtPosition(Title: string, Position: V
 
 	if Target then
 		Target:SetAttribute("DestroyParentOnRemove", true)
+		if typeof(Options) == "table" and typeof(Options.FollowTag) == "string" then
+			FollowTagged(Target, Options.FollowTag)
+		end
+	end
+end
+
+-- Moves a target made with CreateTargetAtPosition.
+function QuestTargetController:MoveTarget(Title: string, Position: Vector3)
+	for _, Target in Targets do
+		local Part = Target.Parent
+		if Target.Name == Title and Target:GetAttribute("DestroyParentOnRemove") and Part and Part:IsA("BasePart") then
+			TweenService:Create(Part, MoveTween, { Position = Position }):Play()
+		end
 	end
 end
 
@@ -223,6 +262,9 @@ function QuestTargetController.KnitStart()
 	end)
 	QuestService.CreateTargetBillboardAtPosition:Connect(function(Title: string, Position: Vector3, Options: any)
 		QuestTargetController:CreateTargetAtPosition(Title, Position, Options)
+	end)
+	QuestService.MoveTargetBillboard:Connect(function(Title: string, Position: Vector3)
+		QuestTargetController:MoveTarget(Title, Position)
 	end)
 	QuestService.RemoveTargetBillboard:Connect(function(Title: string)
 		QuestTargetController:RemoveTarget(Title)

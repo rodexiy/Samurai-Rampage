@@ -76,11 +76,10 @@ local KillSeconds = 15
 local ThanksRadius = 90
 local ThanksReach = 6
 local RescueTrust = 25
-local Reward = NumberRange.new(90, 160)
+local Reward = NumberRange.new(40, 70)
 local HoldBeatenSeconds = 15
 local BanishSeconds = 90
 local BanishDistance = 160
-local UnseenRadius = 110
 local KickSeconds = KickConfig.HitDelay + KickConfig.Duration
 
 local Cases: { [Model]: Case } = {}
@@ -391,16 +390,6 @@ local function FinishOff(Case: Case): boolean
 	return not Cast.IsAlive(Case.Thief)
 end
 
-local function IsUnseen(Npc: Model): boolean
-	for _, Player in Players:GetPlayers() do
-		local Character = Player.Character
-		if Character and Cast.Distance(Character, Npc) < UnseenRadius then
-			return false
-		end
-	end
-	return true
-end
-
 -- Takes the thief out of the fight, trying again while the last blows still land on it.
 local function HoldBeaten(Thief: Model): boolean
 	local Deadline = os.clock() + HoldBeatenSeconds
@@ -429,7 +418,7 @@ local function Banish(Thief: Model, Values: Values)
 	WeaponService:Equip(Thief, false, 1)
 	local Deadline = os.clock() + BanishSeconds
 	while Cast.IsHeld(Thief) and os.clock() < Deadline do
-		if IsUnseen(Thief) then
+		if Cast.IsUnseen(Thief) then
 			WanderingNpcService:Retire(Thief)
 			return
 		end

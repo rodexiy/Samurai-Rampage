@@ -26,6 +26,7 @@ local LagCompensationService
 local PartyService
 local DashSlashService
 local LayerService
+local CombatTurnService
 
 local CLASH_WINDOW = 0.05
 
@@ -80,13 +81,19 @@ function HitService:IsInFront(Attacker: Model, Character: Model)
 	return amountForward > 0
 end
 
+-- A raised guard covers the front, and also whoever's turn it is to strike: the player's character
+-- turns to it by itself.
+function HitService:IsGuardedFrom(Attacker: Model, Character: Model): boolean
+	return self:IsInFront(Attacker, Character) or CombatTurnService:IsGuardFacing(Character, Attacker)
+end
+
 local function CanLandMeleeHit(Character: Model, Attacker: Model): boolean
 	if not CanClash(Character) or not DamageService:CanDamage(Character, Attacker) or Character:GetAttribute("RollIFrame") then
 		return false
 	end
 
 	local Guarding = Character:GetAttribute("DeflectTime") or Character:GetAttribute("Blocking")
-	return not Guarding or not HitService:IsInFront(Attacker, Character)
+	return not Guarding or not HitService:IsGuardedFrom(Attacker, Character)
 end
 
 function HitService:ResolveHitResult(Character: Model, Attacker: Model, Damage: number, Data: { any }, Result: string?)
@@ -149,7 +156,9 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 	if not Data.NoStun then
 		SkillService:TryCancelSkillData(Character)
 		-- Villagers (HitStunSeconds) stagger briefly and run; fighters reel for a full second.
-		DebounceService:AddDebounce(Character, "BeenHitted", Character:GetAttribute("HitStunSeconds") or 1)
+		if CombatTurnService:CanStun(Character, Attacker) then
+			DebounceService:AddDebounce(Character, "BeenHitted", Character:GetAttribute("HitStunSeconds") or 1)
+		end
 		Character:SetAttribute("Blocking", false)
 		AnimationService:StopAnimationFind(Character, "Block")
 
@@ -232,9 +241,9 @@ function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number,
 	local CanDeflect = Character:GetAttribute("DeflectTime")
 		or (Data.IsFirearm == true and PostureService:CanAutoParryShot(Character))
 	local Result
-	if CanDeflect and HitService:IsInFront(Attacker, Character) then
+	if CanDeflect and HitService:IsGuardedFrom(Attacker, Character) then
 		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
-	elseif Character:GetAttribute("Blocking") and HitService:IsInFront(Attacker, Character) then
+	elseif Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character) then
 		Result = PostureService:Blocked(Character, Attacker, Damage, Data)
 	elseif Character:GetAttribute("RollIFrame") then
 		Result = PostureService:Dodged(Character, Attacker)
@@ -351,7 +360,7 @@ function HitService:DeflectOnly(Character: Model, Attacker: Model, Damage: numbe
 	end
 
 	local Result
-	if Character:GetAttribute("DeflectTime") and HitService:IsInFront(Attacker, Character) then
+	if Character:GetAttribute("DeflectTime") and HitService:IsGuardedFrom(Attacker, Character) then
 		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
 	else
 		Result = HitService:Hit(Character, Attacker, Damage, Data)
@@ -378,6 +387,7 @@ function HitService.KnitInit()
 	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	LayerService = Knit.GetService("LayerService")
+	CombatTurnService = Knit.GetService("CombatTurnService")
 end
 
 function HitService.KnitStart() end

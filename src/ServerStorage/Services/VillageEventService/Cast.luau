@@ -1,3 +1,4 @@
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -8,6 +9,11 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local Cast = {}
 
 type Values = { [string]: string }
+
+-- Nobody sees an NPC this far away come or go.
+local UnseenRadius = 110
+-- Farther than this from the streets, an NPC walks to them first.
+local OffRoadDistance = 3
 
 local Held: { [Model]: boolean } = {}
 
@@ -104,10 +110,33 @@ function Cast.BackOff(Npc: Model, Threat: Model, Gap: number)
 	end, true)
 end
 
--- Runs or walks along the streets to somewhere at least Distance away. Yields until it is there.
+-- Whether no player is near enough to notice the NPC vanish.
+function Cast.IsUnseen(Npc: Model): boolean
+	for _, Player in Players:GetPlayers() do
+		local Character = Player.Character
+		if Character and Cast.Distance(Character, Npc) < UnseenRadius then
+			return false
+		end
+	end
+	return true
+end
+
+-- Runs or walks along the streets, from wherever it stands, to somewhere at least Distance away. Yields
+-- until it is there.
 function Cast.GoFar(Npc: Model, Distance: number, Run: boolean): boolean
 	local PathsFolder = NpcPathService:GetPathsFolder()
 	local Paths = PathsFolder and PathsFolder:FindFirstChild(NpcChatterService:GetVillage(Npc) or "") :: Folder?
+	local Position = Npc:GetPivot().Position
+	local Street = if Paths then NpcPathService:GetNearestAreaPoint(Paths, Position) else nil
+	if Street and (Vector3.new(Street.X, Position.Y, Street.Z) - Position).Magnitude > OffRoadDistance then
+		local Reached = NpcPathService:WalkToPosition(Npc, Street, function(): boolean
+			return Cast.IsHeld(Npc)
+		end, Run)
+		if not Reached or not Cast.IsHeld(Npc) then
+			return false
+		end
+	end
+
 	local Goal = if Paths then NpcPathService:GetRandomPoint(Paths, Npc:GetPivot().Position, Distance) else nil
 	return Paths ~= nil and Goal ~= nil and (NpcCrowdService:WalkTo(Npc, Paths, Goal, Run))
 end

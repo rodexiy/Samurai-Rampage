@@ -14,12 +14,13 @@ local Actions = {}
 local CombatAnimations
 
 local FinderService
+local CombatStanceService
+local CombatTurnService
 local ThreatService
 local WeaponService
 local MovementService
 local PostureService
 local AnimationService
-local HitboxService
 local RenderService
 local SkillService
 local EnemyReactionService
@@ -32,13 +33,13 @@ local ChasePoints: { Vector3 }? = nil
 local PathPending = false
 
 
-local TimeOffset = math.random(1, 10000)
 
 local Target: Model? = nil
 local BindedTarget: Model? = nil
 local TargetConnections = {}
 
 local UpdateWait = 0.5
+local Attacking = false
 local NextMeleeParry = 0
 
 local function GetAssignedTarget(): Model?
@@ -216,39 +217,7 @@ function Bandit:Block(Attacker: Model)
 end
 
 function Bandit:MoveToTarget()
-	local Noise = math.noise(os.clock() + TimeOffset)
-
-	local CharactersIn = HitboxService:GetCharactersInCircleArea(Character:GetPivot().Position, 10, Character)
-
-	local AllyOffset = Vector3.zero
-
-	local Closest = nil
-	local ClosestDistance = math.huge
-	for _, CharacterIn in CharactersIn do
-		if CharacterIn == Target or CharacterIn == Character then
-			continue
-		end
-
-		if CharacterIn:GetAttribute("IsAI") and not CharacterIn:GetAttribute("Downed") then
-			local Distance = (CharacterIn:GetPivot().Position - Target:GetPivot().Position).Magnitude
-			if Distance < ClosestDistance then
-				Closest = CharacterIn
-				ClosestDistance = Distance
-			end
-		end
-	end
-
-	if Closest then
-		AllyOffset = -(CFrame.new(Character:GetPivot().Position, Closest:GetPivot().Position).LookVector * 10)
-	end
-
-	local PositionToMove = (CFrame.new(Target:GetPivot().Position, RootPart.CFrame.Position) * CFrame.new(
-		Noise * 30,
-		0,
-		-(Config.TargetOffset * (math.abs(Noise) * 7.5))
-	)).Position + AllyOffset
-
-	Humanoid:MoveTo(PositionToMove)
+	CombatStanceService:Approach(Character, Target, Config.TargetOffset)
 end
 
 function Bandit:LookAtTarget()
@@ -318,7 +287,8 @@ function Bandit:TryAttack()
 				end
 				local AttackTarget = Target
 				task.wait(math.random(10, 40) / 100)
-				if AssignedTarget and (not Character.Parent or GetAssignedTarget() ~= AttackTarget) then
+				if not Character.Parent or Target ~= AttackTarget
+					or (AssignedTarget and GetAssignedTarget() ~= AttackTarget) then
 					return
 				end
 				WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
@@ -337,6 +307,21 @@ function Bandit:TryAttack()
 			WeaponService:WeaponInput(Character, "StrongAttack", { RootCFrame = Character:GetPivot() })
 		end
 	end
+end
+
+-- Swings on its own time: the wait before a blow must not keep it from turning and moving.
+function Bandit:Attack()
+	if Attacking then
+		return
+	end
+
+	Attacking = true
+	task.spawn(function()
+		CombatTurnService:Take(Character, Target, Config, function()
+			self:TryAttack()
+		end)
+		Attacking = false
+	end)
 end
 
 function Bandit:Run()
@@ -360,7 +345,7 @@ function Bandit:Run()
 		self:LookAtTarget()
 		MoveToAssignedTarget(Enemy)
 		MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
-		self:TryAttack()
+		self:Attack()
 		return
 	end
 
@@ -409,17 +394,9 @@ function Bandit:Run()
 
 	if not _Target and not Target or Character:GetAttribute("Ragdoll") then
 		MovementService:SetNpcRunning(Character, false)
-		if Character:GetAttribute("WeaponEquipped") then
-			Character:SetAttribute("WeaponEquipped", false)
-			task.delay(math.random(100, 500) / 100, function()
-				if Target then
-					return
-				end
-
-				Character:SetAttribute("InCombat", false)
-				WeaponService:Equip(Character, false, 1.5)
-			end)
-		end
+		WeaponService:HolsterAfterFight(Character, function(): boolean
+			return Target ~= nil
+		end)
 		return
 	end
 
@@ -443,17 +420,18 @@ function Bandit:Run()
 	self:LookAtTarget()
 	self:MoveToTarget()
 	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
-	self:TryAttack()
+	self:Attack()
 end
 
 function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	MovementService = Knit.GetService("MovementService")
 	FinderService = Knit.GetService("FinderService")
+	CombatStanceService = Knit.GetService("CombatStanceService")
+	CombatTurnService = Knit.GetService("CombatTurnService")
 	ThreatService = Knit.GetService("ThreatService")
 	WeaponService = Knit.GetService("WeaponService")
 	PostureService = Knit.GetService("PostureService")
 	AnimationService = Knit.GetService("AnimationService")
-	HitboxService = Knit.GetService("HitboxService")
 	RenderService = Knit.GetService("RenderService")
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
@@ -509,7 +487,8 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
 
 	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		Align.Enabled = not Character:GetAttribute("Ragdoll") and (not AssignedTarget or BindedTarget ~= nil)
+		-- Back on its feet with nobody to fight, it must not keep staring at where the last one was.
+		Align.Enabled = not Character:GetAttribute("Ragdoll") and BindedTarget ~= nil
 	end)
 	Character.Destroying:Connect(function()
 		for _, Connection in TargetConnections do

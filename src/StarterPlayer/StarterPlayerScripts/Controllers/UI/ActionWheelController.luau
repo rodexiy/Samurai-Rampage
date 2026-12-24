@@ -17,14 +17,24 @@ local CLOSED_BUTTON_SCALE = 0.05
 local SELECTED_COLOR = Color3.fromRGB(223, 190, 119)
 local ACTIVE_COLOR = Color3.fromRGB(122, 91, 43)
 
+-- Icon is what the slice shows: a picture, or the name of an emote.
 type Action = {
 	Name: string,
 	Enabled: boolean,
 	Rotation: number,
 	Slice: ImageLabel,
-	Icon: ImageLabel,
+	Icon: ImageLabel | TextLabel,
 	Color: Color3,
 	IconColor: Color3,
+}
+-- One wheel: the actions, or the emotes the Emote action opens in its place.
+type Page = {
+	Frame: Frame,
+	CloseScale: UIScale,
+	Actions: { Action },
+	-- Slices with nothing on them.
+	Empty: { { Slice: ImageLabel, Rotation: number } },
+	Revision: number,
 }
 
 local ActionNames = {
@@ -38,21 +48,25 @@ local ActionNames = {
 	Emote = true,
 }
 local MenuNames = { Inventory = "MainMenu", Crafting = "Crafting", Shop = "Store", Settings = "Settings" }
-local Actions: { Action } = {}
+local EmoteNames = { Bow = true, Laugh = true, Shy = true, Sitting = true }
+local EMPTY_TRANSPARENCY = 0.45
+local MainPage: Page
+local EmotePage: Page? = nil
+local Current: Page
 local Tweens: { [Instance]: Tween } = {}
 local MenuController
 local HotbarController
 local PlaceController
 local HorseService
 local DeviceController
+local EmoteController
 local Wheel: ScreenGui
-local Background: Frame
-local CloseScale: UIScale
 local Selected: Action? = nil
 local Gamepad: Enum.UserInputType? = nil
 local PreviousGuiSelection: GuiObject? = nil
 local Opened = false
-local Revision = 0
+-- The mouse went down on the page shown: letting go of the click that opened it picks nothing.
+local Pressed = false
 local Ready = false
 
 local function Animate(Object: Instance, Properties: { [string]: any }, Info: TweenInfo?)
@@ -70,16 +84,28 @@ local function Animate(Object: Instance, Properties: { [string]: any }, Info: Tw
 	Tween:Play()
 end
 
+local function GetIconFade(Action: Action, Transparency: number): { [string]: any }
+	return if Action.Icon:IsA("TextLabel") then { TextTransparency = Transparency } else { ImageTransparency = Transparency }
+end
+
+local function SetIconColor(Action: Action, Color: Color3)
+	if Action.Icon:IsA("TextLabel") then
+		Action.Icon.TextColor3 = Color
+	else
+		Action.Icon.ImageColor3 = Color
+	end
+end
+
 local function RefreshActionColors()
 	local HorseSpawned = Player:GetAttribute("HorseSpawned") == true
 	local Character = Player.Character
 	local EgoActive = Character ~= nil and Character:GetAttribute("EgoActive") == true
 
-	for _, Entry in Actions do
+	for _, Entry in Current.Actions do
 		local Active = (Entry.Name == "Horse" and HorseSpawned) or (Entry.Name == "DeathStare" and EgoActive)
 		local Highlighted = Entry == Selected
 		Entry.Slice.ImageColor3 = if Highlighted then SELECTED_COLOR elseif Active then ACTIVE_COLOR else Entry.Color
-		Entry.Icon.ImageColor3 = if Active and not Highlighted then SELECTED_COLOR else Entry.IconColor
+		SetIconColor(Entry, if Active and not Highlighted then SELECTED_COLOR else Entry.IconColor)
 	end
 end
 
@@ -103,7 +129,7 @@ local function SelectDirection(Direction: Vector2)
 	local Angle = math.deg(math.atan2(Direction.X, -Direction.Y))
 	local Nearest: Action? = nil
 	local Distance = math.huge
-	for _, Action in Actions do
+	for _, Action in Current.Actions do
 		local Difference = math.abs((Angle - Action.Rotation + 180) % 360 - 180)
 		if Difference < Distance then
 			Distance, Nearest = Difference, Action
@@ -114,6 +140,7 @@ end
 
 local function SelectMouse()
 	local Inset = if Wheel.IgnoreGuiInset then Vector2.zero else GuiService:GetGuiInset()
+	local Background = Current.Frame
 	local Offset = UserInputService:GetMouseLocation() - Inset - Background.AbsolutePosition - Background.AbsoluteSize / 2
 	local Radius = math.min(Background.AbsoluteSize.X, Background.AbsoluteSize.Y) / 2
 	if Radius <= 0 or Offset.Magnitude > Radius then
@@ -130,7 +157,7 @@ end
 
 function ActionWheelController:GetTutorialTarget(Name: string): GuiObject?
 	if Opened then
-		for _, Action in Actions do
+		for _, Action in Current.Actions do
 			if Action.Name == Name then
 				return Action.Icon
 			end
@@ -159,6 +186,83 @@ local function CanOpen(): boolean
 	return not Dialog or not Dialog.Enabled
 end
 
+local function IsEnabled(Name: string): boolean
+	if Current == EmotePage then
+		return true
+	elseif Name == "Emote" then
+		return EmotePage ~= nil and EmoteController:CanPlay()
+	elseif Name == "DeathStare" then
+		return Knit.GetController("EgoController"):CanUse()
+	end
+	return Name ~= "Shop" or not PlaceController:IsArena()
+end
+
+-- Fans the slices of the page out from the one that points down and to the left.
+local function ShowPage(Page: Page)
+	Current = Page
+	Page.Revision += 1
+	Page.Frame.Visible = true
+	Selected = nil
+	Pressed = false
+	RefreshActionColors()
+
+	Animate(Page.CloseScale, { Scale = 1 })
+	for _, Entry in Page.Actions do
+		Entry.Enabled = IsEnabled(Entry.Name)
+		Entry.Slice.Rotation = CLOSED_ROTATION
+		Entry.Icon.Rotation = -CLOSED_ROTATION
+		Animate(Entry.Slice, { Rotation = Entry.Rotation, ImageTransparency = if Entry.Enabled then 0 else 0.45 })
+
+		local Shown = GetIconFade(Entry, if Entry.Enabled then 0 else 0.65)
+		Shown.Rotation = -Entry.Rotation
+		Animate(Entry.Icon, Shown)
+	end
+	for _, Entry in Page.Empty do
+		Entry.Slice.Rotation = CLOSED_ROTATION
+		Animate(Entry.Slice, { Rotation = Entry.Rotation, ImageTransparency = EMPTY_TRANSPARENCY })
+	end
+end
+
+local function HidePage(Page: Page)
+	Page.Revision += 1
+	local Revision = Page.Revision
+
+	Animate(Page.CloseScale, { Scale = CLOSED_BUTTON_SCALE })
+	for _, Entry in Page.Actions do
+		Animate(Entry.Slice, { Rotation = CLOSED_ROTATION, ImageTransparency = 1 })
+
+		local Hidden = GetIconFade(Entry, 1)
+		Hidden.Rotation = -CLOSED_ROTATION
+		Animate(Entry.Icon, Hidden)
+	end
+	for _, Entry in Page.Empty do
+		Animate(Entry.Slice, { Rotation = CLOSED_ROTATION, ImageTransparency = 1 })
+	end
+	task.delay(FAN_TWEEN.Time, function()
+		if Page.Revision == Revision then
+			Page.Frame.Visible = false
+		end
+	end)
+end
+
+local function ConfirmAction(_Name: string, State: Enum.UserInputState, _Input: InputObject): Enum.ContextActionResult
+	if State == Enum.UserInputState.Begin then
+		ActionWheelController:Close(true)
+	end
+
+	return Enum.ContextActionResult.Sink
+end
+
+-- The wheel stays open on the emotes. On a gamepad nothing is held anymore: A, or L1 again, picks one.
+local function ShowEmotes(Page: Page)
+	SetSelected(nil)
+	HidePage(Current)
+	ShowPage(Page)
+	if Gamepad then
+		ContextActionService:BindActionAtPriority("ActionWheelConfirm", ConfirmAction, false, PRIORITY, Enum.KeyCode.ButtonA)
+	end
+end
+
 function ActionWheelController:Close(Confirm: boolean?)
 	if not Opened then
 		return
@@ -168,33 +272,30 @@ function ActionWheelController:Close(Confirm: boolean?)
 	if Action then
 		Knit.GetController("HapticsController"):Play("UIClick")
 	end
+	if Action and Action.Name == "Emote" and Action.Enabled and EmotePage then
+		ShowEmotes(EmotePage)
+		return
+	end
+
+	local Page = Current
 	Opened = false
 	Gamepad = nil
-	Revision += 1
-	local CloseRevision = Revision
 	Player:SetAttribute("ActionWheelOpen", false)
 	ContextActionService:UnbindAction("ActionWheelStick")
 	ContextActionService:UnbindAction("ActionWheelCancel")
+	ContextActionService:UnbindAction("ActionWheelConfirm")
 	if PreviousGuiSelection and PreviousGuiSelection.Parent then
 		GuiService.SelectedObject = PreviousGuiSelection
 	end
 	PreviousGuiSelection = nil
 	SetSelected(nil)
-
-	Animate(CloseScale, { Scale = CLOSED_BUTTON_SCALE })
-	for _, Entry in Actions do
-		Animate(Entry.Slice, { Rotation = CLOSED_ROTATION, ImageTransparency = 1 })
-		Animate(Entry.Icon, { Rotation = -CLOSED_ROTATION, ImageTransparency = 1 })
-	end
-	task.delay(FAN_TWEEN.Time, function()
-		if Revision == CloseRevision then
-			Background.Visible = false
-		end
-	end)
+	HidePage(Page)
 
 	if Action and Action.Enabled and CanOpen() then
 		local MenuName = MenuNames[Action.Name]
-		if MenuName then
+		if Page == EmotePage then
+			EmoteController:Play(Action.Name)
+		elseif MenuName then
 			MenuController:OpenMenu(MenuName)
 		elseif Action.Name == "Horse" then
 			HorseService.Request:Fire("Toggle")
@@ -239,24 +340,10 @@ function ActionWheelController:Open(InputGamepad: Enum.UserInputType?)
 	Knit.GetController("ConsoleHotbarController"):Close()
 	Opened = true
 	Gamepad = InputGamepad
-	Revision += 1
 	Player:SetAttribute("ActionWheelOpen", true)
 	PreviousGuiSelection = GuiService.SelectedObject
 	GuiService.SelectedObject = nil
-	Background.Visible = true
-	Selected = nil
-	RefreshActionColors()
-
-	Animate(CloseScale, { Scale = 1 })
-	for _, Entry in Actions do
-		Entry.Enabled = Entry.Name ~= "Emote"
-			and (Entry.Name ~= "DeathStare" or Knit.GetController("EgoController"):CanUse())
-			and (Entry.Name ~= "Shop" or not PlaceController:IsArena())
-		Entry.Slice.Rotation = CLOSED_ROTATION
-		Entry.Icon.Rotation = -CLOSED_ROTATION
-		Animate(Entry.Slice, { Rotation = Entry.Rotation, ImageTransparency = if Entry.Enabled then 0 else 0.45 })
-		Animate(Entry.Icon, { Rotation = -Entry.Rotation, ImageTransparency = if Entry.Enabled then 0 else 0.65 })
-	end
+	ShowPage(MainPage)
 
 	ContextActionService:BindActionAtPriority("ActionWheelCancel", CancelAction, false, PRIORITY, Enum.KeyCode.ButtonB)
 	if Gamepad then
@@ -280,7 +367,10 @@ local function ToggleAction(_Name: string, State: Enum.UserInputState, Input: In
 			end
 		end
 
-		if Opened then
+		if Opened and Gamepad and Input.KeyCode == Enum.KeyCode.ButtonL1 then
+			-- On the emotes, letting go of this press picks one.
+			return Enum.ContextActionResult.Sink
+		elseif Opened then
 			ActionWheelController:Close()
 		else
 			ActionWheelController:Open(if Input.KeyCode == Enum.KeyCode.ButtonL1 then Input.UserInputType else nil)
@@ -294,15 +384,16 @@ local function ToggleAction(_Name: string, State: Enum.UserInputState, Input: In
 	return Enum.ContextActionResult.Sink
 end
 
-local function BindSlice(Slice: ImageLabel)
-	local Icon = Slice:WaitForChild("Icon") :: ImageLabel
+local function BindSlice(Page: Page, Slice: ImageLabel)
+	local Icon = (Slice:FindFirstChild("Icon") or Slice:FindFirstChild("Label")) :: ImageLabel | TextLabel
 	local Button = Slice:FindFirstChildWhichIsA("GuiButton")
 	local Action: Action = {
 		Name = Slice.Name, Enabled = false,
 		Rotation = Slice.Rotation, Slice = Slice, Icon = Icon,
-		Color = Slice.ImageColor3, IconColor = Icon.ImageColor3,
+		Color = Slice.ImageColor3,
+		IconColor = if Icon:IsA("TextLabel") then Icon.TextColor3 else Icon.ImageColor3,
 	}
-	table.insert(Actions, Action)
+	table.insert(Page.Actions, Action)
 	if Button then
 		Button.Selectable = false
 		Button.Activated:Connect(function()
@@ -314,20 +405,44 @@ local function BindSlice(Slice: ImageLabel)
 	end
 end
 
+-- A wheel built in the Studio; Names are the slices of it that do something.
+local function BindPage(Frame: Frame, Names: { [string]: boolean }): Page
+	local Close = Frame:WaitForChild("Close") :: ImageButton
+	local CloseScale = Close:FindFirstChildWhichIsA("UIScale") or Instance.new("UIScale")
+	CloseScale.Scale = CLOSED_BUTTON_SCALE
+	CloseScale.Parent = Close
+	Close.Selectable = false
+	MenuController:BindCloseButton(Close, function()
+		ActionWheelController:Close()
+	end)
+
+	local Page: Page = { Frame = Frame, CloseScale = CloseScale, Actions = {}, Empty = {}, Revision = 0 }
+	Frame.Visible = false
+	for _, Slice in Frame:GetChildren() do
+		if not Slice:IsA("ImageLabel") then
+			continue
+		elseif Names[Slice.Name] then
+			BindSlice(Page, Slice)
+		else
+			table.insert(Page.Empty, { Slice = Slice, Rotation = Slice.Rotation })
+		end
+	end
+	return Page
+end
+
 function ActionWheelController.KnitInit()
 	MenuController = Knit.GetController("MenuController")
 	HotbarController = Knit.GetController("HotbarController")
 	PlaceController = Knit.GetController("PlaceController")
 	HorseService = Knit.GetService("HorseService")
 	DeviceController = Knit.GetController("DeviceController")
+	EmoteController = Knit.GetController("EmoteController")
 end
 
 function ActionWheelController.KnitStart()
 	local PlayerGui = Player:WaitForChild("PlayerGui") :: PlayerGui
 	local Hud = PlayerGui:WaitForChild("Hud") :: ScreenGui
 	Wheel = Hud:WaitForChild("ActionUI") :: ScreenGui
-	Background = Wheel:WaitForChild("Background") :: Frame
-	Background.Visible = false
 	Wheel.DisplayOrder = 30
 	Wheel.Enabled = true
 	if not Wheel:FindFirstChild("Enabler") then
@@ -336,23 +451,12 @@ function ActionWheelController.KnitStart()
 		Enabler.Parent = Wheel
 	end
 
-	for _, Slice in Background:GetChildren() do
-		if Slice:IsA("ImageLabel") and ActionNames[Slice.Name] then
-			BindSlice(Slice)
-		end
-	end
+	MainPage = BindPage(Wheel:WaitForChild("Background") :: Frame, ActionNames)
+	local EmoteFrame = Wheel:FindFirstChild("Emotes") :: Frame?
+	EmotePage = if EmoteFrame then BindPage(EmoteFrame, EmoteNames) else nil
+	Current = MainPage
 	Player:GetAttributeChangedSignal("HorseSpawned"):Connect(RefreshActionColors)
 	RefreshActionColors()
-
-	local Close = Background:WaitForChild("Close") :: ImageButton
-	CloseScale = Close:FindFirstChildWhichIsA("UIScale") or Instance.new("UIScale")
-	CloseScale.Scale = CLOSED_BUTTON_SCALE
-	CloseScale.Parent = Close
-
-	Close.Selectable = false
-	MenuController:BindCloseButton(Close, function()
-		ActionWheelController:Close()
-	end)
 
 	DeviceController:BindAction("ActionWheel", function(State: Enum.UserInputState)
 		if State ~= Enum.UserInputState.Begin then
@@ -372,8 +476,13 @@ function ActionWheelController.KnitStart()
 			SelectMouse()
 		end
 	end)
+	UserInputService.InputBegan:Connect(function(Input: InputObject)
+		if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+			Pressed = Opened
+		end
+	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject, Processed: boolean)
-		if Opened and not Gamepad and not Processed and Input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if Opened and Pressed and not Gamepad and not Processed and Input.UserInputType == Enum.UserInputType.MouseButton1 then
 			SelectMouse()
 			ActionWheelController:Close(true)
 		end
