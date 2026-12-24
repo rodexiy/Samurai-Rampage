@@ -28,7 +28,9 @@ local Debounce = false
 local Info = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local Camera = workspace.CurrentCamera
 
-function RealmController:Travel()	
+-- Plays the travel effect around Request, which asks the server to move the character: in or out of the player's own
+-- realm when omitted
+function RealmController:Travel(Request: (() -> ())?)
 
 	if Player:GetAttribute("InCombat") then
 		AlertController:Alert("Can't teleport while in combat", "Error")
@@ -49,7 +51,11 @@ function RealmController:Travel()
 	end
 
 	task.wait(0.5)
-	RealmService:Teleport()
+	if Request then
+		Request()
+	else
+		RealmService:Teleport()
+	end
 	task.wait(0.5)
 	TweenService:Create(Camera, Info, { FieldOfView = CameraController:GetDefaultFieldOfView() }):Play()
 

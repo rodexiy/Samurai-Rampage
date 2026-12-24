@@ -488,6 +488,10 @@ function MenuController.KnitStart()
 	Shortcut.Name = "MainMenuShortcut"
 	Shortcut.Enabled = false
 
+	-- The place keeps the alerts turned off, and nothing else turns them on
+	local Alerts = Hud:WaitForChild("Alerts") :: ScreenGui
+	MenuController:SetHudGuiEnabled(Alerts, true)
+
 	for _, Menu in Hud:GetChildren() do
 		if Menu:IsA("ScreenGui") then
 			EnabledTable[Menu.Name] = Menu.Enabled or Menu:FindFirstChild("Enabler") ~= nil

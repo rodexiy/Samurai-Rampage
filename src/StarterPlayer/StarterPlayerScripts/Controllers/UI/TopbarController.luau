@@ -13,6 +13,7 @@ local AlertController
 local RealmEditorController
 local DeviceController
 local MobileControlsController
+local RealmInviteController
 
 local TopbarPlus
 local RealmEditorIcon
@@ -210,10 +211,12 @@ function TopBarController:BindTopbar()
 
 	self:LoadHub()
 	local UpdateMobileControls = self:BindMobileControls()
+	local UpdateRealmInvites = RealmInviteController:BindTopbar(TopbarPlus)
 	local function UpdateRealmEditor()
 		local Opened = RealmEditorController:IsOpen()
 		SetRealmEditorFocus(Opened)
 		UpdateMobileControls()
+		UpdateRealmInvites()
 
 		if Opened then
 			RealmEditor:setLabel("Exit editor")
@@ -246,6 +249,7 @@ function TopBarController.KnitInit()
 	RealmEditorController = Knit.GetController("RealmEditorController")
 	DeviceController = Knit.GetController("DeviceController")
 	MobileControlsController = Knit.GetController("MobileControlsController")
+	RealmInviteController = Knit.GetController("RealmInviteController")
 end
 
 function TopBarController.KnitStart()

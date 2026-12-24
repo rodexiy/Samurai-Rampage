@@ -23,6 +23,13 @@ local ARRIVAL_OFFSETS = {
 	Vector3.new(1, 0, 1).Unit, Vector3.new(-1, 0, 1).Unit,
 	Vector3.new(1, 0, -1).Unit, Vector3.new(-1, 0, -1).Unit,
 }
+-- States that keep a player from visiting a realm. Meditating is how players travel, and the travel effect is client side
+local VISIT_BLOCKERS = { "InCell", "InLabor", "InTrade", "InDojo", "InIntroCutscene", "InDialog", "Carried", "ShrineOfferingStage" }
+for _, State in Building.BlockedStates do
+	if State ~= "Meditating" and State ~= "RealmTeleporting" then
+		table.insert(VISIT_BLOCKERS, State)
+	end
+end
 local ArrivalProbe = Instance.new("Part")
 ArrivalProbe.Size = ARRIVAL_CLEARANCE
 
@@ -203,6 +210,31 @@ function RealmService:RecordResourceBreak(Player: Player, Resource: Model): bool
 	return true
 end
 
+local function ReturnToWorld(Player: Player, Character: Model, ReturnPose: CFrame)
+	StatService:SetMeditating(Player, false)
+	Character:SetAttribute("InRealm", false)
+	Character.Parent = workspace:FindFirstChild("Entity") or workspace
+	Character:SetAttribute("RealmMeditateCFrame", nil)
+	TeleportCharacter(Character, ReturnPose)
+end
+
+-- Guests would be destroyed with the realm
+local function ReturnGuests(Realm: Model, Owner: Player)
+	local Guests = Realm:FindFirstChild("Players")
+	if not Guests then
+		return
+	end
+
+	for _, Character in Guests:GetChildren() do
+		local Guest = Players:GetPlayerFromCharacter(Character)
+		local ReturnPose = Character:GetAttribute("RealmMeditateCFrame")
+		if Guest and Guest ~= Owner and ReturnPose then
+			-- Each one waits for the world to stream in
+			task.spawn(ReturnToWorld, Guest, Character, ReturnPose)
+		end
+	end
+end
+
 function RealmService:DestroyRealmByPlayer(Player: Player)
 	local Realm = self:GetRealm(Player)
 	if not Realm or Realm:GetAttribute("Unloading") then
@@ -210,6 +242,7 @@ function RealmService:DestroyRealmByPlayer(Player: Player)
 	end
 	Realm:SetAttribute("Unloading", true)
 	Realm:SetAttribute("Loaded", false)
+	ReturnGuests(Realm, Player)
 
 	local Success, Error = TerrainRegionService.Unload(Realm)
 	if not Success then
@@ -310,59 +343,129 @@ function RealmService:LoadRealm(Player: Player): Model?
 	return Realm
 end
 
-function RealmService:TeleportPlayer(Player: Player)
-	if Busy[Player] or Player:GetAttribute("InCombat") or (Player.Character and Player.Character:GetAttribute("InWater")) then
-		return
+local function IsLoaded(Realm: Model?): boolean
+	return Realm ~= nil and Realm:GetAttribute("Loaded") == true and not Realm:GetAttribute("Unloading")
+end
+
+-- Moves a character into the realm of Owner, their own or one they visit
+local function EnterRealm(Player: Player, Character: Model, Realm: Model, Owner: Player): boolean
+	local function UnloadIfEmpty()
+		if Realm.Parent and #Realm.Players:GetChildren() == 0 then
+			RealmService:DestroyRealmByPlayer(Owner)
+		end
 	end
+
+	local Spawn = assert(Building.GetSpawn(Realm), "Missing realm spawn")
+	local Destination = FindSpawnDestination(Realm, Spawn, Character)
+	if not Destination then
+		AlertService:AlertPlayer(Player, if Player == Owner then "No safe arrival point was found in your realm."
+			else "No safe arrival point was found in this realm.", "Warn")
+		UnloadIfEmpty()
+		return false
+	end
+
+	if workspace.StreamingEnabled then
+		Player:RequestStreamAroundAsync(Destination.Position, 10)
+	end
+	if Player.Character ~= Character or not Character.Parent or not Realm.Parent or not IsLoaded(Realm)
+		or Player:GetAttribute("InCombat") then
+		UnloadIfEmpty()
+		return false
+	end
+
+	StatService:SetMeditating(Player, false)
+	-- Going from one realm to another keeps the place in the world to return to
+	local ReturnPose = Character:GetAttribute("RealmMeditateCFrame") or Character:GetPivot()
+	Character:SetAttribute("RealmMeditateCFrame", ReturnPose)
+	Character.Parent = Realm.Players
+	Character:SetAttribute("InRealm", true)
+	TeleportCharacter(Character, Destination)
+
+	-- The realm can unload while the character waits for it to stream in
+	if Character.Parent and not Character:IsDescendantOf(Realm) then
+		TeleportCharacter(Character, ReturnPose)
+		return false
+	end
+
+	return true
+end
+
+-- Runs one trip at a time per player. Travel returns whether the player got there
+local function RunTrip(Player: Player, Travel: (Character: Model) -> boolean): boolean
+	if Busy[Player] or Player:GetAttribute("InCombat") or (Player.Character and Player.Character:GetAttribute("InWater")) then
+		return false
+	end
+
 	Busy[Player] = true
-	local Success, Error = pcall(function()
+	local Success, Result = pcall(function(): boolean
 		local Character = Player.Character
-		if not Character or not Character.PrimaryPart then
-			return
-		end
-		local ReturnPose = Character:GetAttribute("RealmMeditateCFrame")
-		if ReturnPose then
-			StatService:SetMeditating(Player, false)
-			Character:SetAttribute("InRealm", false)
-			Character.Parent = workspace:FindFirstChild("Entity") or workspace
-			Character:SetAttribute("RealmMeditateCFrame", nil)
-			TeleportCharacter(Character, ReturnPose)
-			return
-		end
-		local Realm = self:LoadRealm(Player)
-		if not Realm or not Realm:GetAttribute("Loaded") then
-			AlertService:AlertPlayer(Player, "Unable to load the Mental Realm. Please try again.", "Warn")
-			return
-		end
-		local Spawn = assert(Building.GetSpawn(Realm), "Missing realm spawn")
-		local Destination = FindSpawnDestination(Realm, Spawn, Character)
-		if not Destination then
-			AlertService:AlertPlayer(Player, "No safe arrival point was found in your realm.", "Warn")
-			if #Realm.Players:GetChildren() == 0 then
-				self:DestroyRealmByPlayer(Player)
-			end
-			return
-		end
-		if workspace.StreamingEnabled then
-			Player:RequestStreamAroundAsync(Destination.Position, 10)
-		end
-		if Player.Character ~= Character or not Character.Parent or not Realm.Parent or Player:GetAttribute("InCombat") then
-			if Realm.Parent and #Realm.Players:GetChildren() == 0 then
-				self:DestroyRealmByPlayer(Player)
-			end
-			return
-		end
-		StatService:SetMeditating(Player, false)
-		Character:SetAttribute("RealmMeditateCFrame", Character:GetPivot())
-		Character.Parent = Realm.Players
-		Character:SetAttribute("InRealm", true)
-		TeleportCharacter(Character, Destination)
+		return Character ~= nil and Character.PrimaryPart ~= nil and Travel(Character)
 	end)
 	Busy[Player] = nil
 	if not Success then
-		warn("[Realm] Teleport failed", Error)
+		warn("[Realm] Teleport failed", Result)
 		AlertService:AlertPlayer(Player, "Failed to access the Mental Realm.", "Warn")
+		return false
 	end
+
+	return Result
+end
+
+-- Takes the player to their own realm, or back to the world from any realm
+function RealmService:TeleportPlayer(Player: Player)
+	RunTrip(Player, function(Character: Model): boolean
+		local ReturnPose = Character:GetAttribute("RealmMeditateCFrame")
+		if ReturnPose then
+			ReturnToWorld(Player, Character, ReturnPose)
+			return true
+		end
+
+		local Realm = self:LoadRealm(Player)
+		if not Realm or not Realm:GetAttribute("Loaded") then
+			AlertService:AlertPlayer(Player, "Unable to load the Mental Realm. Please try again.", "Warn")
+			return false
+		end
+
+		return EnterRealm(Player, Character, Realm, Player)
+	end)
+end
+
+function RealmService:IsInRealm(Player: Player, Owner: Player): boolean
+	local Realm = self:GetRealm(Owner)
+	local Character = Player.Character
+	return Realm ~= nil and Character ~= nil and Character:GetAttribute("InRealm") == true and Character:IsDescendantOf(Realm)
+end
+
+-- True while the owner is inside their loaded realm
+function RealmService:IsHosting(Owner: Player): boolean
+	return IsLoaded(self:GetRealm(Owner)) and self:IsInRealm(Owner, Owner)
+end
+
+function RealmService:CanVisit(Player: Player): boolean
+	local Character = Player.Character
+	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
+	if Busy[Player] or not Character or not Character:GetAttribute("Loaded") or not Humanoid or Humanoid.Health <= 0 then
+		return false
+	end
+
+	for _, State in VISIT_BLOCKERS do
+		if Character:GetAttribute(State) or Player:GetAttribute(State) then
+			return false
+		end
+	end
+
+	return true
+end
+
+-- Takes the player to the realm of another player who is there
+function RealmService:VisitRealm(Player: Player, Owner: Player): boolean
+	if Player == Owner or not self:CanVisit(Player) or not self:IsHosting(Owner) or self:IsInRealm(Player, Owner) then
+		return false
+	end
+
+	return RunTrip(Player, function(Character: Model): boolean
+		return EnterRealm(Player, Character, self:GetRealm(Owner) :: Model, Owner)
+	end)
 end
 
 function RealmService.Client:Teleport(Player: Player)
