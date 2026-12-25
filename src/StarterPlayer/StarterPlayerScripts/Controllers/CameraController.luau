@@ -804,6 +804,23 @@ function CameraController:ShakeOnce(Magnitude: number, Roughness: number, FadeIn
 	)
 end
 
+function CameraController:StartShake(Magnitude: number, Roughness: number): (() -> ())?
+	if not camShake or not Player:GetAttribute("CameraShake") or not IsGameplayCamera() then
+		return nil
+	end
+
+	local Shake = camShake:StartShake(
+		math.clamp(Magnitude, 0, 12),
+		math.clamp(Roughness, 0, 30),
+		0.12,
+		Vector3.new(0.1, 0.09, 0.06),
+		Vector3.new(0.8, 0.65, 0.3)
+	)
+	return function()
+		Shake:StartFadeOut(0)
+	end
+end
+
 function CameraController:PulseFieldOfView(Offset: number, Duration: number)
 	if not Player:GetAttribute("FovEffects") or not IsGameplayCamera() then
 		return

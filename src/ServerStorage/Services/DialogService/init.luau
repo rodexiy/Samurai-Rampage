@@ -345,6 +345,8 @@ local function BuildDialogBody(
 		NPC = NPC,
 		target = Target,
 		range = Range,
+		autoAnswer = DialogBody.autoAnswer,
+		hideExit = DialogBody.hideExit,
 		npcName = DialogBody.npcName,
 		npcText = if DialogBody.customText then DialogBody.customText(Player) else DialogBody.npcText,
 		answers = Answers,
@@ -513,16 +515,25 @@ function DialogService:Answer(Player: Player, AnswerIndex: number): { [string]: 
 	end
 
 	State.Answering = true
+	local function IsCurrent(): boolean
+		return DialogData[Player] == State and self:IsInDialog(Player) and CanKeepTalking(Player, State)
+			and (not NPC or InConversationRange(Player, NPC, State.Character, State.Range))
+	end
+
 	if Answer.callback then
-		Answer.callback(Player)
+		Answer.callback(Player, IsCurrent)
 	end
 
 	local NextIndex = Answer.nextDialog
 	if typeof(NextIndex) == "function" then
-		NextIndex = NextIndex(Player)
+		NextIndex = NextIndex(Player, IsCurrent)
 	end
 
 	if DialogData[Player] ~= State then
+		return nil
+	end
+	if not IsCurrent() then
+		self:CloseDialog(Player)
 		return nil
 	end
 

@@ -1,8 +1,11 @@
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Bandit = {}
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local KickConfig = require(ReplicatedStorage.Shared.KickConfig)
 
 local Character: Model
 local Humanoid: Humanoid
@@ -25,14 +28,13 @@ local RenderService
 local SkillService
 local EnemyReactionService
 local DashSlashService
+local KickService
 local NpcPathService
 local AssignedTarget: ObjectValue?
+local StreetPaths: Folder?
+local Pursuit: { Enemy: Model, Goal: Vector3 }?
 local LastChasePosition: Vector3?
 local NextPathCheck = 0
-local ChasePoints: { Vector3 }? = nil
-local PathPending = false
-
-
 
 local Target: Model? = nil
 local BindedTarget: Model? = nil
@@ -52,36 +54,60 @@ local function GetAssignedTarget(): Model?
 	return nil
 end
 
-local function MoveToAssignedTarget(Enemy: Model)
+local function StopPursuit()
+	if Pursuit then
+		Pursuit = nil
+		NpcPathService:Cancel(Character)
+		Humanoid:Move(Vector3.zero)
+		Align.Enabled = BindedTarget ~= nil and not Character:GetAttribute("Ragdoll")
+	end
+	LastChasePosition = nil
+	NextPathCheck = 0
+end
+
+local function FollowPursuit(Enemy: Model): boolean
 	local Position = RootPart.Position
 	local Goal = Enemy:GetPivot().Position
-	if (Goal - Position).Magnitude <= Config.AttackDistance - 1 then
-		ChasePoints = nil
-		Humanoid:Move(Vector3.zero)
-		return
+	if Pursuit and (Pursuit.Enemy ~= Enemy or (Pursuit.Goal - Goal).Magnitude > 12) then
+		StopPursuit()
+	end
+	if Pursuit then
+		return true
 	end
 
 	local Now = os.clock()
-	if Now >= NextPathCheck and not PathPending then
-		local Stuck = LastChasePosition and (Position - LastChasePosition).Magnitude < 3
-		LastChasePosition = Position
-		NextPathCheck = Now + 1.5
-		if Stuck then
-			PathPending = true
-			task.spawn(function()
-				local Points = NpcPathService:GetDetour(Position, Goal)
-				PathPending = false
-				if GetAssignedTarget() == Enemy and (Enemy:GetPivot().Position - Goal).Magnitude <= 35 then
-					ChasePoints = Points
-				end
-			end)
-		end
+	if Now < NextPathCheck then
+		return false
 	end
 
-	while ChasePoints and ChasePoints[1] and (Position - ChasePoints[1]).Magnitude < 4 do
-		table.remove(ChasePoints, 1)
+	local Stuck = LastChasePosition ~= nil and (Position - LastChasePosition).Magnitude < 2
+		and (Goal - Position).Magnitude > Config.AttackDistance
+	LastChasePosition = Position
+	NextPathCheck = Now + 0.65
+	if not Stuck and not NpcPathService:GetObstruction(Character, Goal) then
+		return false
 	end
-	Humanoid:MoveTo((ChasePoints and ChasePoints[1]) or Goal)
+
+	local Route = { Enemy = Enemy, Goal = Goal }
+	Pursuit = Route
+	Align.Enabled = false
+	task.spawn(function()
+		local Paths = StreetPaths
+		if Paths and (NpcPathService:GetDistanceToAreas(Paths, Position) > 18
+			or NpcPathService:GetDistanceToAreas(Paths, Goal) > 18) then
+			Paths = nil
+		end
+		NpcPathService:WalkToPosition(Character, Goal, function(): boolean
+			return Pursuit == Route and Target == Enemy and not Enemy:GetAttribute("Died")
+				and FinderService:IsValidTarget(Character, Enemy) and script:GetAttribute("Enabled") == true
+		end, true, Paths)
+		if Pursuit == Route then
+			Pursuit = nil
+			Align.Enabled = BindedTarget == Enemy and not Character:GetAttribute("Ragdoll")
+			NextPathCheck = os.clock() + 0.65
+		end
+	end)
+	return true
 end
 
 local function TryDodge()
@@ -94,6 +120,7 @@ local function TryDodge()
 end
 
 function Bandit:UnbindTarget(KeepMovement: boolean?)
+	StopPursuit()
 	if not KeepMovement then
 		MovementService:SetNpcRunning(Character, false)
 	end
@@ -246,8 +273,8 @@ function Bandit:CheckDistance()
 	local Distance = (Target:GetPivot().Position - RootPart:GetPivot().Position).Magnitude
 
 	if Distance > Config.MaintainDistance then
-		self:UnbindTarget()
 		Target = nil
+		self:UnbindTarget()
 		return true
 	end
 end
@@ -260,18 +287,40 @@ function Bandit:CheckDistanceFromSpawn()
 	local Distance = (Character:GetPivot().Position - Character:GetAttribute("SpawnCFrame").Position).Magnitude
 
 	if Distance > Config.MaxDistanceFromSpawn * 2 then
+		StopPursuit()
 		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return true
 	elseif Distance > Config.MaxDistanceFromSpawn then
-		self:UnbindTarget()
 		Target = nil
+		self:UnbindTarget()
 		Humanoid:MoveTo(Character:GetAttribute("SpawnCFrame").Position)
 		return true
 	end
 end
 
+local function TryKick(Enemy: Model): boolean
+	local Chance = Config.KickChance
+	if not Chance or Enemy:GetAttribute("Downed") or Enemy:GetAttribute("PostureBreak") then
+		return false
+	end
+
+	local Offset = RootPart.CFrame:PointToObjectSpace(Enemy:GetPivot().Position)
+	if Offset.Z >= -1 or Offset.Z < -KickConfig.HitboxSize.Z or math.abs(Offset.X) > KickConfig.HitboxSize.X / 2
+		or math.abs(Offset.Y) > KickConfig.HitboxSize.Y / 2 or math.random(1, 100) > Chance then
+		return false
+	end
+
+	KickService:Kick(Character)
+	return Character:GetAttribute("Kicking") == true
+end
+
 function Bandit:TryAttack()
+	local Enemy = Target
+	if not Enemy or not FinderService:IsValidTarget(Character, Enemy)
+		or NpcPathService:GetObstruction(Character, Enemy:GetPivot().Position) or TryKick(Enemy) then
+		return
+	end
 	if DashSlashService:TryNpcAttack(Character, Target, Config.AttackDistance) then
 		return
 	end
@@ -329,11 +378,10 @@ function Bandit:Run()
 		local Enemy = GetAssignedTarget()
 		if Enemy ~= Target then
 			Target = Enemy
-			ChasePoints = nil
-			LastChasePosition = nil
 			self:UnbindTarget()
 		end
 		if not Enemy or Character:GetAttribute("Ragdoll") or Character:GetAttribute("Downed") then
+			StopPursuit()
 			MovementService:SetNpcRunning(Character, false)
 			return
 		end
@@ -342,23 +390,29 @@ function Bandit:Run()
 		if not Character:GetAttribute("WeaponEquipped") then
 			WeaponService:Equip(Character, true)
 		end
+		if FollowPursuit(Enemy) then
+			return
+		end
 		self:LookAtTarget()
-		MoveToAssignedTarget(Enemy)
+		local Goal = Enemy:GetPivot().Position
+		if (Goal - RootPart.Position).Magnitude <= Config.AttackDistance - 1 then
+			Humanoid:Move(Vector3.zero)
+		else
+			Humanoid:MoveTo(Goal)
+		end
 		MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
 		self:Attack()
 		return
 	end
 
 	if Character:GetPivot().Y < 0 then
+		StopPursuit()
 		MovementService:SetNpcRunning(Character, false)
 		Character:PivotTo(Character:GetAttribute("SpawnCFrame"))
 		return
 	end
-	if Character:GetAttribute("Ragdoll") then
-		return
-	end
-
-	if Character:GetAttribute("Downed") then
+	if Character:GetAttribute("Ragdoll") or Character:GetAttribute("Downed") then
+		StopPursuit()
 		return
 	end
 
@@ -378,7 +432,7 @@ function Bandit:Run()
 		if not Target then
 			Target = _Target
 
-			local TargetPlayer = game.Players:GetPlayerFromCharacter(_Target)
+			local TargetPlayer = Players:GetPlayerFromCharacter(_Target)
 			if TargetPlayer then
 				RenderService:RenderForPlayer(TargetPlayer, "Enemy", "Detect", { Character = Character })
 			end
@@ -417,6 +471,9 @@ function Bandit:Run()
 		return
 	end
 
+	if FollowPursuit(Target) then
+		return
+	end
 	self:LookAtTarget()
 	self:MoveToTarget()
 	MovementService:RunTowardTarget(Character, Target, if script:GetAttribute("Enabled") then Config.RunDistance else nil)
@@ -436,13 +493,17 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 	SkillService = Knit.GetService("SkillService")
 	EnemyReactionService = Knit.GetService("EnemyReactionService")
 	DashSlashService = Knit.GetService("DashSlashService")
+	KickService = Knit.GetService("KickService")
 	NpcPathService = Knit.GetService("NpcPathService")
 
 	Character = script.Parent
 	AssignedTarget = Character:FindFirstChild("RoninTarget") :: ObjectValue?
+	local Paths = NpcPathService:GetPathsFolder()
+	local Streets = Paths and Paths:FindFirstChild(Character:GetAttribute("NodeLocation") or "MibuVillage")
+	StreetPaths = if Streets and Streets:IsA("Folder") then Streets else nil
 
 	local function Configure()
-		local ActionsFolder = game.ServerStorage.Services.MobActions
+		local ActionsFolder = ServerStorage.Services.MobActions
 
 		local ActionsList = Config.Actions or {}
 		for actionName, instance in Actions do
@@ -527,13 +588,15 @@ function Bandit.Start(_Config: { Lifes: { [string]: any } })
 
 	script:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if not script:GetAttribute("Enabled") then
+			Target = nil
 			if Character:GetAttribute("FirstMissionFleeing") then
-				Target = nil
 				Bandit:UnbindTarget(true)
 				return
 			end
-			MovementService:SetNpcRunning(Character, false)
-			Bandit:Run()
+			Bandit:UnbindTarget()
+			WeaponService:HolsterAfterFight(Character, function(): boolean
+				return Target ~= nil
+			end)
 			return
 		end
 

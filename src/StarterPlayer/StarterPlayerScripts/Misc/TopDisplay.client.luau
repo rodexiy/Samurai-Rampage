@@ -1,8 +1,9 @@
 local CollectionService = game:GetService("CollectionService")
-local StatusDisplayManager = require(game.ReplicatedStorage.Shared.Utils.StatusDisplayManager)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StatusDisplayManager = require(ReplicatedStorage.Shared.Utils.StatusDisplayManager)
 
-local function attach(entity)
-	if not entity:IsA("Model") then
+local function attach(entity: Instance)
+	if not entity:IsA("Model") or entity:GetAttribute("HideTopDisplay") then
 		return
 	end
 	if CollectionService:HasTag(entity, "Boss") then

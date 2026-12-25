@@ -64,6 +64,7 @@ return {
 
 	UnlockedBlueprints = {},
 	Quest = {},
+	MibuVillageUnlocked = false,
 	Hotbar = {},
 	Inventory = {},
 	Backpack = {

@@ -17,6 +17,7 @@ return {
             DeflectChance = 10,
             MeleeParryChance = 12,
             MeleeParryCooldown = 3,
+            KickChance = 10,
             Actions = {}
         }
     },

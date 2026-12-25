@@ -15,6 +15,7 @@ return {
 			ActionChance = 55,
 			DeflectChance = 70,
 			RollChance = 30,
+			KickChance = 25,
 
 			RunSpeed = 15,
 

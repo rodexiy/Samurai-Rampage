@@ -198,6 +198,14 @@ function Quest.PlayerLeaving(Player: Player)
 	QuestService:RemoveQuest(Player)
 end
 
+function Quest.Reset(Player: Player, Data: { [string]: any }): boolean
+	if Data.Quest.Name == QuestName or Data.Quest.Name == "MinokichiWood" then
+		QuestService:RemoveQuest(Player)
+	end
+	Data.NPCs.MinokichiWoodComplete = nil
+	return true
+end
+
 local function WatchNpc(Npc: Model)
 	local Awake = IsAwake(Npc)
 	Npc:GetAttributeChangedSignal("RoutineActivity"):Connect(function()

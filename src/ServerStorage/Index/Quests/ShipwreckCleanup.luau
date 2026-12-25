@@ -202,6 +202,16 @@ function ShipwreckCleanup:CharacterReady(Player: Player)
 	Publish(Player)
 end
 
+function ShipwreckCleanup.Reset(Player: Player, Data: { [string]: any }): boolean
+	Data.ShipwreckCleanup = { Cleaned = {}, Completed = false }
+	if Data.Quest.Name == QUEST then
+		QuestService:RemoveQuest(Player)
+	else
+		Publish(Player)
+	end
+	return true
+end
+
 function ShipwreckCleanup.Init()
 	DataService = Knit.GetService("DataService")
 	QuestService = Knit.GetService("QuestService")

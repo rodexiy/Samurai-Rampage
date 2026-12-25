@@ -12,6 +12,7 @@ local NpcPathService = Knit.CreateService({
 
 local MovementService
 local DoorService
+local HitboxService
 
 local EdgeClearance = 1
 local MaxHeightGap = 2
@@ -514,6 +515,32 @@ local function FindPassageDoor(From: Vector3, To: Vector3, Markers: { BasePart }
 	return nil
 end
 
+-- A closed door also counts as an obstruction until its passage has been acquired.
+function NpcPathService:GetObstruction(Character: Model, Goal: Vector3): RaycastResult?
+	local Root = Character.PrimaryPart
+	if not Root then
+		return nil
+	end
+
+	local Params = RaycastParams.new()
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	Params.FilterDescendantsInstances = { Character, workspace.Entity }
+	Params.RespectCanCollide = true
+	return HitboxService:LayerRaycast(Character, Root.Position, Goal - Root.Position, Params)
+end
+
+local function GetObstructingDoor(Character: Model, Goal: Vector3): Instance?
+	local Hit = NpcPathService:GetObstruction(Character, Goal)
+	local Object: Instance? = Hit and Hit.Instance
+	while Object and Object ~= workspace do
+		if Object:HasTag("Door") then
+			return Object
+		end
+		Object = Object.Parent
+	end
+	return nil
+end
+
 local function WalkWaypoints(
 	Character: Model, Humanoid: Humanoid, Root: BasePart, Points: { Vector3 }, State: Walk,
 	Detours: boolean, DoorMarkers: { BasePart }
@@ -543,6 +570,7 @@ local function WalkWaypoints(
 			return true
 		end
 		local Door = FindPassageDoor(Root.Position, Point, DoorMarkers)
+			or GetObstructingDoor(Character, Vector3.new(Point.X, Root.Position.Y, Point.Z))
 		if Door and not Passages[Door] then
 			Passages[Door] = DoorService:AcquirePassage(Door)
 			if State.Cancelled then
@@ -757,35 +785,54 @@ function NpcPathService:GetRandomPoint(Folder: Folder, Origin: Vector3?, Minimum
 	return nil
 end
 
-function NpcPathService:WalkToPosition(Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?, Run: boolean?): boolean
+function NpcPathService:WalkToPosition(
+	Character: Model, Goal: Vector3, CanContinue: (() -> boolean)?, Run: boolean?, Paths: Folder?
+): boolean
 	local Root = Character.PrimaryPart
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
-	if not Root or not Humanoid then
+	if not Root or not Humanoid or ActiveWalks[Character] or (CanContinue and not CanContinue()) then
 		return false
 	end
 
-	-- Computing the path yields, sometimes for a good fraction of a second: the NPC heads straight
-	-- for the goal meanwhile, so it reacts at once instead of standing still first.
-	if not ActiveWalks[Character] then
+	local Door = GetObstructingDoor(Character, Goal)
+	local Release = if Door then DoorService:AcquirePassage(Door) else nil
+	local function Walk(): boolean
+		if CanContinue and not CanContinue() then
+			return false
+		end
+
+		local Network = Paths and GetNetwork(Paths)
+		local Points = if Paths and Network then FindWaypoints(Paths, Network, Root.Position, Goal, DefaultLane) else nil
+		if Points and #Points > 0 then
+			local Reached = Follow(Character, Points, nil, true, Run, Network and Network.DoorMarkers)
+			if Reached or (CanContinue and not CanContinue()) then
+				return Reached
+			end
+		end
+
+		-- Ground navigation also works outside the village's authored street network.
 		Humanoid:MoveTo(Goal)
 		if Run then
 			MovementService:SetNpcRunning(Character, true)
 		end
-	end
-
-	local Points = self:GetDetour(Root.Position, Goal)
-	if not Points or #Points == 0 or (CanContinue and not CanContinue())
-		or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
-		if not ActiveWalks[Character] then
+		local Detour = self:GetDetour(Root.Position, Goal)
+		if CanContinue and not CanContinue() then
+			return false
+		end
+		if not Detour or #Detour == 0 or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
 			Humanoid:Move(Vector3.zero)
 			if Run then
 				MovementService:SetNpcRunning(Character, false)
 			end
+			return false
 		end
-		return false
+		return (Follow(Character, Detour, nil, false, Run))
 	end
 
-	local Reached = Follow(Character, Points, nil, false, Run)
+	local Reached = Walk()
+	if Release then
+		Release()
+	end
 	return Reached
 end
 
@@ -826,6 +873,7 @@ end
 function NpcPathService.KnitInit()
 	MovementService = Knit.GetService("MovementService")
 	DoorService = Knit.GetService("DoorService")
+	HitboxService = Knit.GetService("HitboxService")
 
 	local Folder = NpcPathService:GetPathsFolder()
 	if not Folder or Folder.Parent ~= workspace then

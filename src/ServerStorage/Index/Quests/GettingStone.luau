@@ -261,6 +261,12 @@ function Quest:Cleanup(Player: Player)
 	end
 end
 
+function Quest.Reset(Player: Player, Data: { [string]: any }): boolean
+	Quest:Cleanup(Player)
+	Data.NPCs.KotetsuMiningComplete = nil
+	return true
+end
+
 function Quest.Init()
 	DataService = Knit.GetService("DataService")
 	QuestService = Knit.GetService("QuestService")

@@ -27,6 +27,8 @@ type DialogBody = {
 	range: number?,
 	npcName: string?,
 	npcText: string?,
+	autoAnswer: number?,
+	hideExit: boolean?,
 	answers: { DialogAnswer },
 }
 
@@ -61,6 +63,7 @@ local DialogService
 local HotbarController
 local LocalizationController
 local CameraController
+local KanedaQuestController
 local MenuController
 
 local DialogueUI: ScreenGui
@@ -83,6 +86,7 @@ local ReplyButtons: { ImageButton }
 local ReplyLabels: { TextLabel }
 local AnswerPositions: { [ImageButton]: UDim2 } = {}
 local ActiveDialog: DialogState?
+local ChooseAnswer: (DialogState, DialogAnswer?) -> ()
 
 local function TweenPosition(State: DialogState, Object: GuiObject, Position: UDim2, Info: TweenInfo): Tween
 	local Tween = TweenService:Create(Object, Info, { Position = Position })
@@ -274,6 +278,9 @@ local function EndDialog(NotifyServer: boolean?, Immediately: boolean?)
 	if not State then
 		return
 	end
+	if State.Body.NPC == "Kaneda" then
+		KanedaQuestController:StopAttack()
+	end
 
 	if Immediately or not DialogueUI.Enabled then
 		FinishDialog(NotifyServer)
@@ -380,7 +387,7 @@ end
 
 local function RevealAnswers(State: DialogState, Body: DialogBody)
 	RenderAnswers(State)
-	EndConversation.Visible = true
+	EndConversation.Visible = not Body.hideExit
 
 	local LastTween: Tween?
 	for _, Button in AnswerButtons do
@@ -468,12 +475,21 @@ local function ShowDialogBody(State: DialogState, Body: DialogBody, Entrance: Tw
 
 		TypeDialogText(State, Body)
 		if ActiveDialog == State and not State.Closing and State.Body == Body then
+			if Body.autoAnswer then
+				for _, Answer in Body.answers do
+					if Answer.index == Body.autoAnswer then
+						State.AnswersReady = true
+						ChooseAnswer(State, Answer)
+						return
+					end
+				end
+			end
 			RevealAnswers(State, Body)
 		end
 	end)
 end
 
-local function ChooseAnswer(State: DialogState, Answer: DialogAnswer?)
+function ChooseAnswer(State: DialogState, Answer: DialogAnswer?)
 	if State.Answering or not State.AnswersReady or not Answer then
 		return
 	end
@@ -518,6 +534,9 @@ local function StartDialog(Body: DialogBody)
 		Tweens = {},
 	}
 	ActiveDialog = State
+	if Body.NPC == "Kaneda" and Player.Character then
+		KanedaQuestController:PreloadTurn(Player.Character)
+	end
 
 	local NPC = Body.target or Body.model or FindDialogNPC(Body.NPC)
 	if NPC then
@@ -542,6 +561,10 @@ local function StartDialog(Body: DialogBody)
 	HotbarController:SetDialogHidden(true)
 	CameraController:SetDialogTarget(NPC)
 	ShowDialogBody(State, Body, AnimateEntrance(State))
+end
+
+function DialogController:IsTalkingTo(Npc: string): boolean
+	return ActiveDialog ~= nil and not ActiveDialog.Closing and ActiveDialog.Body.NPC == Npc
 end
 
 function DialogController.KnitStart()
@@ -600,6 +623,7 @@ function DialogController.KnitStart()
 	HotbarController = Knit.GetController("HotbarController")
 	LocalizationController = Knit.GetController("LocalizationController")
 	CameraController = Knit.GetController("CameraController")
+	KanedaQuestController = Knit.GetController("KanedaQuestController")
 	MenuController = Knit.GetController("MenuController")
 
 	for Slot, Button in ReplyButtons do
@@ -627,7 +651,7 @@ function DialogController.KnitStart()
 	end)
 	EndConversation.Activated:Connect(function()
 		local State = ActiveDialog
-		if not State or not State.AnswersReady or State.Answering then
+		if not State or not State.AnswersReady or State.Answering or State.Body.hideExit then
 			return
 		end
 

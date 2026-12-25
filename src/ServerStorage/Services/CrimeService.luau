@@ -53,6 +53,7 @@ local ScanCooldown = 1
 local MemorySeconds = 90
 local WantedCheckSeconds = 10
 local ShareInterval = 2
+local TrespassRetrySeconds = 2
 local EyeHeight = 1.5
 local ReactionSeconds = NumberRange.new(0.4, 1.2)
 
@@ -229,7 +230,7 @@ local function SpreadWord(Npc: Model, Member: Member, Attacker: Model, Until: nu
 end
 
 -- Single entry point of every piece of news, so a crime never reaches an NPC of another Layer.
-function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolean)
+function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolean, RepeatAlarm: boolean?)
 	local Member = Members[Npc]
 	if not Member or Member.Kind == "Ronin" or not IsAlive(Npc) or not LayerService:CanSee(Npc, Attacker) then
 		return
@@ -250,11 +251,12 @@ function Learn(Npc: Model, Attacker: Model, Position: Vector3, Witnessed: boolea
 	if Member.Kind == "Guard" then
 		MarkWanted(Attacker)
 	end
+	if not AlreadyKnew or RepeatAlarm then
+		task.spawn(Member.OnAlarm, { Attacker = Attacker, Position = Position, Witnessed = Witnessed })
+	end
 	if AlreadyKnew then
 		return
 	end
-
-	task.spawn(Member.OnAlarm, { Attacker = Attacker, Position = Position, Witnessed = Witnessed })
 
 	-- A guard called by a whistle whistles only once it sees the attacker itself (Spot).
 	if Member.Kind == "Guard" and not Witnessed then
@@ -504,6 +506,20 @@ function CrimeService:Accuse(Npc: Model, Attacker: Model)
 	local AttackerRoot = Attacker.PrimaryPart
 	if AttackerRoot and IsAlive(Attacker) then
 		Learn(Npc, Attacker, AttackerRoot.Position, true)
+	end
+end
+
+-- A guard can start a new pursuit when it sees a trespasser it remembers from an earlier alarm.
+function CrimeService:ReportTrespass(Guard: Model, Intruder: Model)
+	local Member = Members[Guard]
+	local Root = Intruder.PrimaryPart
+	if not Member or Member.Kind ~= "Guard" or not Root or not IsAlive(Intruder) then
+		return
+	end
+
+	local LastSeen = Member.Knowledge[Intruder]
+	if not LastSeen or os.clock() - LastSeen.Time >= TrespassRetrySeconds then
+		Learn(Guard, Intruder, Root.Position, true, true)
 	end
 end
 

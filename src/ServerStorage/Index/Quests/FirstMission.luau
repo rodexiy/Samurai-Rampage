@@ -78,6 +78,8 @@ local Scenes: { [Player]: Scene } = {}
 local Bandits: { [Model]: Scene } = {}
 local WallFolder: Folder?
 local DataService
+local CharacterService
+local IntroCutsceneService
 local LayerService
 local QuestService
 local ObjectiveService
@@ -1073,12 +1075,39 @@ function FirstMission:Cleanup(Player: Player)
 	end
 end
 
+function FirstMission.Reset(Player: Player, Data: { [string]: any }): (boolean, string?)
+	if not GetAssets() or PlaceService:IsTrading() or PlaceService:IsHub() or PlaceService:IsArena() then
+		return false, "The first mission can only be restarted in the main world."
+	end
+	if IntroCutsceneService:ShouldPlay(Player) then
+		return false, "Finish the introduction before restarting the first mission."
+	end
+	if Data.Quest.Name and Data.Quest.Name ~= QUEST then
+		return false, "Finish or reset your active quest before restarting the first mission."
+	end
+	if Data.Quest.Name ~= QUEST and not QuestService:GiveQuest(Player, QUEST) then
+		return false, "Could not restart the first mission."
+	end
+
+	FirstMission:Cleanup(Player)
+	local Progress: Progress = { Stage = "Meet" }
+	Data.FirstMission = Progress
+	task.defer(function()
+		if Player.Parent == Players and Data.FirstMission == Progress and Data.Quest.Name == QUEST then
+			CharacterService:LoadCharacter(Player)
+		end
+	end)
+	return true
+end
+
 function FirstMission.Init()
 	if not PhysicsService:IsCollisionGroupRegistered(WALL_GROUP) then
 		PhysicsService:RegisterCollisionGroup(WALL_GROUP)
 	end
 
 	DataService = Knit.GetService("DataService")
+	CharacterService = Knit.GetService("CharacterService")
+	IntroCutsceneService = Knit.GetService("IntroCutsceneService")
 	LayerService = Knit.GetService("LayerService")
 	QuestService = Knit.GetService("QuestService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
