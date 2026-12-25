@@ -29,6 +29,7 @@ local Combat: { [string]: Binding } = {
 	Sheathe = { Label = "Sheathe", Keyboard = { Enum.KeyCode.E }, Gamepad = { Enum.KeyCode.DPadUp } },
 	ShiftLock = { Label = "Shift lock", Gamepad = { Enum.KeyCode.DPadRight } },
 	LockOn = { Label = "Lock on", Keyboard = { Enum.KeyCode.T }, Gamepad = { Enum.KeyCode.DPadDown } },
+	Unlock = { Label = "Unlock", Keyboard = { Enum.KeyCode.T }, Gamepad = { Enum.KeyCode.DPadDown } },
 	Ranged = { Label = "Ranged weapon", Keyboard = { Enum.KeyCode.B }, Gamepad = { Enum.KeyCode.DPadLeft } },
 	Run = { Label = "Run", Keyboard = { Enum.KeyCode.LeftShift }, Gamepad = { Enum.KeyCode.ButtonL3 } },
 	-- Unarmed, the block input focuses on the villager in front to talk to it.
@@ -102,7 +103,6 @@ local Movement: { [string]: Binding } = {
 	StopMeditating = { Label = "Stop meditating", Keyboard = { Enum.KeyCode.M } },
 	Gallop = { Label = "Gallop", Keyboard = { Enum.KeyCode.LeftShift }, Gamepad = { Enum.KeyCode.ButtonA }, Hold = true },
 	Dismount = { Label = "Dismount", Keyboard = { Enum.KeyCode.Space }, Gamepad = { Enum.KeyCode.ButtonB } },
-	Unlock = { Label = "Unlock", Keyboard = { Enum.KeyCode.T }, Gamepad = { Enum.KeyCode.DPadDown } },
 	Shapeshift = { Label = "Transform", Keyboard = { Enum.KeyCode.LeftShift } },
 }
 

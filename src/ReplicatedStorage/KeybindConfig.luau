@@ -82,7 +82,7 @@ KeybindConfig.Binds = {
 		Keyboard = Enum.KeyCode.T,
 		Gamepad = Enum.KeyCode.DPadDown,
 		Module = "LockOn",
-		Hints = { "LockOn" },
+		Hints = { "LockOn", "Unlock" },
 	},
 	{
 		Action = "Ranged",

@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
+local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local Character = script.Parent.Parent :: Model
 local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
@@ -15,6 +16,11 @@ Character:GetAttributeChangedSignal("TargetWalkSpeed"):Connect(function()
 end)
 
 RunService.RenderStepped:Connect(function(DeltaTime: number)
+	if Validate:IsInDialog(Character) then
+		Humanoid.WalkSpeed = 0
+		return
+	end
+
 	local WalkSpeed = Humanoid.WalkSpeed
 	if Humanoid.MoveDirection.Magnitude == 0 then
 		Humanoid.WalkSpeed = math.clamp(WalkSpeed - TargetWalkSpeed * SpeedDecreaseRate * DeltaTime, 0, TargetWalkSpeed)

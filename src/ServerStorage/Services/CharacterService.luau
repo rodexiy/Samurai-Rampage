@@ -250,6 +250,7 @@ function CharacterService:SetEyeColor(Player: Player, Side: string, Color: Color
 end
 
 local UpdateBothAttributes = {
+	"InDialog",
 	"Meditating",
 	"Fishing",
 	"Bandaging",

@@ -8,7 +8,7 @@ return {
             TargetOffset = 3,
             CanRun = true,
             RunDistance = 10,
-            RunSpeed = 22,
+            RunSpeed = 16.5,
             MaintainDistance = 65,
             DetectionDistanceFromSpawn = 45,
             MaxDistanceFromSpawn = 100,

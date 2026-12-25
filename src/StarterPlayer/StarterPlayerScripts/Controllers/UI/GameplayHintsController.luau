@@ -45,7 +45,7 @@ end
 -- The held tool's controls come first.
 local function GetBaseHints(Holder: Instance): { Binding }
 	local Hints = table.clone(GetToolHints(Holder))
-	local LockHint = if Holder:GetAttribute("LockedOnEnemy") then Movement.Unlock else Combat.LockOn
+	local LockHint = if Holder:GetAttribute("LockedOnEnemy") then Combat.Unlock else Combat.LockOn
 	if Holder:GetAttribute("WeaponEquipped") then
 		for _, Binding in { Combat.Attack, Combat.StrongAttack, Combat.Block, Combat.Roll, Combat.KickClimb, LockHint, Combat.Sheathe } do
 			table.insert(Hints, Binding)
@@ -53,9 +53,7 @@ local function GetBaseHints(Holder: Instance): { Binding }
 		return Hints
 	end
 
-	if LockHint == Movement.Unlock then
-		table.insert(Hints, LockHint)
-	end
+	table.insert(Hints, LockHint)
 	-- ControlHintsController hides these when there's no weapon or it can't be drawn right now.
 	table.insert(Hints, Combat.EquipWeapon)
 	table.insert(Hints, Combat.Ranged)

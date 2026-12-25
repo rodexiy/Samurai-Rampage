@@ -27,6 +27,7 @@ local BANDIT_LIFE = BanditConfig.Lifes["1"]
 local KIHEI_NAME = "Kihei"
 local FIGHT_DELAY = 1
 local RUN_SPEED_GAP = 6
+local RUN_SPEED_MULTIPLIER = 0.75
 local LOOT = { Bandage = 5, ["Medium Cooked Meat"] = 4, Tetsu = 38 }
 -- Aim through the eastern fog wall along the beach.
 local FLEE_DESTINATION = Vector3.new(674, 7, 25)
@@ -342,7 +343,9 @@ end
 local function SetBanditRunSpeed(Scene: Scene, Bandit: Model)
 	local Character = Scene.Player.Character
 	local PlayerSpeed = Character and Character:GetAttribute("RunningWalkSpeed")
-	local Speed = if typeof(PlayerSpeed) == "number" then math.max(1, PlayerSpeed - RUN_SPEED_GAP) else BANDIT_LIFE.RunSpeed
+	local Speed = if typeof(PlayerSpeed) == "number"
+		then math.max(1, (PlayerSpeed - RUN_SPEED_GAP) * RUN_SPEED_MULTIPLIER)
+		else BANDIT_LIFE.RunSpeed
 	Bandit:SetAttribute("RunningWalkSpeed", Speed)
 end
 

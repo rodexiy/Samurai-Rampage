@@ -51,7 +51,10 @@ local Validate = {}
 
 local LessonActions = { Parry = "Block", Attack = "Attack", Dodge = "Roll", Kick = "Kick" }
 local IntroCombatActions = { Attack = true, Block = true, Roll = true, Kick = true }
-local DialogBlockedActions = { Attack = true, StrongAttack = true, Kick = true, Skill = true }
+local DialogBlockedActions = {
+	Attack = true, StrongAttack = true, Kick = true, Skill = true,
+	Run = true, Roll = true, Climb = true, WallRun = true, Vault = true, Jump = true,
+}
 
 function Validate:IsInDialog(Character: Model): boolean
 	local LocalPlayer = Players.LocalPlayer

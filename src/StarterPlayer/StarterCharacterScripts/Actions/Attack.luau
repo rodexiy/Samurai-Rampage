@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
@@ -59,14 +60,17 @@ local Attack = {
 
 DeviceController:RegisterAction("Attack", "Attack", UDim2.fromScale(0.775, 0.55))
 
-if DeviceController:IsMobile() then
-	Character:GetAttributeChangedSignal("WeaponEquipped"):Connect(function()
+if UserInputService.TouchEnabled then
+	local function UpdateTouchAttack()
 		if Character:GetAttribute("WeaponEquipped") then
 			DeviceController:BindAction("Attack", Attack.callback, "Attack", UDim2.fromScale(0.775, 0.55))
 		else
 			DeviceController:UnbindAction("Attack")
 		end
-	end)
+	end
+
+	Character:GetAttributeChangedSignal("WeaponEquipped"):Connect(UpdateTouchAttack)
+	UpdateTouchAttack()
 else
 	table.insert(Attack.keys, Enum.UserInputType.MouseButton1)
 end

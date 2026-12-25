@@ -96,7 +96,7 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 		SetWalkSpeed(if toChange == overwrite and amount then amount else walkspeed)
 	end
 
-	if Character:GetAttribute("SkillLockMovement") or Character:GetAttribute("Emoting") then
+	if Character:GetAttribute("InDialog") or Character:GetAttribute("SkillLockMovement") or Character:GetAttribute("Emoting") then
 		SetWalkSpeed(0)
 		return
 	end
@@ -198,6 +198,7 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 	end
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if (Player and Player:GetAttribute("InIntroCutscene"))
+		or Character:GetAttribute("InDialog")
 		or Character:GetAttribute("EgoCutscene")
 		or Character:GetAttribute("SkillLockMovement") or Character:GetAttribute("Emoting")
 		or Character:GetAttribute("Meditating") or Character:GetAttribute("BowDrawing")

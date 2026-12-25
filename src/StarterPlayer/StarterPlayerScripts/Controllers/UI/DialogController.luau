@@ -649,16 +649,20 @@ function DialogController.KnitStart()
 			ChooseAnswer(State, State.IntimidationAnswer)
 		end
 	end)
-	EndConversation.Activated:Connect(function()
+	MenuController:BindCloseButton(EndConversation, function()
 		local State = ActiveDialog
 		if not State or not State.AnswersReady or State.Answering or State.Body.hideExit then
 			return
 		end
 
 		if State.EndConversationAnswer then
-			ChooseAnswer(State, State.EndConversationAnswer)
-		elseif RetractAnswers(State) then
-			EndDialog(true)
+			task.spawn(ChooseAnswer, State, State.EndConversationAnswer)
+		else
+			task.spawn(function()
+				if RetractAnswers(State) then
+					EndDialog(true)
+				end
+			end)
 		end
 	end)
 

@@ -1,3 +1,4 @@
+local GuiService = game:GetService("GuiService")
 local StarterGui = game:GetService("StarterGui")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -146,7 +147,7 @@ local function ReleaseActions()
 end
 
 function DeviceController:ApplyStrokeValue()
-	if DeviceController:IsDevice("Mobile") then
+	if UserInputService.TouchEnabled then
 		task.spawn(function()
 			repeat
 				task.wait()
@@ -314,8 +315,8 @@ function DeviceController:BindAction(
 	end
 end
 
-function DeviceController:IsMobile()
-	return UserInputService.TouchEnabled
+function DeviceController:IsMobile(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
 end
 
 local function ClearButtons()
@@ -329,7 +330,12 @@ local function ClearButtons()
 end
 
 local function RefreshDevice()
-	if DeviceController:IsMobile() then
+	local UsingTouch = DeviceController:IsMobile()
+	if UserInputService.TouchEnabled then
+		GuiService.TouchControlsEnabled = UsingTouch
+	end
+
+	if UsingTouch then
 		for ActionName, Binding in table.clone(BoundActions) do
 			DeviceController:BindAction(ActionName, Binding.Callback, Binding.Name, Binding.Position)
 		end
@@ -346,13 +352,14 @@ end
 
 function DeviceController.KnitStart()
 	UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(RefreshDevice)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(RefreshDevice)
 	PlayerGui.DescendantAdded:Connect(BindJumpButton)
 	for _, Button in PlayerGui:QueryDescendants("GuiButton") do
 		BindJumpButton(Button)
 	end
 
 	Player:GetAttributeChangedSignal("EditingMobileControls"):Connect(function()
-		if Player:GetAttribute("EditingMobileControls") then
+		if Player:GetAttribute("EditingMobileControls") and DeviceController:IsMobile() then
 			ReleaseActions()
 			for ActionName in ActionDefinitions do
 				ShowPreview(ActionName)
@@ -377,6 +384,8 @@ function DeviceController.KnitStart()
 			DeviceController:BindAction(ActionName, Binding.Callback, Binding.Name, Binding.Position)
 		end
 	end)
+
+	RefreshDevice()
 end
 
 return DeviceController
