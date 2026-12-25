@@ -5,7 +5,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local STUDIO_DATA_STORE_KEY = "Rampage Studio 2"
-local LIVE_DATA_STORE_KEY = "Progression Test 2"
+local LIVE_DATA_STORE_KEY = "LIVE GAME 00001"
 local DataStoreKey = if RunService:IsStudio() then STUDIO_DATA_STORE_KEY else LIVE_DATA_STORE_KEY
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -89,25 +89,35 @@ local function processReceipt(receipt_info)
 	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
-local function RenameCookedFish(Inventory: { { [string]: any } })
+local RenamedItems: { [string]: string } = {
+	["Fish Coocked Meat"] = "Fish Cooked Meat",
+	SamuraiChestplate = "CrimsonArmorChestplate",
+	SamuraiLegplate = "CrimsonArmorLegplate",
+	SamuraiHelmet = "CrimsonArmorHelmet",
+}
+
+local function RenameItems(Inventory: { { [string]: any } })
 	for _, Item in Inventory do
-		if Item.Name == "Fish Coocked Meat" then
+		local NewName = RenamedItems[Item.Name]
+		if NewName then
 			-- Preserve the stack ID used by saved grid positions and hotbar slots.
 			Item.Id = Item.Id or Item.Name
-			Item.Name = "Fish Cooked Meat"
+			Item.Name = NewName
 		end
 	end
 end
 
-local function MigrateCookedFish(Data: { [string]: any })
-	RenameCookedFish(Data.Inventory)
+local function MigrateRenamedItems(Data: { [string]: any })
+	RenameItems(Data.Inventory)
 	for _, Chest in Data.Realm.Storage do
-		RenameCookedFish(Chest.Inventory)
+		RenameItems(Chest.Inventory)
 	end
 
-	for Slot, Name in Data.Hotbar do
-		if Name == "Fish Coocked Meat" then
-			Data.Hotbar[Slot] = "Fish Cooked Meat"
+	for _, Assignments in { Data.Hotbar, Data.Equipped } do
+		for Slot, Name in Assignments do
+			if RenamedItems[Name] then
+				Assignments[Slot] = RenamedItems[Name]
+			end
 		end
 	end
 end
@@ -127,7 +137,7 @@ function DataService:LoadData(player)
 			profile.Data.HasNpcReputation = true
 		end
 		profile:Reconcile() -- Fill in missing variables from PROFILE_TEMPLATE (optional)
-		MigrateCookedFish(profile.Data)
+		MigrateRenamedItems(profile.Data)
 		RemovedItemService:Migrate(profile.Data)
 
 		profile.OnSessionEnd:Connect(function()

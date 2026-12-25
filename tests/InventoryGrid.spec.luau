@@ -68,7 +68,7 @@ return function(Config: any, Grid: any, Items: { [string]: any }): string
 	local Stacked = CheckLayout({Stack}, 8, 6)
 	Check(Stacked.Placements[1].Width == 1 and Stacked.Placements[1].Height == 1, "Stack quantity must not enlarge an item")
 
-	local Mixed = {Items.BasicKatana, Items.BasicKatana, Items.SamuraiHelmet, Items.IronOre, Items.OniMask, Items.HannyaMask, Items.PolicePants}
+	local Mixed = {Items.BasicKatana, Items.BasicKatana, Items.CrimsonArmorHelmet, Items.IronOre, Items.OniMask, Items.HannyaMask, Items.PolicePants}
 	local MixedLayout = CheckLayout(Mixed, 8, 6)
 	Check(MixedLayout.Placements[3].Column == 7 and MixedLayout.Placements[3].Row == 1, "A 2 by 2 helmet must fill the gap beside two katanas")
 	local RepeatLayout = Grid.Arrange(Mixed, 8, 6)
@@ -79,7 +79,7 @@ return function(Config: any, Grid: any, Items: { [string]: any }): string
 
 	local Rotated = table.clone(Items.BasicKatana)
 	Rotated.Rotated = true
-	local RotatedLayout = CheckLayout({Rotated, Items.SamuraiHelmet, Items.IronOre}, 8, 6)
+	local RotatedLayout = CheckLayout({Rotated, Items.CrimsonArmorHelmet, Items.IronOre}, 8, 6)
 	Check(RotatedLayout.Placements[1].Width == 1 and RotatedLayout.Placements[1].Height == 6, "Rotation must swap footprint axes")
 	CheckLayout(Mixed, 8, 6, true)
 

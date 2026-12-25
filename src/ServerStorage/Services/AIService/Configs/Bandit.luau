@@ -28,8 +28,8 @@ return {
 	Equipment = {
 		Weapon = { "BasicKatana", "Origin" },
 		Head = { "None", "None", "RoninKasa" },
-		Torso = { "SamuraiChestplate", "VillagerShirt" },
-		Legs = { "SamuraiLegplate", "VillagerPants", "NoblePants" },
+		Torso = { "CrimsonArmorChestplate", "VillagerShirt" },
+		Legs = { "CrimsonArmorLegplate", "VillagerPants", "NoblePants" },
 	},
 
 	Stance = "Drunk",

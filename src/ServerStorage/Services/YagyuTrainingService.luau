@@ -26,6 +26,7 @@ local ReadyRange = 12
 local LeaveRange = 300
 local MarkerTolerance = 4
 local SkillInterval = 5.5
+local WeaponAttackInterval = 1.35
 local DuelTimeout = 180
 local ResultDuration = 2.5
 local StandDuration = 1.17
@@ -61,6 +62,7 @@ local Combatants: { [Model]: Fight } = {}
 local AIService
 local AlertService
 local CharacterService
+local CombatTurnService
 local DamageService
 local DataService
 local DebounceService
@@ -447,7 +449,17 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 		if FighterRoot.CFrame.LookVector:Dot(Direction.Unit) < 0.995 then
 			Fighter:PivotTo(CFrame.lookAlong(FighterRoot.Position, Direction) * FighterRoot.CFrame:ToObjectSpace(Fighter:GetPivot()))
 		end
-		if Now < NextAttack or Now < Fight.RecoveryGuardUntil then
+		if Now < Fight.RecoveryGuardUntil then
+			return
+		end
+		local CounterStarted = CombatTurnService:TryParryCounter(Fighter, Character, AttackRange)
+		if CounterStarted ~= nil then
+			if CounterStarted then
+				NextAttack = Now + WeaponAttackInterval
+			end
+			return
+		end
+		if Now < NextAttack then
 			return
 		end
 
@@ -462,7 +474,7 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			end
 		end
 		if TryWeaponAction(Fighter, Character, Distance) then
-			NextAttack = Now + 1.35
+			NextAttack = Now + WeaponAttackInterval
 		end
 	end)
 end
@@ -654,6 +666,7 @@ function YagyuTrainingService.KnitInit()
 	AIService = Knit.GetService("AIService")
 	AlertService = Knit.GetService("AlertService")
 	CharacterService = Knit.GetService("CharacterService")
+	CombatTurnService = Knit.GetService("CombatTurnService")
 	DamageService = Knit.GetService("DamageService")
 	DataService = Knit.GetService("DataService")
 	DebounceService = Knit.GetService("DebounceService")

@@ -204,8 +204,8 @@ function Quest.Finish(Player: Player): (boolean, string?)
 		return false
 	end
 
-	local Loan = State.LoanId and InventoryService:GetRawPlayerStack(Player, State.LoanId)
-	if Loan and Loan.Name == Pickaxe and Loan.QuestLoan then
+	local Loan = InventoryService:GetQuestLoanStack(Player, Pickaxe, State.LoanId)
+	if Loan then
 		Loan.QuestLoan = nil
 		InventoryService:UpdateUI(Player, true)
 	else
@@ -226,15 +226,17 @@ end
 
 function Quest.OnRemove(Player: Player, State: QuestState)
 	MiningPlayers[Player] = nil
-	local LoanId = State.LoanId
-	local Loan = LoanId and InventoryService:GetRawPlayerStack(Player, LoanId)
-	if Loan and Loan.Name == Pickaxe and Loan.QuestLoan then
-		InventoryService:RemoveItemFromPlayer(Player, Pickaxe, 1, false, LoanId)
+	local Data = DataService:GetData(Player)
+	local Completed = Data ~= nil and Data.NPCs.KotetsuMiningComplete == true
+	if not Completed then
+		local Loan = InventoryService:GetQuestLoanStack(Player, Pickaxe, State.LoanId)
+		if Loan then
+			InventoryService:RemoveItemFromPlayer(Player, Pickaxe, 1, false, Loan.Id)
+		end
 	end
 
 	if State.Collected ~= nil or State.Mined ~= nil then
-		local Data = DataService:GetData(Player)
-		ObjectiveService:ClearObjective(Player, QuestName, Data ~= nil and Data.NPCs.KotetsuMiningComplete == true)
+		ObjectiveService:ClearObjective(Player, QuestName, Completed)
 		QuestService:PublishStory(Player, nil)
 	end
 end

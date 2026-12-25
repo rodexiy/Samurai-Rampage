@@ -30,11 +30,13 @@ type Engagement = {
 	Pressure: string,
 }
 type Turn = { Preparing: boolean, HeldUntil: number, Connections: { RBXScriptConnection } }
+type ParryCounter = { Defender: Model, ReadyAt: number, ExpiresAt: number }
 type Ticket = {
 	Engaged: { [Model]: Engagement },
 	Turns: { [Model]: Turn },
 	NextAt: number,
 	Last: Model?,
+	ParryCounter: ParryCounter?,
 	-- From 0, calm, to 1, the fastest pace.
 	Heat: number,
 	Pressure: string,
@@ -43,7 +45,7 @@ type Ticket = {
 	Watched: boolean,
 }
 type Stun = { Attacker: Model, Until: number }
-type CombatConfig = { AttackDistance: number, Pressure: string? }
+type CombatConfig = { AttackDistance: number, Pressure: string?, ContinuousAttacks: boolean? }
 
 -- Someone farther than this from the player, or not heard from for this long, is not in the group.
 local EngageDistance = 20
@@ -76,6 +78,8 @@ local HitPause = NumberRange.new(1.1, 1.5)
 local DeflectedPause = NumberRange.new(0.85, 1.05)
 local ParryPause = NumberRange.new(0.1, 1)
 local RecoverPause = 0.8
+local ParryCounterDelay = 0.5
+local ParryCounterWindow = 0.9
 
 -- A turn that somehow never ended is taken back after this long.
 local MaxHoldSeconds = 4
@@ -97,6 +101,8 @@ local Rolls = Random.new()
 
 local DamageService
 local HitService
+local NpcPathService
+local WeaponService
 
 local function HasAny(Character: Model, Attributes: { string }): boolean
 	for _, Attribute in Attributes do
@@ -447,6 +453,43 @@ local function RunTurn(Ticket: Ticket, Character: Model, Player: Player, Ready: 
 	Settle(Ticket, Character)
 end
 
+-- Nil means no counter is pending. False leaves the opportunity open until the defender can swing.
+function CombatTurnService:TryParryCounter(Character: Model, Target: Model, AttackDistance: number): boolean?
+	local Ticket = Tickets[Target]
+	local Counter = Ticket and Ticket.ParryCounter
+	if not Ticket or not Counter then
+		return nil
+	end
+
+	local Now = os.clock()
+	if Now >= Counter.ExpiresAt or Counter.Defender:GetAttribute("Died")
+		or not Counter.Defender:IsDescendantOf(workspace) then
+		Ticket.ParryCounter = nil
+		return nil
+	end
+	if Counter.Defender ~= Character then
+		return nil
+	end
+
+	local Player = Players:GetPlayerFromCharacter(Target)
+	if not Player or Target:GetAttribute("Downed") or not DamageService:CanDamage(Target, Character) then
+		Ticket.ParryCounter = nil
+		return nil
+	end
+	if Now < Counter.ReadyAt or GetDistance(Character, Target) > AttackDistance
+		or HasAny(Target, HelplessAttributes) or HasAny(Character, StrikingAttributes)
+		or not Validate:CanAttack(Character) or CountTurns(Ticket) > 0
+		or NpcPathService:GetObstruction(Character, Target:GetPivot().Position) then
+		return false
+	end
+
+	Ticket.ParryCounter = nil
+	RunTurn(Ticket, Character, Player, true, RollGap(Ticket, CountEngaged(Ticket, Target)), function()
+		WeaponService:WeaponInput(Character, "Attack", { RootCFrame = Character:GetPivot() })
+	end)
+	return HasAny(Character, StrikingAttributes)
+end
+
 -- Runs Strike if it is Character's turn on Target. Config is the AI's own: how far its blows get and which
 -- kind of pressure it puts on. Runners call it on every tick while they fight, in a thread of its own, as
 -- Strike may yield.
@@ -470,6 +513,15 @@ function CombatTurnService:Take(Character: Model, Target: Model, Config: CombatC
 	UpdateRoles(Ticket)
 	WatchFight(Ticket, Target)
 
+	if self:TryParryCounter(Character, Target, Config.AttackDistance) ~= nil then
+		return
+	end
+	if Config.ContinuousAttacks then
+		if Ready then
+			RunTurn(Ticket, Character, Player, true, 0, Strike)
+		end
+		return
+	end
 	if Count > 1 and not CanTakeTurn(Ticket, Character, Target, Engagement) then
 		return
 	end
@@ -562,10 +614,14 @@ local function OnStrikeResolved(Target: Model, Attacker: Model, Result: string)
 	end
 end
 
-local function OnHitResolved(Character: Model, Attacker: Model, Result: string)
+local function OnHitResolved(Character: Model, Attacker: Model, Result: string, Data: { Ranged: boolean?, By: string? })
 	if Attacker:GetAttribute("IsAI") then
 		OnStrikeResolved(Character, Attacker, Result)
 		if Result == "Hit" then
+			local Ticket = Tickets[Character]
+			if Ticket then
+				Ticket.ParryCounter = nil
+			end
 			Pause(Character, HitPause)
 		elseif Result == "Deflect" then
 			Pause(Character, ParryPause)
@@ -574,6 +630,15 @@ local function OnHitResolved(Character: Model, Attacker: Model, Result: string)
 	end
 
 	if Result == "Deflect" then
+		if Character:GetAttribute("IsAI") and Players:GetPlayerFromCharacter(Attacker)
+			and not Data.Ranged and Data.By ~= "Kick" and not Character:GetAttribute("IntroTutorialProtected") then
+			local Now = os.clock()
+			GetTicket(Attacker).ParryCounter = {
+				Defender = Character,
+				ReadyAt = Now + ParryCounterDelay,
+				ExpiresAt = Now + ParryCounterWindow,
+			}
+		end
 		Pause(Attacker, DeflectedPause)
 	end
 	Provoke(Attacker, Character)
@@ -593,6 +658,8 @@ end
 function CombatTurnService.KnitInit()
 	DamageService = Knit.GetService("DamageService")
 	HitService = Knit.GetService("HitService")
+	NpcPathService = Knit.GetService("NpcPathService")
+	WeaponService = Knit.GetService("WeaponService")
 end
 
 function CombatTurnService.KnitStart()

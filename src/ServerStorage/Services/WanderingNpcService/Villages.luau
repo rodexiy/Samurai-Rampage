@@ -34,13 +34,13 @@ local Villages: { [string]: Village } = {
 	MibuVillage = {
 		DisplayName = "Mibu",
 		Villagers = {
-			MaxNpcs = 24,
+			MaxNpcs = 16,
 			Mobs = { "KaisoraVillager" },
 			Config = "KaisoraVillager",
 			Runner = "Villager",
 		},
 		Ronins = {
-			MaxNpcs = 6,
+			MaxNpcs = 4,
 			Mobs = { "KaisoraVillager" },
 			Config = "VillageRonin",
 			Runner = "Guard",
@@ -48,8 +48,8 @@ local Villages: { [string]: Village } = {
 		},
 		Guards = {
 			PostsFolder = "GuardsPosts",
-			EmptyPosts = 3,
-			Patrollers = 5,
+			EmptyPosts = 9,
+			Patrollers = 3,
 			Mobs = { "KaisoraVillager" },
 			Config = "Guard",
 			Runner = "Guard",

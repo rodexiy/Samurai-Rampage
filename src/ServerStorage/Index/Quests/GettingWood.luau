@@ -144,12 +144,11 @@ end
 
 function Quest.Deliver(Player: Player): boolean
 	local State = GetState(Player)
-	local LoanId = State and State.LoanId
 	if not State or Quest.GetDialogStep(Player) ~= "Deliver" then
 		return false
 	end
 
-	local Loan = LoanId and InventoryService:GetRawPlayerStack(Player, LoanId)
+	local Loan = InventoryService:GetQuestLoanStack(Player, Axe, State.LoanId)
 	if not Loan and not Quest.HasAxe(Player) then
 		local Added = InventoryService:GiveItemToPlayer(Player, ItemService:CreateItem(Axe, 1))
 		if Added == 0 then
@@ -179,11 +178,10 @@ function Quest.Deliver(Player: Player): boolean
 end
 
 function Quest.OnRemove(Player: Player, State: QuestState)
-	local LoanId = State.LoanId
-	if LoanId and not State.Completed then
-		local Loan = InventoryService:GetRawPlayerStack(Player, LoanId)
-		if Loan and Loan.QuestLoan then
-			InventoryService:RemoveItemFromPlayer(Player, Axe, 1, false, LoanId)
+	if not State.Completed then
+		local Loan = InventoryService:GetQuestLoanStack(Player, Axe, State.LoanId)
+		if Loan then
+			InventoryService:RemoveItemFromPlayer(Player, Axe, 1, false, Loan.Id)
 		end
 	end
 

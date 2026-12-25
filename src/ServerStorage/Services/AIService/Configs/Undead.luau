@@ -2,12 +2,13 @@ return {
 	Lifes = {
 		["1"] = {
 			AttackDistance = 6,
-			TargetOffset = 4,
+			TargetOffset = 3,
+			ContinuousAttacks = true,
 			DetectionDistance = 25,
 			MaintainDistance = 45,
 			RunDistance = 10,
 
-			MaxDistanceFromSpawn = 50,
+			MaxDistanceFromSpawn = 120,
 
 			ActionDistance = 11,
 			ActionChance = 0,

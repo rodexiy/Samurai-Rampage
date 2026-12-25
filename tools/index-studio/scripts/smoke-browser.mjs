@@ -168,7 +168,7 @@ try {
   assert(colorMutation.saveEnabled, "Alterar a cor deveria habilitar o salvamento.");
   nested.close();
 
-  const rarity = await openPage("http://127.0.0.1:4317/?file=replicated%2FItems%2FEquipable%2FLegs%2FSamuraiLegplate.luau");
+  const rarity = await openPage("http://127.0.0.1:4317/?file=replicated%2FItems%2FEquipable%2FLegs%2FCrimsonArmorLegplate.luau");
   const rarityState = await rarity.evaluate(`(() => ({
     rarityEditors: document.querySelectorAll('.rarity-editor').length,
     presets: document.querySelectorAll('.preset-chip').length,
@@ -178,7 +178,7 @@ try {
   assert(rarityState.rarityEditors === 1, "O campo Rarity não recebeu o seletor colorido.");
   assert(rarityState.presets >= 4, "Os campos prontos de item não foram exibidos.");
   assert(rarityState.openFolders.length === 3, `Abrir um item deveria expandir só seus 3 ancestrais, não ${rarityState.openFolders.length} pastas.`);
-  assert(rarityState.openFolders.every(folder => "replicated/Items/Equipable/Legs/SamuraiLegplate.luau".startsWith(folder)), "Uma pasta fora do caminho do item foi expandida.");
+  assert(rarityState.openFolders.every(folder => "replicated/Items/Equipable/Legs/CrimsonArmorLegplate.luau".startsWith(folder)), "Uma pasta fora do caminho do item foi expandida.");
   assert(rarityState.saveDisabled, "Salvar deve iniciar desabilitado sem mudanças.");
   const rarityMutation = await rarity.evaluate(`(async () => {
     const select = document.querySelector('.rarity-select');

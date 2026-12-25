@@ -96,8 +96,8 @@ return function(Inventory: any, Grid: any, Context: any, Player: any): string
 	Check(Inventory:GiveItemToPlayer(Player, { Name = "BasicKatana", Stack = 1 }) == 0 and #Context.Data.Inventory == Count, "Delivery must reject items when neither orientation fits")
 
 	Reset(Rectangle(2, 2, 2, 2))
-	Check(Inventory:GiveItemToPlayer(Player, { Name = "SamuraiHelmet", Stack = 1 }) == 1, "Square items should still fit normally")
-	Check(not Position("SamuraiHelmet").Rotated, "Square items should keep their normal orientation")
+	Check(Inventory:GiveItemToPlayer(Player, { Name = "CrimsonArmorHelmet", Stack = 1 }) == 1, "Square items should still fit normally")
+	Check(not Position("CrimsonArmorHelmet").Rotated, "Square items should keep their normal orientation")
 
 	return tostring(Checks) .. " automatic item delivery rotation checks passed"
 end

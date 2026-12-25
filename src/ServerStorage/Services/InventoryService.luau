@@ -126,6 +126,26 @@ function InventoryService:GetRawPlayerStack(Player: Player, Id: string): ItemDat
 	return Data and InventoryStacks.Find(Data.Inventory, Id)
 end
 
+function InventoryService:GetQuestLoanStack(Player: Player, ItemName: string, LoanId: string?): ItemData?
+	local Data = InventoryStackService:GetData(Player)
+	if not Data then
+		return nil
+	end
+
+	local Loan = LoanId and InventoryStacks.Find(Data.Inventory, LoanId)
+	if Loan and Loan.Name == ItemName and Loan.QuestLoan then
+		return Loan
+	end
+
+	-- Older quest state may be missing the current stack ID.
+	for _, Item in Data.Inventory do
+		if Item.Name == ItemName and Item.QuestLoan then
+			return Item
+		end
+	end
+	return nil
+end
+
 function InventoryService:GetPlayerStack(Player: Player, Id: string): ItemData?
 	local Raw = self:GetRawPlayerStack(Player, Id)
 	return Raw and ItemService:ImplementData(Raw)

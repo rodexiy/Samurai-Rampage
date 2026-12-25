@@ -13,10 +13,8 @@ return {
             DetectionDistanceFromSpawn = 45,
             MaxDistanceFromSpawn = 100,
             ActionDistance = 10,
-            ActionChance = 10,
-            DeflectChance = 10,
-            MeleeParryChance = 12,
-            MeleeParryCooldown = 3,
+            ActionChance = 50,
+            DeflectChance = 30,
             KickChance = 10,
             Actions = {}
         }

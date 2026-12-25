@@ -1,5 +1,6 @@
 return {
 	ModelScale = 1.4,
+	OutgoingDamageMultiplier = 0.8, -- Optional multiplier for direct damage.
 
 	Lifes = {
 		["2"] = {

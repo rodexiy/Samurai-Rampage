@@ -21,8 +21,8 @@ local OSTRegions = ReplicatedStorage:FindFirstChild("OSTRegions")
 local SoundPackage = SoundService:WaitForChild("SoundServicePackage")
 local Ambiences = SoundPackage:WaitForChild("Ambience")
 local OSTFolder = SoundPackage:WaitForChild("OST")
+local MusicGroup = SoundService:WaitForChild("Music") :: SoundGroup
 
-local PlayingAmbiences = {}
 local Tweens = {}
 local OSTTweens = {}
 local AmbienceTweens = {}
@@ -31,14 +31,13 @@ local InNamedRegions = {}
 local FadeTime = 10
 local OSTWaitTime = { 20, 45 }
 local CombatCrossfade = 1
+local DefaultOSTRegion = "Forest"
 
-local CurrentRegion
-local CurrentOST
-local CurrentCombatOST
-local CurrentAmbience
-local CombatActive = false
-local StopOST = false
-local MusicActive = false
+local CurrentRegion: string?
+local CurrentOST: Sound?
+local CurrentCombatOST: Sound?
+local NextOST: thread?
+local CombatActive = Player:GetAttribute("InCombat") == true
 
 local function DebugPrint(...)
 	if DEBUG_MODE then
@@ -52,7 +51,7 @@ local function IsOSTEnabled(): boolean
 		and (not Character or Character:GetAttribute("EgoActive") ~= true)
 end
 
-local function FadeSound(sound, targetVolume, duration, tweenTable)
+local function FadeSound(sound: Sound?, targetVolume: number, duration: number, tweenTable: { [Sound]: Tween }): Tween?
 	if not sound then
 		return
 	end
@@ -62,46 +61,50 @@ local function FadeSound(sound, targetVolume, duration, tweenTable)
 	local tween = TweenService:Create(sound, TweenInfo.new(duration), { Volume = targetVolume })
 	tweenTable[sound] = tween
 	tween:Play()
+	return tween
 end
 
-local function StopSound(sound, fade)
+local function StopSound(sound: Sound?, fade: number?)
 	if not sound then
 		return
 	end
 	local duration = fade or FadeTime
-	FadeSound(sound, 0, duration, OSTTweens)
+	local tween = FadeSound(sound, 0, duration, OSTTweens)
 	DebugPrint("[SOUND] Stopping:", sound.Name)
 	task.delay(duration, function()
-		if sound and sound.IsPlaying then
-			sound:Stop()
+		if OSTTweens[sound] == tween then
+			OSTTweens[sound] = nil
+			sound:Destroy()
 		end
 	end)
 end
 
-local function PauseSound(sound, fade)
+local function PauseSound(sound: Sound?, fade: number?)
 	if not sound then
 		return
 	end
 	local duration = fade or FadeTime
 	DebugPrint("[SOUND] Pausing:", sound.Name)
-	FadeSound(sound, 0, duration, OSTTweens)
+	local tween = FadeSound(sound, 0, duration, OSTTweens)
 	task.delay(duration, function()
-		if sound and sound.IsPlaying then
+		if OSTTweens[sound] == tween and sound.IsPlaying then
 			sound:Pause()
 		end
 	end)
 end
 
-local function ResumeSound(sound, fade)
+local function ResumeSound(sound: Sound?, fade: number?)
 	if not sound or not IsOSTEnabled() then
 		return
 	end
 	DebugPrint("[SOUND] Resuming:", sound.Name)
-	sound:Play()
+	if not sound.IsPlaying then
+		sound:Resume()
+	end
 	FadeSound(sound, sound:GetAttribute("DefaultVolume") or 0.8, fade or FadeTime, OSTTweens)
 end
 
-local function PlaySound(sound)
+local function PlaySound(sound: Sound?)
 	if not sound or not IsOSTEnabled() then
 		return
 	end
@@ -110,7 +113,6 @@ local function PlaySound(sound)
 	sound.Looped = false
 	sound.Volume = 0
 	sound:Play()
-	MusicActive = true
 	FadeSound(sound, sound:GetAttribute("DefaultVolume") or 0.8, FadeTime, OSTTweens)
 end
 
@@ -129,19 +131,17 @@ local function FadeAmbienceOut()
 			end)
 		end
 	end
-
-	CurrentAmbience = nil
 end
 
-local function FadeAmbienceIn(regionName)
-	if CombatActive or MusicActive then
+local function FadeAmbienceIn(regionName: string?)
+	if CombatActive or CurrentOST then
 		return
 	end
-	if not CurrentRegion or CurrentRegion ~= regionName then
+	if not regionName or CurrentRegion ~= regionName then
 		return
 	end
 	local amb = Ambiences:FindFirstChild(regionName)
-	if not amb then
+	if not amb or not amb:IsA("Sound") then
 		return
 	end
 	if not amb.IsPlaying then
@@ -150,128 +150,162 @@ local function FadeAmbienceIn(regionName)
 		amb:Play()
 	end
 	FadeSound(amb, amb:GetAttribute("DefaultVolume") or 0.5, FadeTime, AmbienceTweens)
-	CurrentAmbience = amb
 end
 
-local function RegionOSTLoop(regionName)
-	if StopOST or not IsOSTEnabled() then
-		return
+local function FindPlaylist(name: string?): Instance?
+	local folder = name and OSTFolder:FindFirstChild(name)
+	return if folder and folder:FindFirstChildWhichIsA("Sound") then folder else nil
+end
+
+local function RegionPlaylist(): Instance?
+	return FindPlaylist(CurrentRegion) or FindPlaylist(DefaultOSTRegion)
+end
+
+local function CombatPlaylist(): Instance?
+	return FindPlaylist(CurrentRegion and CurrentRegion .. "_Combat") or FindPlaylist("DefaultCombat")
+end
+
+local function CloneTrack(playlist: Instance?): Sound?
+	if not playlist then
+		return nil
 	end
-	local RegionFolder = OSTFolder:FindFirstChild(regionName)
-	if not RegionFolder or #RegionFolder:GetChildren() == 0 then
-		FadeAmbienceIn(regionName)
-		return
+
+	local tracks: { Sound } = {}
+	for _, child in playlist:GetChildren() do
+		if child:IsA("Sound") then
+			table.insert(tracks, child)
+		end
+	end
+	if #tracks == 0 then
+		return nil
 	end
 
-	while CurrentRegion == regionName and not CombatActive do
-		if not IsOSTEnabled() then
-			break
-		end
+	local track = tracks[math.random(1, #tracks)]:Clone()
+	track.SoundGroup = track.SoundGroup or MusicGroup
+	return track
+end
 
-		local song = RegionFolder:GetChildren()[math.random(1, #RegionFolder:GetChildren())]
-		if not song then
-			break
-		end
-
-		DebugPrint("[OST] Starting OST for region:", regionName, "→", song.Name)
-
-		FadeAmbienceOut()
-		CurrentOST = song:Clone()
-		CurrentOST.Parent = SoundService
-		PlaySound(CurrentOST)
-
-		local ended = false
-		CurrentOST.Ended:Connect(function()
-			DebugPrint("[OST] Ended:", CurrentOST.Name)
-			ended = true
-		end)
-
-		repeat
-			task.wait(1)
-		until ended or CombatActive or StopOST or CurrentRegion ~= regionName
-
-		if ended and not CombatActive then
-			DebugPrint("[OST] Finished playing, restoring ambience for:", regionName)
-			StopSound(CurrentOST)
-			MusicActive = false
-			FadeAmbienceIn(regionName)
-			task.wait(math.random(OSTWaitTime[1], OSTWaitTime[2]))
-		end
-
-		if CombatActive or StopOST or CurrentRegion ~= regionName then
-			DebugPrint("[OST] Loop stopped due to combat/region change.")
-			break
-		end
+local function CancelNextOST()
+	if NextOST then
+		task.cancel(NextOST)
+		NextOST = nil
 	end
 end
 
-local function PlayCombatMusic(regionName)
-	if not IsOSTEnabled() then
-		FadeAmbienceIn(regionName)
+local function StopRegionMusic()
+	CancelNextOST()
+	local track = CurrentOST
+	CurrentOST = nil
+	StopSound(track, CombatCrossfade)
+end
+
+local function PlayRegionMusic()
+	if CurrentOST or NextOST or CombatActive or not IsOSTEnabled() then
 		return
 	end
 
-	DebugPrint("[COMBAT] Combat music triggered in:", regionName)
+	local track = CloneTrack(RegionPlaylist())
+	if not track then
+		FadeAmbienceIn(CurrentRegion)
+		return
+	end
+
+	CurrentOST = track
+	track.Parent = SoundService
+	track.Ended:Once(function()
+		if CurrentOST ~= track then
+			return
+		end
+
+		CurrentOST = nil
+		OSTTweens[track] = nil
+		track:Destroy()
+		FadeAmbienceIn(CurrentRegion)
+
+		if not CombatActive and IsOSTEnabled() then
+			NextOST = task.delay(math.random(OSTWaitTime[1], OSTWaitTime[2]), function()
+				NextOST = nil
+				PlayRegionMusic()
+			end)
+		end
+	end)
+
 	FadeAmbienceOut()
-	if CurrentOST then
-		PauseSound(CurrentOST, CombatCrossfade)
-	end
-	if CurrentCombatOST then
-		StopSound(CurrentCombatOST, 0.2)
-	end
+	PlaySound(track)
+end
 
-	local combatFolder = OSTFolder:FindFirstChild(regionName .. "_Combat") or OSTFolder:FindFirstChild("DefaultCombat")
-	if not combatFolder or #combatFolder:GetChildren() == 0 then
+local function PlayCombatMusic()
+	if CurrentCombatOST then
 		return
 	end
 
-	local song = combatFolder:GetChildren()[math.random(1, #combatFolder:GetChildren())]
-	DebugPrint("[COMBAT] Playing combat track:", song.Name)
-	CurrentCombatOST = song:Clone()
-	CurrentCombatOST:SetAttribute("CombatMusic", true)
-	CurrentCombatOST.Parent = SoundService
-	CurrentCombatOST.Volume = 0
-	CurrentCombatOST:Play()
-	MusicActive = true
-	FadeSound(CurrentCombatOST, CurrentCombatOST:GetAttribute("DefaultVolume") or 0.8, CombatCrossfade, OSTTweens)
+	local track = CloneTrack(CombatPlaylist())
+	if not track then
+		return
+	end
+
+	FadeAmbienceOut()
+	PauseSound(CurrentOST, CombatCrossfade)
+	CurrentCombatOST = track
+	track:SetAttribute("CombatMusic", true)
+	track.Volume = 0
+	track.Parent = SoundService
+	track:Play()
+	FadeSound(track, track:GetAttribute("DefaultVolume") or 0.8, CombatCrossfade, OSTTweens)
 end
 
 local function StopCombatMusic()
-	if not CurrentCombatOST then
-		if CurrentRegion then
-			FadeAmbienceIn(CurrentRegion)
-		end
+	local track = CurrentCombatOST
+	CurrentCombatOST = nil
+	StopSound(track, CombatCrossfade)
+end
+
+local function UpdateOST()
+	if not IsOSTEnabled() then
+		StopRegionMusic()
+		StopCombatMusic()
+		FadeAmbienceIn(CurrentRegion)
+	elseif CombatActive then
+		CancelNextOST()
+		PlayCombatMusic()
+	else
+		PlayRegionMusic()
+	end
+end
+
+local function SetOSTRegion(name: string?)
+	if CurrentRegion == name then
 		return
 	end
-	DebugPrint("[COMBAT] Combat ended, fading out:", CurrentCombatOST.Name)
-	StopSound(CurrentCombatOST, CombatCrossfade)
-	task.delay(CombatCrossfade, function()
-		if not CombatActive and CurrentOST then
-			DebugPrint("[COMBAT] Resuming previous OST:", CurrentOST.Name)
-			ResumeSound(CurrentOST, CombatCrossfade)
-		elseif not CombatActive and not CurrentOST and CurrentRegion and IsOSTEnabled() then
-			DebugPrint("[COMBAT] No OST, resuming Region OST loop.")
-			task.defer(RegionOSTLoop, CurrentRegion)
-		else
-			DebugPrint("[COMBAT] No OST to resume, restoring ambience.")
-			FadeAmbienceIn(CurrentRegion)
-		end
-	end)
+
+	local previousPlaylist = RegionPlaylist()
+	local previousCombatPlaylist = CombatPlaylist()
+	CurrentRegion = name
+
+	if previousPlaylist ~= RegionPlaylist() then
+		StopRegionMusic()
+	end
+	if previousCombatPlaylist ~= CombatPlaylist() then
+		StopCombatMusic()
+	end
+
+	FadeAmbienceOut()
+	UpdateOST()
 end
 
 Player:GetAttributeChangedSignal("InCombat"):Connect(function()
-	local inCombat = Player:GetAttribute("InCombat")
-
-	if inCombat and not CombatActive then
-		DebugPrint("[COMBAT] Player entered combat.")
-		CombatActive = true
-		FadeAmbienceOut()
-		PlayCombatMusic(CurrentRegion or "Default")
-	elseif not inCombat and CombatActive then
-		DebugPrint("[COMBAT] Player left combat.")
-		CombatActive = false
-		StopCombatMusic()
+	local inCombat = Player:GetAttribute("InCombat") == true
+	if CombatActive == inCombat then
+		return
 	end
+
+	CombatActive = inCombat
+	if not inCombat then
+		StopCombatMusic()
+		ResumeSound(CurrentOST, CombatCrossfade)
+	end
+
+	UpdateOST()
 end)
 
 for _, Ambience in Ambiences:GetChildren() do
@@ -293,7 +327,6 @@ if SoundRegions then
 		Zone.localPlayerEntered:Connect(function()
 			DebugPrint("[ZONE] Entered sound region:", Container.Name)
 			local Sound = Ambiences:FindFirstChild(Container.Name, true)
-			table.insert(PlayingAmbiences, Sound)
 			if not Sound then
 				return
 			end
@@ -369,51 +402,29 @@ end
 
 if OSTRegions then
 	OSTRegions.Parent = workspace
+	local InOSTRegions: { Instance } = {}
+	local function UpdateOSTRegion()
+		local region = InOSTRegions[#InOSTRegions]
+		SetOSTRegion(region and region.Name)
+	end
+
 	for _, Container in OSTRegions:GetChildren() do
 		local Zone = ZoneLibrary.new(Container)
 		Zone:relocate()
 
 		Zone.localPlayerEntered:Connect(function()
-			if CurrentRegion == Container.Name then
-				return
+			if not table.find(InOSTRegions, Container) then
+				table.insert(InOSTRegions, Container)
 			end
-			DebugPrint("[OST] Entered OST region:", Container.Name)
-
-			StopOST = true
-			if CurrentOST then
-				StopSound(CurrentOST, 1)
-				CurrentOST = nil
-			end
-			if CurrentCombatOST then
-				StopSound(CurrentCombatOST, 1)
-				CurrentCombatOST = nil
-			end
-			FadeAmbienceOut()
-			StopOST = false
-			CurrentRegion = Container.Name
-			if IsOSTEnabled() then
-				task.defer(RegionOSTLoop, CurrentRegion)
-			else
-				FadeAmbienceIn(CurrentRegion)
-			end
+			task.defer(UpdateOSTRegion)
 		end)
 
 		Zone.localPlayerExited:Connect(function()
-			if CurrentRegion ~= Container.Name then
-				return
+			local index = table.find(InOSTRegions, Container)
+			if index then
+				table.remove(InOSTRegions, index)
+				task.defer(UpdateOSTRegion)
 			end
-			DebugPrint("[OST] Exited OST region:", Container.Name)
-			StopOST = true
-			if CurrentOST then
-				StopSound(CurrentOST, 1)
-				CurrentOST = nil
-			end
-			if CurrentCombatOST then
-				StopSound(CurrentCombatOST, 1)
-				CurrentCombatOST = nil
-			end
-			FadeAmbienceOut()
-			CurrentRegion = nil
 		end)
 	end
 end
@@ -426,33 +437,6 @@ end
 
 Player:GetAttributeChangedSignal("Ambience"):Connect(UpdateAmbienceGroup)
 Player:GetAttributeChangedSignal("AmbienceVolume"):Connect(UpdateAmbienceGroup)
-
-local function UpdateOST()
-	if IsOSTEnabled() then
-		StopOST = false
-		if CombatActive and not CurrentCombatOST then
-			PlayCombatMusic(CurrentRegion or "Default")
-		elseif CurrentRegion and not CombatActive and not CurrentOST then
-			task.defer(RegionOSTLoop, CurrentRegion)
-		elseif CurrentRegion and not CombatActive then
-			FadeAmbienceIn(CurrentRegion)
-		end
-	else
-		StopOST = true
-		if CurrentOST then
-			StopSound(CurrentOST, 1)
-			CurrentOST = nil
-		end
-		if CurrentCombatOST then
-			StopSound(CurrentCombatOST, 1)
-			CurrentCombatOST = nil
-		end
-		MusicActive = false
-		if CurrentRegion then
-			FadeAmbienceIn(CurrentRegion)
-		end
-	end
-end
 
 Player:GetAttributeChangedSignal("OST"):Connect(UpdateOST)
 

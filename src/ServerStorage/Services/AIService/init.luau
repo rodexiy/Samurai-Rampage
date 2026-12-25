@@ -85,7 +85,7 @@ function AIService:PrepareMob(Character: Model)
 	HitboxDetected.Parent = Character
 end
 
-function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, Job: string?)
+function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string | { [string]: any }, Job: string?)
 	if not Character then
 		return
 	end
@@ -115,6 +115,12 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string, J
 		Health.Enabled = true
 	end
 	local Config = if typeof(AIConfig) == "string" then require(Config) else Config
+
+	local OutgoingDamageMultiplier = Config.OutgoingDamageMultiplier
+	if typeof(OutgoingDamageMultiplier) == "number" and OutgoingDamageMultiplier >= 0
+		and OutgoingDamageMultiplier < math.huge then
+		Character:SetAttribute("OutgoingDamageMultiplier", OutgoingDamageMultiplier)
+	end
 
 	local TotalLifes = 0
 	for _, Life in Config.Lifes do

@@ -53,7 +53,7 @@ return function(Controller: any, Main: ScreenGui, Context: any): string
 	end
 
 	local Calls = Context.GetInventoryCalls
-	Controller:Select(Content.SamuraiHelmet, Context.Items.SamuraiHelmet)
+	Controller:Select(Content.CrimsonArmorHelmet, Context.Items.CrimsonArmorHelmet)
 	Scroll.CanvasPosition = Vector2.new(0, 50)
 	Settle()
 	local ScrollPosition = Scroll.CanvasPosition

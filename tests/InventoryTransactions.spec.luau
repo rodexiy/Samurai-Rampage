@@ -32,11 +32,11 @@ return function(GridService: any, InventoryService: any, Context: any, Player: a
 	Check(not InventoryService:EquipEquipmentSlot(Player, "Head", "OniMask"), "Wrong equipment slot must reject item")
 	Check(not InventoryService:EquipEquipmentSlot(Player, "Face", "UnknownMask"), "Unowned item must be rejected")
 
-	Reset({"SamuraiHelmet", "StrawHat", "IronOre", "WoodLog", "Coal", "Stone"}, {Head = "StrawHat"}, 4, 2)
-	local Origin = GridService:GetLayout(Player).Positions.SamuraiHelmet
-	Check(InventoryService:EquipEquipmentSlot(Player, "Head", "SamuraiHelmet"), "Full inventory must allow equal-size swap using the vacated footprint")
+	Reset({"CrimsonArmorHelmet", "StrawHat", "IronOre", "WoodLog", "Coal", "Stone"}, {Head = "StrawHat"}, 4, 2)
+	local Origin = GridService:GetLayout(Player).Positions.CrimsonArmorHelmet
+	Check(InventoryService:EquipEquipmentSlot(Player, "Head", "CrimsonArmorHelmet"), "Full inventory must allow equal-size swap using the vacated footprint")
 	local Swapped = GridService:GetLayout(Player)
-	Check(Context.Data.Equipped.Head == "SamuraiHelmet" and not Swapped.Positions.SamuraiHelmet, "Incoming equipment must leave backpack")
+	Check(Context.Data.Equipped.Head == "CrimsonArmorHelmet" and not Swapped.Positions.CrimsonArmorHelmet, "Incoming equipment must leave backpack")
 	Check(Swapped.Positions.StrawHat.Column == Origin.Column and Swapped.Positions.StrawHat.Row == Origin.Row, "Previous equipment must occupy the vacated footprint")
 	Check(not InventoryService:UnequipEquipmentSlot(Player, "Head", "StrawHat"), "Stale unequip must not remove replacement")
 
@@ -64,7 +64,7 @@ return function(GridService: any, InventoryService: any, Context: any, Player: a
 	Check(InventoryService:UnequipEquipmentSlot(Player, "Face", "OniMask"), "Unequipping must restore an item when space exists")
 	Check(GridService:GetLayout(Player).Positions.OniMask ~= nil, "Unequipped item must receive an authoritative position")
 
-	Reset({"SamuraiHelmet", "StrawHat", "IronOre", "WoodLog", "Coal", "Stone"}, {Head = "StrawHat"}, 4, 2)
+	Reset({"CrimsonArmorHelmet", "StrawHat", "IronOre", "WoodLog", "Coal", "Stone"}, {Head = "StrawHat"}, 4, 2)
 	Check(not GridService:CanAdd(Player, {Name = "HannyaMask", Stack = 1}), "New items must not expand a full backpack")
 	Check(GridService:CanAdd(Player, {Name = "IronOre", Stack = 1}), "Existing material stack must not require another footprint")
 	Check(InventoryService:GiveItemToPlayer(Player, {Name = "HannyaMask", Stack = 1}) == 0, "Full backpack must reject new item acquisition")
