@@ -46,7 +46,7 @@ local BUSY_TEXT_TRANSPARENCY = 0.6
 
 local InputGlyphController
 local Gui: ScreenGui
-local Holder: CanvasGroup
+local Holder: GuiObject
 local Box: Frame
 local NameLabel: TextLabel
 local LeaveButton: GuiButton
@@ -120,7 +120,12 @@ local function FadeTo(Info: TweenInfo, Transparency: number, Position: UDim2): T
 		Fade:Cancel()
 	end
 
-	local Tween = TweenService:Create(Holder, Info, { GroupTransparency = Transparency, Position = Position })
+	local Goals: { [string]: UDim2 | number } = { Position = Position }
+	if Holder:IsA("CanvasGroup") then
+		Goals.GroupTransparency = Transparency
+	end
+
+	local Tween = TweenService:Create(Holder, Info, Goals)
 	Fade = Tween
 	Tween:Play()
 	return Tween
@@ -136,7 +141,9 @@ function NpcTalkController:Show(Talk: Talk)
 	end
 
 	if not Gui.Enabled then
-		Holder.GroupTransparency = 1
+		if Holder:IsA("CanvasGroup") then
+			Holder.GroupTransparency = 1
+		end
 		Holder.Position = ShownPosition + UDim2.fromScale(0, SLIDE)
 		Gui.Enabled = true
 	end
@@ -184,7 +191,7 @@ end
 local function FindGui()
 	local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
 	Gui = PlayerGui:WaitForChild("NpcTalk") :: ScreenGui
-	Holder = Gui:WaitForChild("Holder") :: CanvasGroup
+	Holder = Gui:WaitForChild("Holder") :: GuiObject
 	Box = Holder:WaitForChild("Box") :: Frame
 	ShownPosition = Holder.Position
 	Gui.Enabled = false
