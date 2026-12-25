@@ -1,4 +1,5 @@
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -15,7 +16,7 @@ type Handle = {
 	Pieces: { Piece }, Samples: { Vector3 }, Reach: number,
 }
 type DragState = {
-	Handle: Handle, Direction: Vector3, Center: Vector3, Start: Vector2,
+	Input: InputObject, Handle: Handle, Direction: Vector3, Center: Vector3, Start: Vector2,
 	ScreenDirection: Vector2, PixelsPerStud: number, Coordinate: number?,
 	Radial: Vector3?, LastAngle: number, Angle: number,
 }
@@ -46,6 +47,7 @@ local LastLayout = ""
 local LastFrame: CFrame? = nil
 local Extents = { 0, 0, 0 }
 local Unit = MIN_UNIT
+local Pointer
 
 local function GetRay(Position: Vector2): Ray?
 	local Camera = workspace.CurrentCamera
@@ -232,7 +234,7 @@ function RealmGizmoController:Hide()
 	table.clear(Handles)
 end
 
-local function BeginDrag(Handle: Handle, Position: Vector2)
+local function BeginDrag(Handle: Handle, Position: Vector2, Input: InputObject)
 	local Ray = GetRay(Position)
 	if Drag or not Ray then
 		return
@@ -241,6 +243,7 @@ local function BeginDrag(Handle: Handle, Position: Vector2)
 	local Center = Frame.Position
 	local ScreenDirection = Project(Center + Direction) - Project(Center)
 	Drag = {
+		Input = Input,
 		Handle = Handle, Direction = Direction, Center = Center, Start = Position,
 		ScreenDirection = if ScreenDirection.Magnitude > 0.01 then ScreenDirection.Unit else Vector2.xAxis,
 		PixelsPerStud = math.max(ScreenDirection.Magnitude, 1),
@@ -299,6 +302,16 @@ end
 -- Clicks on a handle are sunk so the camera and other tools ignore them; anything else passes through.
 local function HandlePick(_Action: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	if State ~= Enum.UserInputState.Begin then
+		if Drag and Drag.Input == Input then
+			if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
+				EndDrag()
+			end
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end
+	if Drag or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox()
+		or (Pointer:IsGamepad() and Pointer:IsNavigatingUi()) then
 		return Enum.ContextActionResult.Pass
 	end
 	local Position = GetPosition(Input)
@@ -306,7 +319,7 @@ local function HandlePick(_Action: string, State: Enum.UserInputState, Input: In
 	if not Handle then
 		return Enum.ContextActionResult.Pass
 	end
-	BeginDrag(Handle, Position)
+	BeginDrag(Handle, Position, Input)
 
 	return Enum.ContextActionResult.Sink
 end
@@ -397,6 +410,10 @@ function RealmGizmoController:Render(Box: CFrame, Size: Vector3, NextDirections:
 	end
 end
 
+function RealmGizmoController.KnitInit()
+	Pointer = Knit.GetController("RealmPointerController")
+end
+
 function RealmGizmoController.KnitStart()
 	UserInputService.InputChanged:Connect(function(Input: InputObject)
 		if not Container then
@@ -404,21 +421,24 @@ function RealmGizmoController.KnitStart()
 		end
 		if Input.UserInputType == Enum.UserInputType.MouseMovement then
 			local Position = UserInputService:GetMouseLocation()
-			if Drag then
+			if Drag and Drag.Input.UserInputType == Enum.UserInputType.MouseButton1 then
 				UpdateDrag(Position)
 			else
 				SetHovered(Pick(Position))
 			end
-		elseif Input.UserInputType == Enum.UserInputType.Touch and Drag then
+		elseif Input.UserInputType == Enum.UserInputType.Touch and Drag and Drag.Input == Input then
 			UpdateDrag(Vector2.new(Input.Position.X, Input.Position.Y))
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
-		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+		if Drag and Drag.Input == Input then
 			EndDrag()
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(EndDrag)
+	UserInputService.TextBoxFocused:Connect(EndDrag)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(EndDrag)
+	GuiService.MenuOpened:Connect(EndDrag)
 end
 
 return RealmGizmoController

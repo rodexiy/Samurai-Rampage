@@ -43,8 +43,13 @@ return function(GridService: any, InventoryService: any, Context: any, Player: a
 	Reset({"BasicKatana", "OniMask", "IronOre"}, {}, 8, 6)
 	local Layout = GridService:GetLayout(Player)
 	Check(GridService:Move(Player, "BasicKatana", 6, 1, true, Layout.Revision), "Rotated katana must fit a 1 by 6 column")
+	local Stored = Context.Data.Backpack.Positions.BasicKatana
+	Check(Stored.Column == 6 and Stored.Row == 1 and Stored.Rotated and Stored.Width == nil and Stored.Height == nil, "Saving a move must only store coordinates and rotation")
+	Stored.Width, Stored.Height = 8, 8
 	Layout = GridService:GetLayout(Player)
 	Check(Layout.Positions.BasicKatana.Width == 1 and Layout.Positions.BasicKatana.Height == 6, "Server must compute rotated footprint")
+	Stored = Context.Data.Backpack.Positions.BasicKatana
+	Check(Stored.Width == nil and Stored.Height == nil, "Refreshing the layout must remove legacy dimensions")
 	local Revision = Layout.Revision
 	Check(not GridService:Move(Player, "OniMask", 6, 1, false, Revision), "Overlapping move must be rejected")
 	Check(not GridService:Move(Player, "BasicKatana", 4, 1, false, Revision), "Out-of-bounds move must be rejected")

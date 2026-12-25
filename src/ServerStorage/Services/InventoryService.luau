@@ -35,6 +35,7 @@ local InventoryStackService
 local FirstMission
 
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
+local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
 local InventoryKata = require(ReplicatedStorage.Shared.Utils.InventoryKata)
@@ -201,7 +202,7 @@ function InventoryService:ApplyPlannedAddition(
 		table.insert(PlayerData.Inventory, NewItem)
 	end
 	if #NewItems > 0 then
-		PlayerData.Backpack.Positions = Positions
+		PlayerData.Backpack.Positions = InventoryGrid.SavePositions(Positions)
 		PlayerData.Backpack.Revision += 1
 	end
 

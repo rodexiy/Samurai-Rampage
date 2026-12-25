@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ShrineOffering = {}
 
@@ -17,6 +18,11 @@ local Lessons = {
 
 local Menu, Tutorial, Editor, BuildMenu, Placement, TopBar, ActionWheel, Storage
 local Page = 1
+local EditorOpen = { { Label = "Open editor", Gamepad = { Enum.KeyCode.ButtonSelect }, Hold = true } }
+local EditorExit = { ControlBindings.Realm.Exit }
+local CatalogOpen = { ControlBindings.Realm.Catalog }
+local Meditate = { ControlBindings.Menus.ActionWheel }
+local Gamepad
 
 local TAG = "OfferingBasket"
 local BAG_SCALE = 0.6
@@ -78,7 +84,7 @@ local function MeditateHint(Leaving: boolean): string
 	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
 		return Prefix .. "tap Actions, then Meditate."
 	elseif UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		return Prefix .. "hold L1 / LB, pick Meditate, and release."
+		return Prefix .. "open Actions, pick Meditate, and release."
 	end
 
 	return Prefix .. "press Tab, then choose Meditate."
@@ -93,6 +99,9 @@ local function BuildLesson(): (string, GuiObject?)
 		return "Cancel the preview and pick Simple Chest.", nil
 	end
 
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not Gamepad:IsCatalogOpen() then
+		return "Open the build menu to find Simple Chest.", nil
+	end
 	local Button = BuildMenu:GetTutorialTarget(CHEST)
 	if Button and Button.Name == CHEST.Category then
 		return "Open Storage.", Button
@@ -190,6 +199,21 @@ function ShrineOffering.Update(State: { Stage: string })
 		Target = function(): GuiObject?
 			return Target
 		end,
+		Controls = function(): { ControlBindings.Binding }?
+			if UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+				return nil
+			end
+			if Stage == "Build" and not Editor:IsOpen() then
+				return EditorOpen
+			elseif Stage == "Build" and not Placement:IsActive() and not Gamepad:IsCatalogOpen() then
+				return CatalogOpen
+			elseif (Stage == "OpenChest" or Stage == "Leave") and Editor:IsOpen() then
+				return EditorExit
+			elseif Stage == "Meditate" and not ActionWheel:IsOpen() then
+				return Meditate
+			end
+			return nil
+		end,
 	})
 	Tutorial:Start(QUEST, Steps)
 end
@@ -203,6 +227,7 @@ function ShrineOffering.Init()
 	TopBar = Knit.GetController("TopBarController")
 	ActionWheel = Knit.GetController("ActionWheelController")
 	Storage = Knit.GetController("RealmStorageController")
+	Gamepad = Knit.GetController("RealmGamepadController")
 
 	ObserveBaskets()
 end

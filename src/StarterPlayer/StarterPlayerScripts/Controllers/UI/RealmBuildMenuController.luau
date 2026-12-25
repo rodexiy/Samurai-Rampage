@@ -10,7 +10,7 @@ local Items = require(ReplicatedStorage.Shared.Index.Items)
 
 local RealmBuildMenuController = Knit.CreateController({ Name = "RealmBuildMenuController" })
 local Player = Players.LocalPlayer
-local Editor, Placement, Deletion, Transform, History, Pointer, Reticle, ResourceController, InventoryService, AlertController
+local Editor, Placement, Deletion, Transform, History, Reticle, ResourceController, InventoryService, AlertController
 local LocalizationController
 local MenuController
 local Gui: ScreenGui
@@ -66,7 +66,7 @@ local function RenderTools()
 	if not Tools or not ToolsContent then
 		return
 	end
-	Tools.Visible = not Pointer:IsTouch()
+	Tools.Visible = true
 	for _, Tool in ToolsContent:GetChildren() do
 		if Tool:IsA("GuiButton") then
 			Tool.Visible = VISIBLE_TOOLS[Tool.Name] == true
@@ -467,7 +467,6 @@ function RealmBuildMenuController.KnitInit()
 	Deletion = Knit.GetController("RealmDeletionController")
 	Transform = Knit.GetController("RealmTransformController")
 	History = Knit.GetController("RealmHistoryController")
-	Pointer = Knit.GetController("RealmPointerController")
 	Reticle = Knit.GetController("RealmReticleController")
 	ResourceController = Knit.GetController("RealmResourceController")
 	InventoryService = Knit.GetService("InventoryService")

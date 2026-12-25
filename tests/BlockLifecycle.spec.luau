@@ -183,6 +183,8 @@ return function(Sources: { [string]: string }): string
 			} }
 			local Camera = { FieldOfView = 70 }
 			local Services = { Players = Players, ReplicatedStorage = ReplicatedStorage, UserInputService = Input,
+				SoundService = { SoundServicePackage = { Combat = { Kick = {} } } },
+				ContentProvider = { PreloadAsync = function() end },
 				TweenService = { Create = function(_Self: any, _Camera: any, _Info: any, Target: any): any
 					return { Cancel = function() end, Destroy = function() end, Play = function()
 						Camera.FieldOfView = Target.FieldOfView
@@ -305,12 +307,13 @@ return function(Sources: { [string]: string }): string
 
 		function F:Press(Processed: boolean?)
 			self.KeyDown = true
-			Input.InputBegan:Fire({ KeyCode = "F" }, Processed == true)
+			self.KeyboardInput = { KeyCode = "F" }
+			Input.InputBegan:Fire(self.KeyboardInput, Processed == true)
 		end
 
 		function F:Release()
 			self.KeyDown = false
-			Input.InputEnded:Fire({ KeyCode = "F" }, true)
+			Input.InputEnded:Fire(self.KeyboardInput, true)
 		end
 
 		function F:Request(Index: number?)

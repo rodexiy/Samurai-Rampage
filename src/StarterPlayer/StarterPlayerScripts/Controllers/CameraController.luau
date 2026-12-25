@@ -75,6 +75,7 @@ local SavedZoomBounds: Vector2? = nil
 local ZoomRestoreBounds: Vector2? = nil
 local PendingZoomDistance: number? = nil
 local UsingGamepad = false
+local CameraGamepad: Enum.UserInputType?
 local AppliedCamera: Camera? = nil
 local NativeCFrame: CFrame? = nil
 local NativeFocus: CFrame? = nil
@@ -669,7 +670,8 @@ end
 
 -- Gamepads have no zoom input, so switching to one resets the camera to a fixed distance.
 -- Only deliberate gamepad input counts: a drifting stick must not undo mouse-wheel zoom.
-local function SetUsingGamepad(Value: boolean)
+local function SetUsingGamepad(Value: boolean, Gamepad: Enum.UserInputType?)
+	CameraGamepad = if Value then Gamepad or CameraGamepad else nil
 	if UsingGamepad == Value then
 		return
 	end
@@ -691,7 +693,7 @@ end
 local function DetectInputBegan(Input: InputObject)
 	if IsGamepadType(Input.UserInputType) then
 		if not IsStick(Input) then
-			SetUsingGamepad(true)
+			SetUsingGamepad(true, Input.UserInputType)
 		end
 	elseif Input.UserInputType == Enum.UserInputType.Keyboard
 		or Input.UserInputType == Enum.UserInputType.MouseButton1
@@ -703,7 +705,7 @@ end
 local function DetectInputChanged(Input: InputObject)
 	if IsGamepadType(Input.UserInputType) then
 		if IsStick(Input) and Input.Position.Magnitude > GAMEPAD_STICK_THRESHOLD then
-			SetUsingGamepad(true)
+			SetUsingGamepad(true, Input.UserInputType)
 		end
 	elseif Input.UserInputType == Enum.UserInputType.MouseMovement
 		or Input.UserInputType == Enum.UserInputType.MouseWheel then
@@ -1259,7 +1261,18 @@ function CameraController.KnitStart()
 	LayerQuery.OnHiddenChanged(RefreshCollisionFilter)
 	UserInputService.InputBegan:Connect(DetectInputBegan)
 	UserInputService.InputChanged:Connect(DetectInputChanged)
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		if CameraGamepad == Gamepad then
+			SetUsingGamepad(false)
+		end
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+			SetUsingGamepad(false)
+		end
+	end)
 	SetUsingGamepad(UserInputService.PreferredInput == Enum.PreferredInput.Gamepad)
+
 
 	Player.CharacterRemoving:Connect(function(RemovingCharacter: Model)
 		if Character == RemovingCharacter then

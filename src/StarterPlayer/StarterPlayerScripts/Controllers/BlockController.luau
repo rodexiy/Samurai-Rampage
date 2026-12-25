@@ -19,6 +19,7 @@ local CameraController
 type BlockState = {
 	Character: Model,
 	Held: boolean,
+	Input: InputObject?,
 	Accepted: boolean?,
 	Sequence: number,
 	Visual: boolean,
@@ -79,19 +80,21 @@ local function SendInput(State: BlockState, Held: boolean)
 	UpdateVisual(State)
 end
 
-function BlockController:HandleInput(InputState: Enum.UserInputState)
+function BlockController:HandleInput(InputState: Enum.UserInputState, Input: InputObject?)
 	local State = Current
 	if not State then
 		return
 	end
 
 	if InputState == Enum.UserInputState.End or InputState == Enum.UserInputState.Cancel then
-		if State.Held then
+		if State.Held and (not Input or State.Input == Input) then
+			State.Input = nil
 			SendInput(State, false)
 		end
 	elseif InputState == Enum.UserInputState.Begin
 		and State.Character:GetAttribute("WeaponEquipped") and not State.Character:GetAttribute("Died")
 		and not State.Character:GetAttribute("RealmEditing") then
+		State.Input = Input
 		SendInput(State, true)
 	end
 end
@@ -141,9 +144,9 @@ local function TrackCharacter(Character: Model)
 
 	local function UpdateWeapon()
 		if Character:GetAttribute("WeaponEquipped") then
-			DeviceController:BindAction("Block", function(InputState: Enum.UserInputState)
+			DeviceController:BindAction("Block", function(InputState: Enum.UserInputState, Input: InputObject?)
 				if Current == State then
-					BlockController:HandleInput(InputState)
+					BlockController:HandleInput(InputState, Input)
 				end
 			end, "Block", UDim2.fromScale(0.875, 0.425))
 		else
@@ -201,12 +204,12 @@ function BlockController.KnitStart()
 	end)
 	UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
 		if not Processed and KeybindController:Matches(Input, "Block", "Keyboard") then
-			BlockController:HandleInput(Enum.UserInputState.Begin)
+			BlockController:HandleInput(Enum.UserInputState.Begin, Input)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
 		if KeybindController:Matches(Input, "Block", "Keyboard") then
-			Release()
+			BlockController:HandleInput(Enum.UserInputState.End, Input)
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(Release)

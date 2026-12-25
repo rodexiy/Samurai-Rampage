@@ -115,7 +115,23 @@ function SkillService:UseSkill(Character: Model, SkillName: string, Data: { any 
 end
 function SkillService.Client:UseSkill(Player: Player, SkillName: string, Data: { any })
 	local Character = Player.Character
-	if not Character or Character:GetAttribute("CounterLocked") or Validate:IsInDialog(Character) then
+	if not Character or type(SkillName) ~= "string" or (Data ~= nil and type(Data) ~= "table") then
+		return
+	end
+	if Data and Data.ChargeId ~= nil then
+		local Id = Data.ChargeId
+		if type(Id) ~= "number" or Id < 1 or Id > 2 ^ 53 or Id % 1 ~= 0 or Data.Character ~= Character then
+			return
+		end
+	end
+	if Data and Data.InputState == Enum.UserInputState.Cancel then
+		local Skill = Skills[SkillName]
+		if Skill and Skill.CancelCharge then
+			Skill.CancelCharge(Character, Data.ChargeId)
+		end
+		return
+	end
+	if Character:GetAttribute("CounterLocked") or Validate:IsInDialog(Character) then
 		return
 	end
 
@@ -129,7 +145,7 @@ function SkillService.Client:UseSkill(Player: Player, SkillName: string, Data: {
 		end
 	end
 
-	self.Server:UseSkill(Character, SkillName, Data)
+	return self.Server:UseSkill(Character, SkillName, Data)
 end
 
 function SkillService:GetSkillsDataForCharacter(Character: Model)
@@ -160,6 +176,16 @@ function SkillService:SetSkillData(Character: Model, skillName: string, state: s
 	SkillData[skillName] = state
 	Character:SetAttribute("SkillState", state)
 	return SkillData[skillName]
+end
+
+function SkillService:ClearChargeState(Character: Model, Skill: string)
+	local SkillsForCharacter = self:GetSkillsDataForCharacter(Character)
+	local State = SkillsForCharacter[Skill]
+	SkillsForCharacter[Skill] = nil
+	if Character:GetAttribute("SkillState") == State then
+		local _, OtherState = next(SkillsForCharacter)
+		Character:SetAttribute("SkillState", OtherState)
+	end
 end
 
 --skill no state Charge poderão ser canceladas

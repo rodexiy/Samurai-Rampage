@@ -47,7 +47,7 @@ InventoryConfig.TypeSizes = {
 		Prosthetic = { Width = 2, Height = 2 },
 	},
 	Usable = {
-		Tool = { Width = 2, Height = 3 },
+		Tool = { Width = 1, Height = 2 },
 	},
 }
 
@@ -61,8 +61,7 @@ InventoryConfig.ItemSizes = {
 	Coffin = { Width = 2, Height = 4 },
 	WoodenBox = { Width = 2, Height = 3 },
 	Flag = { Width = 2, Height = 3 },
-	Axe = { Width = 2, Height = 3 },
-	Pickaxe = { Width = 3, Height = 2 },
+	Axe = { Width = 1, Height = 2 },
 	Shovel = { Width = 1, Height = 4 },
 	BuildingHammer = { Width = 2, Height = 2 },
 	Handcuffs = { Width = 2, Height = 1 },
@@ -86,8 +85,7 @@ InventoryConfig.ItemSizes = {
 
 function InventoryConfig.GetSize(Item: ItemData): GridSize
 	local ClassTypes = InventoryConfig.TypeSizes[Item.Class]
-	local Size = Item.InventorySize
-		or InventoryConfig.ItemSizes[Item.Name]
+	local Size = InventoryConfig.ItemSizes[Item.Name]
 		or (ClassTypes and ClassTypes[Item.Type])
 		or InventoryConfig.ClassSizes[Item.Class]
 		or InventoryConfig.DefaultSize

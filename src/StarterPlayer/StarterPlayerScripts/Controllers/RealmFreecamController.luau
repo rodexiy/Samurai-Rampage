@@ -1,4 +1,5 @@
 local ContextActionService = game:GetService("ContextActionService")
+local GamepadService = game:GetService("GamepadService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6,6 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
 
 local RealmFreecamController = Knit.CreateController({ Name = "RealmFreecamController" })
 local Player = Players.LocalPlayer
@@ -31,6 +33,8 @@ local StudsPerPixel = 0
 local MouseDelta = Vector2.zero
 local MoveStick, LookStick = Vector2.zero, Vector2.zero
 local TriggerUp, TriggerDown = 0, 0
+local AxisSources: { [Enum.KeyCode]: Enum.UserInputType } = {}
+local Gizmo
 local Looking = false
 local CursorController, Pointer
 
@@ -71,11 +75,31 @@ function RealmFreecamController:IsActive(): boolean
 	return State ~= nil
 end
 
+local function SetGamepadAxis(Key: Enum.KeyCode, Position: Vector3)
+	if Key == Enum.KeyCode.Thumbstick1 then
+		MoveStick = if Position.Magnitude > 0.15 then Vector2.new(Position.X, Position.Y) else Vector2.zero
+	elseif Key == Enum.KeyCode.Thumbstick2 then
+		LookStick = if Position.Magnitude > 0.15 then Vector2.new(Position.X, Position.Y) else Vector2.zero
+	elseif Key == Enum.KeyCode.ButtonR2 then
+		TriggerUp = if Position.Z > 0.15 then Position.Z else 0
+	elseif Key == Enum.KeyCode.ButtonL2 then
+		TriggerDown = if Position.Z > 0.15 then Position.Z else 0
+	end
+end
+
+local function ClearGamepadAxes(Gamepad: Enum.UserInputType?)
+	for Key, Owner in AxisSources do
+		if not Gamepad or Owner == Gamepad then
+			AxisSources[Key] = nil
+			SetGamepadAxis(Key, Vector3.zero)
+		end
+	end
+end
+
 local function ResetInput()
 	table.clear(Keys)
 	MouseDelta = Vector2.zero
-	MoveStick, LookStick = Vector2.zero, Vector2.zero
-	TriggerUp, TriggerDown = 0, 0
+	ClearGamepadAxes()
 	Looking = false
 	LookTouch = nil
 	table.clear(Touches)
@@ -196,9 +220,16 @@ local function Step(DeltaTime: number)
 		return
 	end
 
-	local Focused = UserInputService:GetFocusedTextBox() ~= nil
+	local Focused = GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil
 	-- While the gamepad drives a menu (virtual cursor or UI selection), its sticks and triggers leave the camera alone.
 	local NavigatingUi = Pointer:IsNavigatingUi()
+	if NavigatingUi or Focused then
+		ClearGamepadAxes()
+	end
+	if Gizmo:IsDragging() then
+		MouseDelta = Vector2.zero
+		PanDelta, PinchDelta = Vector2.zero, 0
+	end
 	local Look = if NavigatingUi then Vector2.zero else LookStick
 	local Delta = MouseDelta * 0.003 + Look * math.min(DeltaTime, 0.1) * Vector2.new(2, -2)
 	MouseDelta = Vector2.zero
@@ -296,11 +327,13 @@ end
 function RealmFreecamController.KnitInit()
 	CursorController = Knit.GetController("CursorController")
 	Pointer = Knit.GetController("RealmPointerController")
+	Gizmo = Knit.GetController("RealmGizmoController")
 end
 
 function RealmFreecamController.KnitStart()
 	UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
-		if State and not Processed and Input.UserInputType == Enum.UserInputType.Touch then
+		if State and not Processed and not Gizmo:IsDragging() and not GuiService.MenuIsOpen
+			and Input.UserInputType == Enum.UserInputType.Touch then
 			TouchBegan(State, Input)
 		end
 	end)
@@ -312,17 +345,23 @@ function RealmFreecamController.KnitStart()
 			MouseDelta += Vector2.new(Input.Delta.X, Input.Delta.Y)
 		elseif Input.UserInputType == Enum.UserInputType.Touch then
 			TouchMoved(Input)
-		elseif Input.KeyCode == Enum.KeyCode.Thumbstick1 then
-			MoveStick = if Input.Position.Magnitude > 0.15 then Vector2.new(Input.Position.X, Input.Position.Y) else Vector2.zero
-		elseif Input.KeyCode == Enum.KeyCode.Thumbstick2 then
-			LookStick = if Input.Position.Magnitude > 0.15 then Vector2.new(Input.Position.X, Input.Position.Y) else Vector2.zero
-		elseif Input.KeyCode == Enum.KeyCode.ButtonR2 then
-			TriggerUp = Input.Position.Z
-		elseif Input.KeyCode == Enum.KeyCode.ButtonL2 then
-			TriggerDown = Input.Position.Z
+		elseif InputMode.IsGamepad(Input.UserInputType) and Pointer:IsGamepad()
+			and not Pointer:IsNavigatingUi() and not GuiService.MenuIsOpen and not UserInputService:GetFocusedTextBox() then
+			local Key = Input.KeyCode
+			if Key == Enum.KeyCode.Thumbstick1 or Key == Enum.KeyCode.Thumbstick2
+				or Key == Enum.KeyCode.ButtonL2 or Key == Enum.KeyCode.ButtonR2 then
+				if Input.Position.Magnitude > 0.15 or AxisSources[Key] == Input.UserInputType then
+					AxisSources[Key] = Input.UserInputType
+					SetGamepadAxis(Key, Input.Position)
+				end
+			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
+		if AxisSources[Input.KeyCode] == Input.UserInputType then
+			AxisSources[Input.KeyCode] = nil
+			SetGamepadAxis(Input.KeyCode, Vector3.zero)
+		end
 		if Input == LookTouch then
 			LookTouch = nil
 		end
@@ -332,10 +371,31 @@ function RealmFreecamController.KnitStart()
 			table.remove(Touches, Index)
 		end
 	end)
-	UserInputService.WindowFocusReleased:Connect(ResetInput)
-	GuiService.MenuOpened:Connect(function()
-		RealmFreecamController:Stop()
+	Gizmo.Began:Connect(function()
+		LookTouch = nil
+		table.clear(Touches)
+		PanDelta, PinchDelta = Vector2.zero, 0
 	end)
+	UserInputService.WindowFocusReleased:Connect(ResetInput)
+	GuiService.MenuOpened:Connect(ResetInput)
+	UserInputService.TextBoxFocused:Connect(ResetInput)
+	UserInputService.GamepadDisconnected:Connect(ClearGamepadAxes)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if not Pointer:IsGamepad() then
+			ClearGamepadAxes()
+		elseif #Touches > 0 then
+			LookTouch = nil
+			table.clear(Touches)
+			PanDelta, PinchDelta = Vector2.zero, 0
+		end
+	end)
+	local function ClearOnNavigation()
+		if Pointer:IsNavigatingUi() then
+			ClearGamepadAxes()
+		end
+	end
+	GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(ClearOnNavigation)
+	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(ClearOnNavigation)
 end
 
 return RealmFreecamController

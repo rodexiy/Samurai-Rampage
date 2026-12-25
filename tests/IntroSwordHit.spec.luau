@@ -39,6 +39,9 @@ return function(Source: string): string
 		end
 		local function Noop() end
 		local Services = {
+			LayerService = { GetLayer = function()
+				return 0
+			end },
 			WeaponService = {
 				IncreaseComboCounter = Noop,
 				PlayM1Animation = function(): (any, any)

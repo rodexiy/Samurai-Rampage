@@ -74,6 +74,12 @@ return function(ProductionSource: string): string
 		Players = { LocalPlayer = Player }, Input = Input,
 		Workspace = { CurrentCamera = Camera, Spherecast = function(): RaycastResult? return nil end },
 		Knit = { CreateController = function(Controller: any): any return Controller end },
+		Cursor = {
+			IsEnabled = function(): boolean return Input.MouseIconEnabled end,
+			SetEnabled = function(_Self: any, Value: boolean)
+				Input.MouseIconEnabled = Value
+			end,
+		},
 		CameraUtils = Utils,
 		FirstPerson = { IsFirstPerson = function(): boolean return FirstPerson end },
 		Clock = function(): number return Now end,
@@ -111,7 +117,7 @@ return function(ProductionSource: string): string
 Character, RootPart, Humanoid, HotbarController = Dependencies.Character, Dependencies.Root, Dependencies.Humanoid, Dependencies.Hotbar
 Torso, HeadSubject = Dependencies.Torso, Dependencies.HeadSubject
 HorseAnimationController = Dependencies.HorseAnimation
-MenuController = Dependencies.MenuController
+MenuController, CursorController = Dependencies.MenuController, Dependencies.Cursor
 return { Controller=CameraController, Rotate=UpdateCharacterRotation, Mouse=UpdateMenuMouse,
  ReleaseForced=ReleaseForcedMouse, ApplyForced=ApplyForcedShiftLock, ReleaseRotation=ReleaseFirstPersonRotation,
  Prepare=PrepareNativeCamera, Present=UpdateShoulderCamera }

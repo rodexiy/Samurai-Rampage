@@ -502,7 +502,11 @@ function RealmReticleController.KnitStart()
 		end
 	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-		RealmReticleController:Close()
+		if not Pointer:UsesReticle() and (Mode == "Select" or (Mode == "Delete" and not Deletion:IsPending())) then
+			Clear()
+		elseif Pointer:UsesReticle() and not Mode then
+			ShowToolSelection()
+		end
 	end)
 	Deletion.Completed:Connect(function(Success: boolean)
 		if Success then

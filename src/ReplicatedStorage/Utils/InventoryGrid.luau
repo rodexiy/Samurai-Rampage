@@ -2,12 +2,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local InventoryConfig = require(ReplicatedStorage.Shared.InventoryConfig)
 
-export type Placement = {
+export type Position = {
 	Column: number,
 	Row: number,
+	Rotated: boolean,
+}
+
+export type Placement = Position & {
 	Width: number,
 	Height: number,
-	Rotated: boolean,
 }
 
 export type Layout = {
@@ -21,6 +24,27 @@ local InventoryGrid = {}
 
 function InventoryGrid.IsInteger(Value: any): boolean
 	return typeof(Value) == "number" and Value == Value and math.abs(Value) < math.huge and Value % 1 == 0
+end
+
+function InventoryGrid.IsPosition(Value: any): boolean
+	return typeof(Value) == "table"
+		and InventoryGrid.IsInteger(Value.Column)
+		and InventoryGrid.IsInteger(Value.Row)
+		and typeof(Value.Rotated) == "boolean"
+end
+
+function InventoryGrid.SavePosition(Value: Position): Position
+	return { Column = Value.Column, Row = Value.Row, Rotated = Value.Rotated }
+end
+
+function InventoryGrid.SavePositions(Positions: { [string]: any }): { [string]: Position }
+	local Saved = {}
+	for Id, Value in Positions do
+		if InventoryGrid.IsPosition(Value) then
+			Saved[Id] = InventoryGrid.SavePosition(Value)
+		end
+	end
+	return Saved
 end
 
 function InventoryGrid.Placement(Item: InventoryConfig.ItemData, Column: number, Row: number, Rotated: boolean): Placement
@@ -54,7 +78,7 @@ function InventoryGrid.Fits(Positions: { [string]: Placement }, Candidate: Place
 	return not Outside and #Blockers == 0
 end
 
-function InventoryGrid.FindPlacement(Item: InventoryConfig.ItemData, Positions: { [string]: Placement }, Columns: number, Rows: number, Preferred: Placement?): Placement?
+function InventoryGrid.FindPlacement(Item: InventoryConfig.ItemData, Positions: { [string]: Placement }, Columns: number, Rows: number, Preferred: Position?): Placement?
 	if Preferred then
 		local Candidate = InventoryGrid.Placement(Item, Preferred.Column, Preferred.Row, Preferred.Rotated)
 		if InventoryGrid.Fits(Positions, Candidate, Columns, Rows) then

@@ -42,6 +42,8 @@ local Direction = Vector2.zero
 local Gamepad: Enum.UserInputType? = nil
 local PreviousSelection: GuiObject? = nil
 local Opened = false
+local OpeningMode: Enum.PreferredInput?
+local ConfirmInput: InputObject?
 local Ready = false
 local Revision = 0
 
@@ -153,12 +155,15 @@ function ConsoleHotbarController:Close(Confirm: boolean?)
 	end
 
 	local Index = Selected and Selected.Index
+	local PreviousGamepad = Gamepad
 	local CanConfirm = Confirm and CanOpen()
 	if CanConfirm and Index then
 		Knit.GetController("HapticsController"):Play("UIClick")
 	end
 	Opened = false
+	OpeningMode = nil
 	Gamepad = nil
+	ConfirmInput = nil
 	Direction = Vector2.zero
 	Revision += 1
 	local CloseRevision = Revision
@@ -180,7 +185,7 @@ function ConsoleHotbarController:Close(Confirm: boolean?)
 	end)
 
 	if CanConfirm then
-		HotbarController:SelectConsoleSlot(Index)
+		HotbarController:SelectConsoleSlot(Index, PreviousGamepad)
 	end
 end
 
@@ -208,6 +213,7 @@ function ConsoleHotbarController:Open(InputGamepad: Enum.UserInputType)
 
 	ActionWheelController:Close()
 	Opened = true
+	OpeningMode = if InputGamepad then Enum.PreferredInput.Gamepad else UserInputService.PreferredInput
 	Gamepad = InputGamepad
 	Revision += 1
 	Direction = Vector2.zero
@@ -244,9 +250,14 @@ local function ToggleInput(_Name: string, State: Enum.UserInputState, Input: Inp
 		if not CanOpen() then
 			return Enum.ContextActionResult.Pass
 		end
-		ConsoleHotbarController:Open(Input.UserInputType)
-	elseif Gamepad == Input.UserInputType and (State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel) then
-		ConsoleHotbarController:Close(State == Enum.UserInputState.End)
+		if not Opened then
+			ConsoleHotbarController:Open(Input.UserInputType)
+			ConfirmInput = if Opened then Input else nil
+		end
+	elseif State == Enum.UserInputState.End and ConfirmInput == Input then
+		ConsoleHotbarController:Close(table.find(UserInputService:GetConnectedGamepads(), Input.UserInputType) ~= nil)
+	elseif State == Enum.UserInputState.Cancel and Gamepad == Input.UserInputType then
+		ConsoleHotbarController:Close()
 	else
 		return Enum.ContextActionResult.Pass
 	end
@@ -290,6 +301,11 @@ function ConsoleHotbarController.KnitStart()
 
 	HotbarController.Updated:Connect(function(Index: number)
 		ConsoleHotbarController:RefreshSlot(Index)
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if Opened and UserInputService.PreferredInput ~= OpeningMode then
+			ConsoleHotbarController:Close()
+		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		ConsoleHotbarController:Close()

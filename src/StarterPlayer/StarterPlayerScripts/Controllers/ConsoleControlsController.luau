@@ -1,7 +1,6 @@
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -23,7 +22,7 @@ local Keys: { [Enum.KeyCode]: string } = {}
 
 type HeldAction = { Action: string, Input: InputObject }
 local Held: { [Enum.KeyCode]: HeldAction } = {}
-local Prompts: { [ProximityPrompt]: boolean } = setmetatable({}, { __mode = "k" })
+local PromptController
 local BlockController
 local BowController
 local CameraController
@@ -31,10 +30,12 @@ local FeintController
 local KickController
 local MenuController
 local KeybindController
+local HotbarController
 local ShiftLocked = false
 local ShoulderSwapped = false
 local ShiftRevision = 0
 local RunInput: InputObject? = nil
+local ShiftOwner: Enum.UserInputType?
 
 local function GetInputController(): any
 	local Character = Player.Character
@@ -50,11 +51,7 @@ end
 local function CallAction(Action: string, State: Enum.UserInputState, Input: InputObject?)
 	local InputController = GetInputController()
 	if InputController then
-		if Action == "Run" and State == Enum.UserInputState.Begin then
-			task.spawn(InputController.Caller, Action, State, Input)
-		else
-			InputController.Caller(Action, State, Input)
-		end
+		InputController.Caller(Action, State, Input)
 	end
 end
 
@@ -90,24 +87,38 @@ end
 
 local function ReleaseAction(Action: HeldAction, State: Enum.UserInputState)
 	if Action.Action == "Block" then
-		BlockController:HandleInput(State)
+		BlockController:HandleInput(State, Action.Input)
 	elseif Action.Action == "BowDraw" or Action.Action == "BowCancel" then
-		BowController:HandleConsoleInput(Action.Action, State)
+		BowController:HandleConsoleInput(Action.Action, State, Action.Input)
+	elseif Action.Action == "ChargedSkill" then
+		HotbarController:HandleConsoleSkillInput(State, Action.Input)
 	elseif Action.Action == "EquipWeapon" then
 		CallAction("EquipWeapon", State, Action.Input)
 	end
 end
 
-local function ReleaseInputs()
-	ShiftRevision += 1
+local function ReleaseInputs(Gamepad: Enum.UserInputType?)
 	for Key, Action in Held do
-		Held[Key] = nil
-		ReleaseAction(Action, Enum.UserInputState.Cancel)
+		if not Gamepad or Action.Input.UserInputType == Gamepad then
+			Held[Key] = nil
+			if Action.Action == "ShiftLock" then
+				ShiftRevision += 1
+			end
+			ReleaseAction(Action, Enum.UserInputState.Cancel)
+		end
 	end
-	if RunInput then
+	if RunInput and (not Gamepad or RunInput.UserInputType == Gamepad) then
 		local Input = RunInput
 		RunInput = nil
-		CallAction("Run", Enum.UserInputState.End, Input)
+		CallAction("Run", Enum.UserInputState.Cancel, Input)
+	end
+end
+
+local function ReleaseShiftLock(Gamepad: Enum.UserInputType?)
+	if not Gamepad or ShiftOwner == Gamepad then
+		ShiftOwner = nil
+		ShiftLocked = false
+		CameraController:SetForcedShiftLock("Console", false)
 	end
 end
 
@@ -117,11 +128,12 @@ local function ShiftInput(State: Enum.UserInputState, Input: InputObject)
 		local Revision = ShiftRevision
 		ShoulderSwapped = false
 		task.delay(SHOULDER_HOLD_TIME, function()
-			if Revision ~= ShiftRevision or not Held[Input.KeyCode] or not CanPlay() then
+			if Revision ~= ShiftRevision or not Held[Input.KeyCode] or Held[Input.KeyCode].Input ~= Input or not CanPlay() then
 				return
 			end
 
 			ShoulderSwapped = true
+			ShiftOwner = Input.UserInputType
 			ShiftLocked = true
 			CameraController:SetForcedShiftLock("Console", true)
 			CameraController:SwapShoulder()
@@ -130,6 +142,7 @@ local function ShiftInput(State: Enum.UserInputState, Input: InputObject)
 		ShiftRevision += 1
 		if not ShoulderSwapped and CanPlay() then
 			ShiftLocked = not ShiftLocked
+			ShiftOwner = if ShiftLocked then Input.UserInputType else nil
 			CameraController:SetForcedShiftLock("Console", ShiftLocked)
 		end
 	end
@@ -138,13 +151,13 @@ end
 local function BeginAction(Action: string, Input: InputObject, Character: Model): string
 	if Action == "Block" then
 		if Character:GetAttribute("BowEquipped") then
-			BowController:HandleConsoleInput("BowCancel", Enum.UserInputState.Begin)
+			BowController:HandleConsoleInput("BowCancel", Enum.UserInputState.Begin, Input)
 			return "BowCancel"
 		end
-		BlockController:HandleInput(Enum.UserInputState.Begin)
+		BlockController:HandleInput(Enum.UserInputState.Begin, Input)
 	elseif Action == "Attack" then
 		if Character:GetAttribute("BowEquipped") then
-			BowController:HandleConsoleInput("BowDraw", Enum.UserInputState.Begin)
+			BowController:HandleConsoleInput("BowDraw", Enum.UserInputState.Begin, Input)
 			return "BowDraw"
 		end
 		CallAction("Attack", Enum.UserInputState.Begin, Input)
@@ -164,9 +177,8 @@ local function BeginAction(Action: string, Input: InputObject, Character: Model)
 	elseif Action == "Ranged" then
 		BowController:HandleConsoleInput("BowToggle", Enum.UserInputState.Begin)
 	elseif Action == "Run" then
-		local Running = Character:GetAttribute("Running") == true
-		RunInput = if Running then nil else Input
-		CallAction("Run", if Running then Enum.UserInputState.End else Enum.UserInputState.Begin, Input)
+		RunInput = if Character:GetAttribute("Running") then nil else Input
+		CallAction("Run", Enum.UserInputState.Begin, Input)
 	elseif Action == "ShiftLock" then
 		ShiftInput(Enum.UserInputState.Begin, Input)
 	elseif Action == "Jump" then
@@ -183,20 +195,22 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 	local Action = Keys[Key]
 	local Previous = Held[Key]
 	if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
-		if not Previous or Previous.Input.UserInputType ~= Input.UserInputType then
+		if not Previous or (if State == Enum.UserInputState.Cancel then Previous.Input.UserInputType ~= Input.UserInputType else Previous.Input ~= Input) then
 			return Enum.ContextActionResult.Pass
 		end
 		Held[Key] = nil
-		ReleaseAction(Previous, State)
+		local Connected = table.find(UserInputService:GetConnectedGamepads(), Input.UserInputType) ~= nil
+		local FinalState = if State == Enum.UserInputState.End and Connected and CanPlay() then State else Enum.UserInputState.Cancel
+		ReleaseAction(Previous, FinalState)
 		if Action == "ShiftLock" then
-			ShiftInput(State, Input)
+			ShiftInput(FinalState, Input)
 		end
 		return if Action == "Jump" then Enum.ContextActionResult.Pass else Enum.ContextActionResult.Sink
 	end
 	if State ~= Enum.UserInputState.Begin or not Action then
 		return if Previous and Action ~= "Jump" then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
 	end
-	if Previous and Previous.Action ~= "Block" then
+	if Previous then
 		return if Action == "Jump" then Enum.ContextActionResult.Pass else Enum.ContextActionResult.Sink
 	end
 	if not CanPlay() then
@@ -214,12 +228,12 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 		return Enum.ContextActionResult.Pass
 	end
 	-- A nearby prompt on the same button wins, so the button opens the door instead of kicking it.
-	if Action ~= "Jump" then
-		for Prompt in Prompts do
-			if Prompt.Parent and Prompt.Enabled and Prompt.GamepadKeyCode == Key then
-				return Enum.ContextActionResult.Pass
-			end
-		end
+	if Action ~= "Jump" and PromptController:CapturesGamepadKey(Key) then
+		return Enum.ContextActionResult.Pass
+	end
+	if Action == "Attack" and HotbarController:HandleConsoleSkillInput(State, Input) then
+		Held[Key] = { Action = "ChargedSkill", Input = Input }
+		return Enum.ContextActionResult.Sink
 	end
 	if Action == "Attack" and not Character:GetAttribute("BowEquipped")
 		and Character:FindFirstChildWhichIsA("Tool") then
@@ -266,6 +280,8 @@ function ConsoleControlsController.KnitInit()
 	KickController = Knit.GetController("KickController")
 	MenuController = Knit.GetController("MenuController")
 	KeybindController = Knit.GetController("KeybindController")
+	HotbarController = Knit.GetController("HotbarController")
+	PromptController = Knit.GetController("PromptController")
 end
 
 function ConsoleControlsController.KnitStart()
@@ -273,7 +289,16 @@ function ConsoleControlsController.KnitStart()
 	KeybindController.Changed:Connect(BindGameplay)
 	UserInputService.WindowFocusReleased:Connect(ReleaseInputs)
 	UserInputService.TextBoxFocused:Connect(ReleaseInputs)
-	UserInputService.GamepadDisconnected:Connect(ReleaseInputs)
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		ReleaseInputs(Gamepad)
+		ReleaseShiftLock(Gamepad)
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+			ReleaseInputs()
+			ReleaseShiftLock()
+		end
+	end)
 	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(function()
 		if GuiService.MenuIsOpen then
 			ReleaseInputs()
@@ -286,16 +311,9 @@ function ConsoleControlsController.KnitStart()
 			end
 		end)
 	end
-	ProximityPromptService.PromptShown:Connect(function(Prompt: ProximityPrompt)
-		Prompts[Prompt] = true
-	end)
-	ProximityPromptService.PromptHidden:Connect(function(Prompt: ProximityPrompt)
-		Prompts[Prompt] = nil
-	end)
 	Player.CharacterRemoving:Connect(function()
 		ReleaseInputs()
-		ShiftLocked = false
-		CameraController:SetForcedShiftLock("Console", false)
+		ReleaseShiftLock()
 	end)
 
 	local function BindCharacter(Character: Model)

@@ -17,7 +17,8 @@ local AnimationController
 local SoundEffectController
 local DeviceController
 local BowController
-local IgnoreEquipRelease = false
+local EquipInput: (InputObject | Enum.UserInputType)?
+local EquipStarted = false
 
 local function CancelDraw()
 	AnimationController:StopAnimationFind(Character, "EquipHold")
@@ -25,24 +26,38 @@ local function CancelDraw()
 end
 
 local EquipWeapon = {
-	callback = function(inputState: Enum.UserInputState)
-		if IgnoreEquipRelease and (inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel) then
-			IgnoreEquipRelease = false
-			return
-		end
-
-		if Player:GetAttribute("InIntroCutscene") or HorseConfig.IsMounted(Character) or Water.BlocksActions(Character) then
-			return
-		end
-
+	callback = function(inputState: Enum.UserInputState, Input: (InputObject | Enum.UserInputType)?, ForceUnequip: boolean?)
 		if inputState == Enum.UserInputState.Cancel then
+			if EquipStarted and EquipInput == Input then
+				EquipStarted = false
+				EquipInput = nil
+				CancelDraw()
+			end
+			return
+		end
+		if inputState == Enum.UserInputState.End and not ForceUnequip then
+			if not EquipStarted or EquipInput ~= Input then
+				return
+			end
+			EquipStarted = false
+			EquipInput = nil
+		end
+
+		if Player:GetAttribute("InIntroCutscene") or HorseConfig.IsMounted(Character) or Water.BlocksActions(Character)
+			or Character:GetAttribute("Meditating") or Character:GetAttribute("RealmEditing") then
+			if inputState == Enum.UserInputState.End then
+				CancelDraw()
+			end
+			return
+		end
+
+		if ForceUnequip and not Character:GetAttribute("WeaponEquipped") then
 			CancelDraw()
 			return
 		end
 
 		if Character:FindFirstChild(Appearance.Name) then
 			if inputState == Enum.UserInputState.Begin then
-				IgnoreEquipRelease = true
 				CancelDraw()
 				Knit.GetService("ShapeshiftService").BreakDisguise:Fire()
 			end
@@ -50,29 +65,26 @@ local EquipWeapon = {
 		end
 
 		local CombatAnimations = AnimationController:GetCombatAnimationFolder(Character)
-		if Character:GetAttribute("Meditating") or Character:GetAttribute("RealmEditing") then
-			return
-		end
-
 		if inputState == Enum.UserInputState.Begin then
-			IgnoreEquipRelease = false
-			if Character:GetAttribute("BowEquipped") then
-				IgnoreEquipRelease = BowController:EquipSword()
-				if IgnoreEquipRelease then
-					AnimationController:PlayAnimation(Character, CombatAnimations.EquipDraw)
-				end
+			if EquipStarted or (not Character:GetAttribute("WeaponEquipped") and not Character:GetAttribute("BowEquipped")
+				and not Validate:CanEquipWeapon(Character)) then
 				return
 			end
-
-			if not Character:GetAttribute("WeaponEquipped") then
-				if not Validate:CanEquipWeapon(Character) then
-					return
-				end
-
+			EquipStarted = true
+			EquipInput = Input
+			if not Character:GetAttribute("WeaponEquipped") and not Character:GetAttribute("BowEquipped") then
 				Character:SetAttribute("Equipping", true)
 				AnimationController:PlayAnimation(Character, CombatAnimations.EquipHold)
 				SoundEffectController:PlaySoundEffect("EquipHold", true, Character.PrimaryPart)
 			end
+			return
+		end
+
+		if inputState == Enum.UserInputState.End and not ForceUnequip and Character:GetAttribute("BowEquipped") then
+			if BowController:EquipSword() then
+				AnimationController:PlayAnimation(Character, CombatAnimations.EquipDraw)
+			end
+			return
 		end
 
 		if inputState == Enum.UserInputState.End then
@@ -155,7 +167,8 @@ function EquipWeapon.Start()
 
 	local function StopDraw()
 		if Character:GetAttribute("InHorse") or Character:GetAttribute("InWater") then
-			IgnoreEquipRelease = false
+			EquipStarted = false
+			EquipInput = nil
 			CancelDraw()
 		end
 	end
@@ -175,7 +188,9 @@ function EquipWeapon.Start()
 			Character:SetAttribute("Equipping", false)
 			Character:SetAttribute("EquipDebounce", false)
 
-			EquipWeapon.callback(Enum.UserInputState.End)
+			EquipStarted = false
+			EquipInput = nil
+			EquipWeapon.callback(Enum.UserInputState.End, nil, true)
 		end
 	end)
 end

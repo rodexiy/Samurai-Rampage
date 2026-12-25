@@ -26,7 +26,7 @@ local ControlHintsController
 local Steering: HorseSteeringController.State? = nil
 local Gait: HorseGaitController.State? = nil
 local Avoidance: HorseAvoidanceController.State? = nil
-local ShiftKeys: { [Enum.KeyCode]: boolean } = {}
+local ShiftKeys: { [InputObject]: boolean } = {}
 local MountedHorse: Model? = nil
 local ControlledHorse: Model? = nil
 local Grounding: HorseGrounding.State? = nil
@@ -86,21 +86,37 @@ local function DismountAction(_Name: string, State: Enum.UserInputState, _Input:
 	return Enum.ContextActionResult.Sink
 end
 
+local function CancelGaitInput(Gamepad: Enum.UserInputType?)
+	local Changed = false
+	for Input in ShiftKeys do
+		if not Gamepad or Input.UserInputType == Gamepad then
+			ShiftKeys[Input] = nil
+			Changed = true
+		end
+	end
+	if Gait and (Changed or not Gamepad) and not next(ShiftKeys) then
+		HorseGaitController.Cancel(Gait)
+	end
+end
+
 local function GaitAction(_Name: string, State: Enum.UserInputState, Input: InputObject?): Enum.ContextActionResult
-	if not Gait then
+	if not Gait or not Input then
 		return Enum.ContextActionResult.Pass
 	end
 
-	local KeyCode = if Input then Input.KeyCode else Enum.KeyCode.None
 	if State == Enum.UserInputState.Begin then
 		if UserInputService:GetFocusedTextBox() or LocalPlayer:GetAttribute("InDialog") then
 			return Enum.ContextActionResult.Pass
 		end
-		ShiftKeys[KeyCode] = true
-	elseif State == Enum.UserInputState.End then
-		ShiftKeys[KeyCode] = nil
-	elseif State == Enum.UserInputState.Cancel then
-		table.clear(ShiftKeys)
+		ShiftKeys[Input] = true
+	elseif State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
+		if not ShiftKeys[Input] then
+			return Enum.ContextActionResult.Pass
+		end
+		ShiftKeys[Input] = nil
+		if State == Enum.UserInputState.Cancel and not next(ShiftKeys) then
+			HorseGaitController.Cancel(Gait)
+		end
 	end
 	HorseGaitController.SetHeld(Gait, next(ShiftKeys) ~= nil, os.clock())
 
@@ -156,8 +172,8 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 	if DriverHorse then
 		ContextActionService:BindActionAtPriority("HorseGait", GaitAction, false,
 			Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonA)
-		DeviceController:BindAction("HorseGait", function(State: Enum.UserInputState)
-			GaitAction("HorseGait", State)
+		DeviceController:BindAction("HorseGait", function(State: Enum.UserInputState, Input: InputObject?)
+			GaitAction("HorseGait", State, Input)
 		end, "Gallop", UDim2.fromScale(0.625, 0.9), true)
 	end
 
@@ -319,11 +335,10 @@ function HorseController.KnitStart()
 		SetMountedHorse(nil)
 	end)
 	LocalPlayer:GetAttributeChangedSignal(LayerUtil.LayerAttribute):Connect(UpdatePrompts)
-	UserInputService.WindowFocusReleased:Connect(function()
-		table.clear(ShiftKeys)
-		if Gait then
-			HorseGaitController.Cancel(Gait)
-		end
+	UserInputService.WindowFocusReleased:Connect(CancelGaitInput)
+	UserInputService.GamepadDisconnected:Connect(CancelGaitInput)
+	UserInputService.TextBoxFocused:Connect(function()
+		CancelGaitInput()
 	end)
 	RunService.PreSimulation:Connect(Simulate)
 	RunService.PostSimulation:Connect(function()

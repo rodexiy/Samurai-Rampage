@@ -132,6 +132,9 @@ local function GetInventoryStep(ItemId: string): (string?, GuiObject?)
 				return "Scroll to the Basic Katana.", nil
 			end
 		end
+		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+			return "Tap the confirm button on Basic Katana to view its details.", Katana
+		end
 		return "Select the Basic Katana.", Katana
 	end
 

@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local MobileControlLayout = require(ReplicatedStorage.Shared.MobileControlLayout)
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local DeviceController = Knit.CreateController({
@@ -21,8 +22,9 @@ local content = Actions:WaitForChild("content") :: GuiObject
 local Template = Actions:WaitForChild("Template")
 local TUTORIAL_HIGHLIGHT = "TutorialHighlight"
 
+type ActionCallback = (Enum.UserInputState, InputObject?) -> ()
 type PersistentAction = {
-	Callback: (Enum.UserInputState) -> (),
+	Callback: ActionCallback,
 	Name: string,
 	Position: UDim2,
 }
@@ -30,13 +32,54 @@ type PersistentAction = {
 local PersistentActions: { [string]: PersistentAction } = {}
 local BoundActions: { [string]: PersistentAction } = {}
 local ActionDefinitions: { [string]: { Name: string, Position: UDim2 } } = {}
-local PressedActions: { [ImageButton]: (Enum.UserInputState) -> () } = {}
+local PressedActions: { [GuiButton]: { Callback: ActionCallback, Input: InputObject } } = {}
 local JumpActions: { [string]: (Enum.UserInputState) -> () } = {}
 local JumpButtons: { [GuiButton]: boolean } = setmetatable({}, { __mode = "k" })
 local HiddenJumpButtons: { [GuiButton]: boolean } = setmetatable({}, { __mode = "k" })
 local TutorialControls = false
 local TutorialAction: string?
 local PreviousDisplayOrder: number?
+
+local function FinishAction(Button: GuiButton, State: Enum.UserInputState)
+	local Press = PressedActions[Button]
+	if Press then
+		PressedActions[Button] = nil
+		Press.Callback(State, Press.Input)
+	end
+end
+
+local function CanBegin(ActionName: string): boolean
+	local Character = Player.Character
+	if not Character or not Actions.Enabled or not DeviceController:IsMobile() or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox()
+		or Player:GetAttribute("EditingMobileControls") or Character:GetAttribute("RealmEditing")
+		or Character:GetAttribute("Died") or Character:GetAttribute("Downed") or Character:GetAttribute("Ragdoll")
+		or Character:GetAttribute("RealmTeleporting") or Character:GetAttribute("CameraCutscene")
+		or workspace:GetAttribute("InMainMenu") then
+		return false
+	end
+
+	if TutorialControls and TutorialAction == ActionName then
+		return Validate:CanPerformIntroAction(Character, ActionName)
+	end
+	if Player:GetAttribute("InDialog") or Player:GetAttribute("ConsoleHotbarOpen")
+		or (Player:GetAttribute("ActionWheelOpen") and ActionName ~= "ActionWheel") then
+		return false
+	end
+	local Inventory = PlayerGui:FindFirstChild("MainMenu")
+	if Inventory and Inventory:IsA("ScreenGui") and Inventory.Enabled then
+		return false
+	end
+	local Menus = PlayerGui:FindFirstChild("Menu")
+	if Menus then
+		for _, Menu in Menus:GetChildren() do
+			if Menu:IsA("ScreenGui") and Menu.Enabled then
+				return false
+			end
+		end
+	end
+
+	return Validate:CanPerformIntroAction(Character, ActionName)
+end
 
 local function UpdateJumpButton(Button: GuiButton)
 	if TutorialControls then
@@ -70,10 +113,8 @@ local function UpdateActionButton(Button: ImageButton)
 	end
 
 	Button.Visible = Visible
-	local Callback = PressedActions[Button]
-	if not Visible and Callback then
-		PressedActions[Button] = nil
-		Callback(Enum.UserInputState.End)
+	if not Visible then
+		FinishAction(Button, Enum.UserInputState.Cancel)
 	end
 end
 
@@ -106,7 +147,7 @@ local function BindJumpButton(Object: Instance)
 		end
 
 		for ActionName, Callback in JumpActions do
-			if Validate:CanPerformIntroAction(Character, ActionName) then
+			if CanBegin(ActionName) then
 				Callback(Enum.UserInputState.Begin)
 			end
 		end
@@ -138,11 +179,10 @@ local function ShowPreview(ActionName: string)
 end
 
 local function ReleaseActions()
-	local Callbacks = table.clone(PressedActions)
+	local Presses = table.clone(PressedActions)
 	table.clear(PressedActions)
-
-	for _, Callback in Callbacks do
-		Callback(Enum.UserInputState.End)
+	for _, Press in Presses do
+		Press.Callback(Enum.UserInputState.Cancel, Press.Input)
 	end
 end
 
@@ -176,11 +216,7 @@ function DeviceController:UnbindAction(ActionName: string)
 
 	local Action = content:FindFirstChild(ActionName)
 	if Action and not Action:GetAttribute("ControlPreview") then
-		local Callback = PressedActions[Action]
-		PressedActions[Action] = nil
-		if Callback then
-			Callback(Enum.UserInputState.End)
-		end
+		FinishAction(Action :: GuiButton, Enum.UserInputState.Cancel)
 
 		Action:Destroy()
 	end
@@ -258,14 +294,13 @@ function DeviceController:IsDown(ActionName: string)
 		return false
 	end
 
-	if content:FindFirstChild(ActionName) then
-		return content[ActionName].GuiState == Enum.GuiState.Press
-	end
+	local Button = content:FindFirstChild(ActionName)
+	return Button ~= nil and PressedActions[Button :: GuiButton] ~= nil
 end
 
 function DeviceController:BindAction(
 	ActionName: string,
-	callback: (Enum.UserInputState) -> (),
+	callback: ActionCallback,
 	Name: string,
 	Position: UDim2,
 	PersistAcrossCharacters: boolean?
@@ -288,26 +323,25 @@ function DeviceController:BindAction(
 	if self:IsMobile() then
 		local Action = CreateButton(ActionName, Name, Position)
 
-		Action:GetPropertyChangedSignal("GuiState"):Connect(function()
-			if Player:GetAttribute("EditingMobileControls") then
+		Action.InputBegan:Connect(function(Input: InputObject)
+			if Input.UserInputType ~= Enum.UserInputType.Touch and Input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+			local Current = BoundActions[ActionName]
+			if not Current or PressedActions[Action] or not Action.Visible or not CanBegin(ActionName) then
 				return
 			end
 
-			if Action.GuiState == Enum.GuiState.Press and Action.Visible then
-				local Character = Player.Character
-				if Character and (Character:GetAttribute("RealmEditing") or not Validate:CanPerformIntroAction(Character, ActionName)) then
-					return
-				end
-
-				PressedActions[Action] = callback
-				callback(Enum.UserInputState.Begin)
-			elseif PressedActions[Action] then
-				PressedActions[Action] = nil
-				callback(Enum.UserInputState.End)
+			PressedActions[Action] = { Callback = Current.Callback, Input = Input }
+			Current.Callback(Enum.UserInputState.Begin, Input)
+		end)
+		Action:GetPropertyChangedSignal("Visible"):Connect(function()
+			if not Action.Visible then
+				FinishAction(Action, Enum.UserInputState.Cancel)
 			end
 		end)
 		Action.Destroying:Connect(function()
-			PressedActions[Action] = nil
+			FinishAction(Action, Enum.UserInputState.Cancel)
 		end)
 
 		UpdateActionButton(Action)
@@ -315,8 +349,12 @@ function DeviceController:BindAction(
 	end
 end
 
+function DeviceController:GetInputMode(): InputMode.Mode
+	return InputMode.FromPreference(UserInputService.PreferredInput)
+end
+
 function DeviceController:IsMobile(): boolean
-	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	return self:GetInputMode() == "Touch"
 end
 
 local function ClearButtons()
@@ -351,6 +389,37 @@ function DeviceController.KnitInit()
 end
 
 function DeviceController.KnitStart()
+	UserInputService.InputEnded:Connect(function(Input: InputObject)
+		for Button, Press in PressedActions do
+			if Press.Input == Input then
+				local State = if Input.UserInputState == Enum.UserInputState.End and CanBegin(Button.Name)
+					then Enum.UserInputState.End else Enum.UserInputState.Cancel
+				FinishAction(Button, State)
+			end
+		end
+	end)
+	Actions:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if not Actions.Enabled then
+			ReleaseActions()
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(ReleaseActions)
+	UserInputService.TextBoxFocused:Connect(ReleaseActions)
+	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(function()
+		if GuiService.MenuIsOpen then
+			ReleaseActions()
+		end
+	end)
+	for _, Attribute in { "ActionWheelOpen", "ConsoleHotbarOpen", "InDialog" } do
+		Player:GetAttributeChangedSignal(Attribute):Connect(function()
+			for Button in PressedActions do
+				if not CanBegin(Button.Name) then
+					FinishAction(Button, Enum.UserInputState.Cancel)
+				end
+			end
+		end)
+	end
+
 	UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(RefreshDevice)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(RefreshDevice)
 	PlayerGui.DescendantAdded:Connect(BindJumpButton)

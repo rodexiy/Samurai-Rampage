@@ -1,3 +1,5 @@
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -12,75 +14,79 @@ local SkillTreeController
 
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local ShapeshiftAppearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 
+local Source: (InputObject | Enum.UserInputType)?
+local Mode: InputMode.Mode?
+local StepConnection: RBXScriptConnection?
+
 local function StopRun()
+	if not StepConnection then
+		return
+	end
+	StepConnection:Disconnect()
+	StepConnection, Source, Mode = nil, nil, nil
 	Character:SetAttribute("Running", false)
 	CharacterShared:UpdateBoth(Character)
-	MovementService:Run(false)
+	task.spawn(function()
+		MovementService:Run(false)
+	end)
 end
 
 local Run = {
-	callback = function(inputState: Enum.UserInputState, _InputObject: InputObject?)
-		if inputState ~= Enum.UserInputState.Begin and inputState ~= Enum.UserInputState.End then
+	callback = function(State: Enum.UserInputState, Input: (InputObject | Enum.UserInputType)?)
+		if State == Enum.UserInputState.Cancel or State == Enum.UserInputState.End then
+			if Source == Input and (State == Enum.UserInputState.Cancel or Mode == "Keyboard") then
+				StopRun()
+			end
 			return
 		end
-		local MobileToggle = DeviceController:IsMobile() and (not _InputObject or _InputObject.KeyCode ~= Enum.KeyCode.ButtonL3)
-
-		if inputState == Enum.UserInputState.Begin then
-			if _InputObject and _InputObject.KeyCode == Enum.KeyCode.LeftShift and ShapeshiftAppearance.IsEquipped(Character) then
-				return
-			end
-
-			if Character:GetAttribute("Running") and MobileToggle then
-				StopRun()
-				return
-			end
-
-			if Validate:CanRun(Character) then
-				if Character:GetAttribute("Blocking") then
-					return
-				end
-
-				Character:SetAttribute("Running", true)
-				task.spawn(function()
-					MovementService:Run(true)
-				end)
-
-				CharacterShared:UpdateBoth(Character)
-
-				task.spawn(function()
-					while Character:GetAttribute("Running") do
-						if not Validate:CanRun(Character) then
-							Character:SetAttribute("Running", false)
-							break
-						end
-
-						CharacterShared:UpdateBoth(Character)
-
-						task.wait()
-					end
-					StopRun()
-				end)
-
-				local HasSkill = SkillTreeController:IsSkillUnlocked("No Run Stamina Drain")
-				while Character:GetAttribute("Running") do
-					local dt = task.wait(0.5)
-
-					if not HasSkill or Character:GetAttribute("InCombat") then
-						StaminaService:RemoveStamina(1.25 * dt * 2.25)
-					end
-				end
-			else
-				StopRun()
-			end
-		elseif Character:GetAttribute("Running") then
-			if MobileToggle then
-				return
-			end
-			StopRun()
+		if State ~= Enum.UserInputState.Begin or Player.Character ~= Character then
+			return
 		end
+		local InputType = if typeof(Input) == "Instance" then Input.UserInputType else Input
+		local NextMode = if InputType and InputMode.IsGamepad(InputType) then "Gamepad"
+			elseif InputType == Enum.UserInputType.Touch or Input == nil then "Touch" else "Keyboard"
+		if NextMode == "Keyboard" and ShapeshiftAppearance.IsEquipped(Character) then
+			return
+		end
+
+		if StepConnection then
+			if NextMode ~= "Keyboard" then
+				StopRun()
+			end
+			return
+		end
+		if not Validate:CanRun(Character) or Character:GetAttribute("Blocking") then
+			return
+		end
+
+		Source, Mode = Input, NextMode
+		Character:SetAttribute("Running", true)
+		CharacterShared:UpdateBoth(Character)
+		local HasSkill = SkillTreeController:IsSkillUnlocked("No Run Stamina Drain")
+		local Acc = 0
+		StepConnection = RunService.Heartbeat:Connect(function(DeltaTime: number)
+			if Player.Character ~= Character or not Character:GetAttribute("Running") or not Validate:CanRun(Character) then
+				StopRun()
+				return
+			end
+
+			CharacterShared:UpdateBoth(Character)
+			Acc += DeltaTime
+			if Acc >= 0.5 then
+				local Elapsed = Acc
+				Acc = 0
+				if not HasSkill or Character:GetAttribute("InCombat") then
+					StaminaService:RemoveStamina(1.25 * Elapsed * 2.25)
+				end
+			end
+		end)
+		task.spawn(function()
+			MovementService:Run(true)
+		end)
 	end,
 
 	keys = { Enum.KeyCode.LeftShift },
@@ -109,6 +115,21 @@ function Run.Start(_Services: any)
 		end)
 	end
 
+	local Changed = DeviceController.DeviceChanged:Connect(function()
+		if Mode == "Touch" and not DeviceController:IsMobile() then
+			StopRun()
+		end
+	end)
+	local Unfocused = UserInputService.WindowFocusReleased:Connect(StopRun)
+	local Removing: RBXScriptConnection
+	Removing = Player.CharacterRemoving:Connect(function(Removed: Model)
+		if Removed == Character then
+			StopRun()
+			Changed:Disconnect()
+			Unfocused:Disconnect()
+			Removing:Disconnect()
+		end
+	end)
 	DeviceController:BindAction("Run", Run.callback, "Run", UDim2.fromScale(0.775, 0.9))
 end
 

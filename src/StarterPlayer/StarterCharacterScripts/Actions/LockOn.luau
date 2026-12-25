@@ -96,8 +96,11 @@ local function GetStickThreshold(): number
 	return 0.96 - GetSensitivity("LockSwitchGamepad") * 0.06
 end
 
-local function ReadStickX(): number
-	for _, State in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
+local StickGamepad: Enum.UserInputType?
+
+local function ReadStickX(Gamepad: Enum.UserInputType): number
+	for _, State in UserInputService:GetGamepadState(Gamepad) do
 		if State.KeyCode == Enum.KeyCode.Thumbstick2 then
 			return State.Position.X
 		end
@@ -257,7 +260,7 @@ end
 
 LockOn.callback = function(
 	inputState: Enum.UserInputState,
-	_Input: InputObject?,
+	_Source: (InputObject | Enum.UserInputType)?,
 	TargetOverride: Model?,
 	ZoomOverride: number?
 )
@@ -315,12 +318,28 @@ LockOn.callback = function(
 			SmoothedZoomDistance = CombatZoomDistance
 			if not TargetOverride then
 				MouseSwipe = 0
-				StickArmed = math.abs(ReadStickX()) < STICK_REARM
+				local InputType = if typeof(_Source) == "Instance" then _Source.UserInputType
+					else UserInputService:GetLastInputType()
+				StickGamepad = if InputMode.IsGamepad(InputType) then InputType else nil
+				StickArmed = StickGamepad ~= nil and math.abs(ReadStickX(StickGamepad)) < STICK_REARM
 			end
 
 			Connections:Add(UserInputService.InputChanged:Connect(function(Input: InputObject)
-				if Input.KeyCode == Enum.KeyCode.Thumbstick2 and not IsSwitchBlocked() then
+				if Input.KeyCode ~= Enum.KeyCode.Thumbstick2 or IsSwitchBlocked() then
+					return
+				end
+				if not StickGamepad and InputMode.IsGamepad(Input.UserInputType) then
+					StickGamepad = Input.UserInputType
+					StickArmed = false
+				end
+				if Input.UserInputType == StickGamepad then
 					UpdateStickSwitch(Input.Position.X)
+				end
+			end))
+			Connections:Add(UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+				if StickGamepad == Gamepad then
+					StickGamepad = nil
+					StickArmed = false
 				end
 			end))
 			Connections:Add(UserInputService.InputChanged:Connect(function(Input: InputObject, GameProcessed: boolean)

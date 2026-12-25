@@ -51,13 +51,13 @@ return function(Config: any, Grid: any, Items: { [string]: any }): string
 	CheckSize("HannyaMask", 2, 2)
 	CheckSize("Tanegashima", 6, 2)
 	CheckSize("Bow", 2, 4)
-	CheckSize("Pickaxe", 3, 2)
+	CheckSize("Pickaxe", 1, 2)
 	CheckSize("Shovel", 1, 4)
 	CheckSize("RedGlasses", 2, 1)
 	CheckSize("Coffin", 2, 4)
 
 	local Override = Config.GetSize({Name = "BasicKatana", Class = "Weapon", Type = "Katana", InventorySize = {Width = 3, Height = 2}})
-	Check(Override.Width == 3 and Override.Height == 2, "Explicit item footprint must override category defaults")
+	Check(Override.Width == 6 and Override.Height == 1, "Legacy per-stack dimensions must not override the configured footprint")
 	local Unknown = Config.GetSize({Name = "FutureItem"})
 	Check(Unknown.Width == 1 and Unknown.Height == 1, "Unconfigured items must default to one cell")
 

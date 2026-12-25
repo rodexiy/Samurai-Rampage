@@ -157,7 +157,12 @@ local function IsBlocked(): boolean
 	return false
 end
 
+local AimInput: InputObject?
+local TouchAim = false
+
 local function StopDraw()
+	AimInput = nil
+	TouchAim = false
 	Holding = false
 	Started = nil
 	if BowSoundController and Character then
@@ -308,7 +313,7 @@ end
 local function TryBeginMobileAim()
 	if MobileAimPending and MobileEquipReady and Character and Character:GetAttribute("BowEquipped") then
 		MobileAimPending = false
-		BowController:BeginDraw()
+		BowController:BeginDraw(nil, true)
 	end
 end
 
@@ -562,7 +567,7 @@ local function HoldDrawPose()
 	end
 end
 
-function BowController:BeginDraw()
+function BowController:BeginDraw(Input: InputObject?, FromTouch: boolean?)
 	if not Character or Holding or (not BowConfig.IsFirearm and (ArrowCount <= 0 or workspace:GetServerTimeNow() < NextShot))
 		or not BowConfig.CanAttack(Character) or not Character:GetAttribute("BowEquipped") or IsBlocked() then
 		if Character and Character:GetAttribute("BowEquipped") and Character:FindFirstChild("ShapeshiftAppearance") then
@@ -571,6 +576,8 @@ function BowController:BeginDraw()
 		return
 	end
 
+	AimInput = Input
+	TouchAim = FromTouch == true
 	Holding = true
 	Started = workspace:GetServerTimeNow()
 	Seed = 0
@@ -615,7 +622,7 @@ local function MobileAimInput(State: Enum.UserInputState)
 	end
 
 	if Character:GetAttribute("BowEquipped") then
-		BowController:BeginDraw()
+		BowController:BeginDraw(nil, true)
 	else
 		local RequestedCharacter = Character
 		MobileAimRequest += 1
@@ -661,7 +668,14 @@ local function MobileFocusInput(State: Enum.UserInputState)
 end
 
 RefreshMobileActions = function()
-	if not DeviceController or not DeviceController:IsMobile() then
+	if not DeviceController then
+		return
+	end
+	if not DeviceController:IsMobile() then
+		MobileFocusRequested = false
+		if TouchAim or MobileAimPending then
+			BowController:CancelDraw()
+		end
 		return
 	end
 
@@ -695,6 +709,18 @@ RefreshMobileActions = function()
 end
 
 local function InputAction(Action: string, State: Enum.UserInputState, Input: InputObject?): Enum.ContextActionResult
+	local DrawAction = if BowConfig.IsFirearm then "BowCancel" else "BowDraw"
+	if Action == DrawAction and State == Enum.UserInputState.Cancel then
+		if AimInput == Input then
+			BowController:CancelDraw()
+		end
+		return Enum.ContextActionResult.Pass
+	end
+	if Action == DrawAction and State == Enum.UserInputState.End and AimInput ~= Input then
+		return Enum.ContextActionResult.Pass
+	end
+	local FromTouch = Input ~= nil and DeviceController:IsMobile()
+		and (Input.UserInputType == Enum.UserInputType.Touch or Input.UserInputType == Enum.UserInputType.MouseButton1)
 	if Input and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 		and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.MouseButton2) then
 		return Enum.ContextActionResult.Pass
@@ -720,8 +746,8 @@ local function InputAction(Action: string, State: Enum.UserInputState, Input: In
 	if BowConfig.IsFirearm then
 		if Action == "BowCancel" then
 			if State == Enum.UserInputState.Begin then
-				BowController:BeginDraw()
-			elseif State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
+				BowController:BeginDraw(Input, FromTouch)
+			elseif State == Enum.UserInputState.End then
 				BowController:CancelDraw()
 			end
 		elseif Action == "BowDraw" and State == Enum.UserInputState.Begin then
@@ -735,7 +761,7 @@ local function InputAction(Action: string, State: Enum.UserInputState, Input: In
 		BowController:CancelDraw()
 	elseif Action == "BowDraw" then
 		if State == Enum.UserInputState.Begin then
-			BowController:BeginDraw()
+			BowController:BeginDraw(Input, FromTouch)
 		elseif State == Enum.UserInputState.End and Holding then
 			local Now = workspace:GetServerTimeNow()
 			if not Started or Now - Started < BowConfig.MinDrawTime then
@@ -745,8 +771,6 @@ local function InputAction(Action: string, State: Enum.UserInputState, Input: In
 				NextShot = Now + RangedWeaponConfig.GetShotCooldown(BowConfig, Player)
 				StopDraw()
 			end
-		elseif State == Enum.UserInputState.Cancel then
-			BowController:CancelDraw()
 		end
 	end
 
@@ -758,8 +782,8 @@ function BowController:IsAiming(): boolean
 	return Holding and Character ~= nil and Character:GetAttribute("BowEquipped") == true
 end
 
-function BowController:HandleConsoleInput(Action: string, State: Enum.UserInputState)
-	InputAction(Action, State)
+function BowController:HandleConsoleInput(Action: string, State: Enum.UserInputState, Input: InputObject)
+	InputAction(Action, State, Input)
 end
 
 local function Render()

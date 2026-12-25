@@ -152,6 +152,20 @@ return function(Source: string, DamageSource: string, ValidateSource: string): s
 			},
 			BuffService = { RemoveBuffsByType = function() end },
 			WeaponService = { PlayM1Animation = Swing },
+			LayerService = { CanInteract = function()
+				return true
+			end },
+			QuestService = {
+				GetQuestData = function()
+					return {}
+				end,
+				BlocksPlayerDamage = function()
+					return false
+				end,
+			},
+			YagyuTrainingService = { AllowsDamage = function()
+				return true
+			end },
 		}
 		local Knit = {
 			CreateSignal = Signal,
@@ -170,11 +184,19 @@ return function(Source: string, DamageSource: string, ValidateSource: string): s
 						then Players
 						else {
 							Packages = { Knit = "Knit" },
-							Shared = { IntroCutsceneConfig = "Config", StatProgression = "Progression", KickConfig = "KickConfig" },
+							Shared = {
+								IntroCutsceneConfig = "Config", StatProgression = "Progression", KickConfig = "KickConfig",
+								Utils = { Water = "Water" },
+							},
 						}
 				end,
 			},
 			require = function(Name: string): any
+				if Name == "Water" then
+					return { BlocksActions = function()
+						return false
+					end }
+				end
 				return if Name == "Knit" then Knit elseif Name == "KickConfig" then { StaminaCost = 10 } else { CombatTutorial = Config }
 			end,
 			Vector3 = { new = V, zero = V(0, 0, 0) },
@@ -201,6 +223,7 @@ return function(Source: string, DamageSource: string, ValidateSource: string): s
 		end
 		local Service, Damage = Load(Source), Load(DamageSource)
 		Service.KnitInit()
+		Damage.KnitInit()
 		Service.KnitStart()
 		local F = {
 			Player = Player,

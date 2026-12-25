@@ -1,3 +1,6 @@
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6,6 +9,8 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryHotbarSlots = require(ReplicatedStorage.Shared.Utils.InventoryHotbarSlots)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 type HotbarSlot = {
@@ -37,6 +42,8 @@ local AnimationController
 local InventoryController
 local MenuController
 local InventoryDragController
+local KeybindController
+local ControlHintsController
 
 local Player = Players.LocalPlayer
 local PlayerGui: PlayerGui
@@ -59,6 +66,16 @@ local SelectionHighlight = false
 local RefreshQueued = false
 local PendingHotbarItem: string? = nil
 local AssigningSlots: { [number]: boolean } = {}
+
+type QuickCharge = {
+	Id: number, Slot: number, Tool: Tool, Character: Model, Input: InputObject?,
+	Aim: RBXScriptConnection?, Timer: thread?, Look: AlignOrientation?, Lock: AlignPosition?,
+}
+local Charge: QuickCharge?
+local ArmedSlot: number?
+local ArmedGamepad: Enum.UserInputType?
+local ArmedTool: Tool?
+local NextChargeId = 0
 
 local Character = Player.Character
 local KeysDisplay = {
@@ -105,6 +122,9 @@ function HotbarController:UpdateVisibility()
 		end
 	end
 	local GameplayHidden = TutorialHidden or DialogHidden or ConsoleHidden or MenuHidden
+	if TutorialHidden or DialogHidden or MenuHidden or InventoryOpen or InventoryModalHidden then
+		self:CancelQuickSkill()
+	end
 
 	if Background and Hotbar then
 		local Parent = if InventoryOpen and InventoryGui then InventoryGui else Hotbar
@@ -546,16 +566,29 @@ function HotbarController:HandleEquip()
 	HotbarController:LoadHotbar(HotbarController:HotbarEnabledBooleans())
 end
 
-function HotbarController:SelectConsoleSlot(Index: number?)
+function HotbarController:SelectConsoleSlot(Index: number?, Gamepad: Enum.UserInputType?)
 	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene")
 		or DialogHidden or Player:GetAttribute("InDialog") or InventoryController:IsOpen() then
 		return
 	end
 
+	self:CancelQuickSkill()
 	local Tool = self:GetToolInHotbarIndex(Index)
 	if Tool and IsQuickSkill(Tool) then
-		self.OnKeyPress(Index, Enum.UserInputState.Begin)
-		self.OnKeyPress(Index, Enum.UserInputState.End)
+		local Data = Items[Tool.Name]
+		if Data and Data.FireOnRelease and Gamepad then
+			ArmedSlot, ArmedGamepad, ArmedTool = Index, Gamepad, Tool
+			self:RefreshQuickSkillHint()
+			ContextActionService:BindActionAtPriority("CancelChargedSkill", function(_, State: Enum.UserInputState, Input: InputObject)
+				if State == Enum.UserInputState.Begin and Input.UserInputType == ArmedGamepad then
+					self:CancelQuickSkill()
+					return Enum.ContextActionResult.Sink
+				end
+				return Enum.ContextActionResult.Pass
+			end, false, Enum.ContextActionPriority.High.Value + 11, Enum.KeyCode.ButtonB)
+		else
+			self.OnKeyPress(Index, Enum.UserInputState.Begin)
+		end
 		return
 	end
 
@@ -582,12 +615,159 @@ function HotbarController:GetToolByNameFromPlayer(ToolName: string): Tool?
 	return nil
 end
 
-local Camera = workspace.CurrentCamera
-local Mouse = Player:GetMouse()
+local CameraMouse = Player:GetMouse()
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
-local Released = false
-function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
+local function UseQuickSkill(Tool: Tool, Caster: Model, State: Enum.UserInputState, Input: InputObject?, Id: number?)
+	if State == Enum.UserInputState.Cancel then
+		SkillService:UseSkill(Tool.Name, { InputState = State, ChargeId = Id, Character = Caster })
+		return
+	end
+
+	local Camera = workspace.CurrentCamera
+	if not Camera then
+		return
+	end
+	local Gamepad = Input ~= nil and InputMode.IsGamepad(Input.UserInputType)
+	local Ray = if Gamepad then Camera:ViewportPointToRay(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2) else CameraMouse.UnitRay
+	local Params = RaycastParams.new()
+	Params.FilterDescendantsInstances = LayerQuery.AppendHidden({ Caster, workspace.FaceHeadFolder })
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	local Cast = workspace:Spherecast(Ray.Origin, 5, Ray.Direction * 1000, Params)
+	local Hit = if Gamepad then CFrame.new(if Cast then Cast.Position else Ray.Origin + Ray.Direction * 1000) else CameraMouse.Hit
+
+	SkillService:UseSkill(Tool.Name, {
+		RootCFrame = Caster:GetPivot(),
+		CameraCFrame = Camera.CFrame,
+		MouseHit = Hit,
+		MouseCast = Cast,
+		InputState = State,
+		Character = Caster,
+		ChargeId = Id,
+	})
+end
+
+local function ClearArmedSkill()
+	if ArmedSlot ~= nil then
+		ArmedSlot, ArmedGamepad, ArmedTool = nil, nil, nil
+		ControlHintsController:Clear("ChargedSkill")
+		ContextActionService:UnbindAction("CancelChargedSkill")
+	end
+end
+
+function HotbarController:CancelQuickSkill()
+	if Charge then
+		self:FinishQuickSkill(Enum.UserInputState.Cancel)
+	else
+		ClearArmedSkill()
+	end
+end
+
+function HotbarController:FinishQuickSkill(State: Enum.UserInputState)
+	local Current = Charge
+	if not Current then
+		return
+	end
+	Charge = nil
+	local Timer = Current.Timer
+	if Timer and Timer ~= coroutine.running() then
+		task.cancel(Timer)
+	end
+	if Current.Aim then
+		Current.Aim:Disconnect()
+	end
+	if Current.Look then
+		Current.Look.Enabled = false
+	end
+	if Current.Lock then
+		Current.Lock.Enabled = false
+	end
+	if Current.Aim then
+		AnimationController:StopAnimationFind(Current.Character, "ThunderWrathStart")
+	end
+	ClearArmedSkill()
+	UseQuickSkill(Current.Tool, Current.Character, State, Current.Input, Current.Id)
+end
+
+local function BeginQuickSkill(Index: number, Tool: Tool, Caster: Model, Input: InputObject?)
+	local Data = Items[Tool.Name]
+	if not Data.FireOnRelease then
+		UseQuickSkill(Tool, Caster, Enum.UserInputState.Begin, Input)
+		return
+	end
+	if Charge or not Validate:CanUseSkill(Caster, Data.StaminaCost or 0) then
+		return
+	end
+
+	NextChargeId += 1
+	local Current: QuickCharge = { Id = NextChargeId, Slot = Index, Tool = Tool, Character = Caster, Input = Input }
+	Charge = Current
+	local Root = Caster.PrimaryPart
+	if Data.FollowMouse and Root then
+		local Look = Root:FindFirstChild("LookAtMouse") :: AlignOrientation?
+		local Lock = Root:FindFirstChild("LockCharacterMouse") :: AlignPosition?
+		if Look and Lock and not Look.Enabled and not Lock.Enabled then
+			Current.Look, Current.Lock = Look, Lock
+			Lock.Position = Root.Position
+			Lock.Enabled = true
+			Look.Enabled = true
+			Current.Aim = RunService.RenderStepped:Connect(function()
+				local Camera = workspace.CurrentCamera
+				if Camera then
+					local Aim = if Input and InputMode.IsGamepad(Input.UserInputType)
+						then Camera.CFrame.Position + Camera.CFrame.LookVector * 1000 else CameraMouse.Hit.Position
+					Look.LookAtPosition = Aim
+				end
+			end)
+			AnimationController:PlayAnimation(Caster, ReplicatedStorage.Assets.Animations.Skills.Artifacts.ThunderHeart.ThunderWrathStart)
+		end
+	end
+
+	if ArmedSlot ~= nil then
+		HotbarController:RefreshQuickSkillHint()
+	end
+	Current.Timer = task.delay(Data.MaxHoldDuration or 5, function()
+		if Charge == Current then
+			HotbarController:FinishQuickSkill(Enum.UserInputState.End)
+		end
+	end)
+	UseQuickSkill(Tool, Caster, Enum.UserInputState.Begin, Input, Current.Id)
+end
+
+function HotbarController:RefreshQuickSkillHint()
+	if ArmedSlot == nil then
+		return
+	end
+	local Attack = KeybindController:Get("Attack", "Gamepad")
+	ControlHintsController:Set("ChargedSkill", {
+		{ Label = if Charge then "Release to cast" else "Charge skill", Hold = not Charge, Gamepad = { Attack } },
+		ControlBindings.Menus.Cancel,
+	}, { Priority = 9 })
+end
+
+function HotbarController:HandleConsoleSkillInput(State: Enum.UserInputState, Input: InputObject): boolean
+	if State == Enum.UserInputState.Begin then
+		if ArmedSlot == nil or ArmedGamepad ~= Input.UserInputType then
+			return false
+		end
+		if self:GetToolInHotbarIndex(ArmedSlot) ~= ArmedTool then
+			self:CancelQuickSkill()
+			return true
+		end
+		self.OnKeyPress(ArmedSlot, State, Input)
+		return true
+	end
+	if Charge and Charge.Input == Input then
+		self:FinishQuickSkill(State)
+	end
+	return false
+end
+
+function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState, Input: InputObject?)
+	if Charge and Charge.Slot == value and Charge.Input == Input and state ~= Enum.UserInputState.Begin then
+		HotbarController:FinishQuickSkill(state)
+		return
+	end
 	if not value or not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character)
 		or (state == Enum.UserInputState.Begin
 			and (Player:GetAttribute("InIntroCutscene") or Character:GetAttribute("CounterLocked"))) then
@@ -636,110 +816,10 @@ function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState)
 
 	local SkillData = Items[_Tool.Name]
 	if IsQuickSkill(_Tool) and SkillData then
-		local Origin = Mouse.Origin
-		local Params = RaycastParams.new()
-		Params.FilterDescendantsInstances = LayerQuery.AppendHidden({ Character, workspace.FaceHeadFolder })
-		Params.FilterType = Enum.RaycastFilterType.Exclude
-
-		local Root = Character.PrimaryPart
-		local LookAtMouse = if Root then Root:FindFirstChild("LookAtMouse") :: AlignOrientation? else nil
-		local LockCharacterMouse = if Root then Root:FindFirstChild("LockCharacterMouse") :: AlignPosition? else nil
-
-		if state == Enum.UserInputState.End then
-			if LookAtMouse and LockCharacterMouse then
-				if SkillData.LockOnRelease then
-					Released = true
-				else
-					LookAtMouse.Enabled = false
-					LockCharacterMouse.Enabled = false
-				end
-			end
-		end
-
 		if state == Enum.UserInputState.Begin then
-			local StaminaCost = SkillData.StaminaCost or 0
-
-			if SkillData and SkillData.FollowMouse and Validate:CanUseSkill(Character, StaminaCost) then
-				task.spawn(function()
-					local MaxHoldDuration = SkillData.MaxHoldDuration or 5
-					Released = false
-
-					if LookAtMouse and LockCharacterMouse then
-						if not LookAtMouse.Enabled then
-							LookAtMouse.Enabled = true
-							LockCharacterMouse.Position = Character:GetPivot().Position
-							LockCharacterMouse.Enabled = true
-							local Acc = 0
-							AnimationController:PlayAnimation(
-								Character,
-								ReplicatedStorage.Assets.Animations.Skills.Artifacts.ThunderHeart.ThunderWrathStart
-							)
-
-							while LookAtMouse.Enabled and not Released do
-								LookAtMouse.CFrame = CFrame.new(Mouse.Hit.p)
-								Acc += task.wait()
-
-								if Acc >= MaxHoldDuration then
-									SkillService:UseSkill(_Tool.Name, {
-										RootCFrame = Character:GetPivot(),
-										CameraCFrame = Camera.CFrame,
-										MouseHit = Mouse.Hit,
-										MouseCast = workspace:Spherecast(
-											Origin.Position,
-											5,
-											Mouse.UnitRay.Direction * 1000,
-											Params
-										),
-										InputState = Enum.UserInputState.End,
-									})
-
-									if not SkillData.LockOnRelease then
-										LookAtMouse.Enabled = false
-										LockCharacterMouse.Enabled = false
-									end
-								end
-							end
-
-							if not SkillData.LockOnRelease or Character:GetAttribute("SkillState") == "Charged" then
-								task.delay(Character:GetAttribute("Ping"), function()
-									AnimationController:StopAnimationFind(Character, "ThunderWrathStart")
-								end)
-							else
-								task.spawn(function()
-									repeat
-										task.wait()
-									until Character:GetAttribute("SkillState") ~= "Charge"
-									task.wait(0.1)
-									AnimationController:StopAnimationFind(Character, "ThunderWrathStart")
-								end)
-							end
-
-							Released = false
-						end
-					end
-				end)
-			end
-
-			SkillService:UseSkill(_Tool.Name, {
-				RootCFrame = Character:GetPivot(),
-				CameraCFrame = Camera.CFrame,
-				MouseHit = Mouse.Hit,
-				MouseCast = workspace:Spherecast(Origin.Position, 5, Mouse.UnitRay.Direction * 1000, Params),
-				InputState = state,
-			})
+			Character.Humanoid:UnequipTools()
+			BeginQuickSkill(value, _Tool, Character, Input)
 		end
-
-		if SkillData and SkillData.FireOnRelease and state == Enum.UserInputState.End then
-			SkillService:UseSkill(_Tool.Name, {
-				RootCFrame = Character:GetPivot(),
-				CameraCFrame = Camera.CFrame,
-				MouseHit = Mouse.Hit,
-				MouseCast = workspace:Spherecast(Origin.Position, 5, Mouse.UnitRay.Direction * 1000, Params),
-				InputState = state,
-			})
-		end
-
-		Character.Humanoid:UnequipTools()
 		return
 	end
 
@@ -766,6 +846,13 @@ function HotbarController:BindCharacter()
 
 	SelectedSlot = nil
 	local BoundCharacter = Character
+	for _, Attribute in { "Died", "Downed", "Ragdoll", "RealmEditing", "UnlockMouse", "RealmTeleporting" } do
+		BoundCharacter:GetAttributeChangedSignal(Attribute):Connect(function()
+			if Character == BoundCharacter and BoundCharacter:GetAttribute(Attribute) then
+				self:CancelQuickSkill()
+			end
+		end)
+	end
 	local function RefreshTools(Child: Instance)
 		if Child:IsA("Tool") then
 			self:QueueRefresh()
@@ -828,12 +915,11 @@ function HotbarController.KnitInit()
 	SkillTreeController = Knit.GetController("SkillTreeController")
 	AnimationController = Knit.GetController("AnimationController")
 	InventoryDragController = Knit.GetController("InventoryDragController")
+	KeybindController = Knit.GetController("KeybindController")
+	ControlHintsController = Knit.GetController("ControlHintsController")
 end
 
 function HotbarController:BindButtons()
-	local PressedSlot: number?
-	local PressedInput: InputObject?
-
 	for Index, Slot in Slots do
 		Slot.Button.InputBegan:Connect(function(Input: InputObject)
 			if
@@ -858,9 +944,7 @@ function HotbarController:BindButtons()
 				and Tool
 				and IsQuickSkill(Tool)
 			then
-				PressedSlot = Index
-				PressedInput = Input
-				self.OnKeyPress(Index, Enum.UserInputState.Begin)
+				self.OnKeyPress(Index, Enum.UserInputState.Begin, Input)
 			end
 		end)
 
@@ -899,14 +983,6 @@ function HotbarController:BindButtons()
 		end)
 	end
 
-	UserInputService.InputEnded:Connect(function(Input: InputObject)
-		if PressedSlot ~= nil and (Input == PressedInput or Input.UserInputType == Enum.UserInputType.MouseButton1) then
-			local Index = PressedSlot
-			PressedSlot = nil
-			PressedInput = nil
-			self.OnKeyPress(Index, Enum.UserInputState.End)
-		end
-	end)
 end
 
 function HotbarController.KnitStart()
@@ -914,10 +990,45 @@ function HotbarController.KnitStart()
 	Hud = PlayerGui:WaitForChild("Hud") :: ScreenGui
 	Hotbar = Hud:WaitForChild("NewHotbar") :: ScreenGui
 	Background = Hotbar:WaitForChild("Background") :: Frame
+	Hotbar:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if not Hotbar.Enabled and Charge and ArmedGamepad == nil then
+			HotbarController:CancelQuickSkill()
+		end
+	end)
 	HotbarController:CreateSlots()
 	HotbarController:UpdateVisibility()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		HotbarController:CancelQuickSkill()
 		HotbarController:UpdateVisibility()
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		HotbarController:CancelQuickSkill()
+	end)
+	UserInputService.TextBoxFocused:Connect(function()
+		HotbarController:CancelQuickSkill()
+	end)
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		if ArmedGamepad == Gamepad then
+			HotbarController:CancelQuickSkill()
+		end
+	end)
+	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(function()
+		if GuiService.MenuIsOpen then
+			HotbarController:CancelQuickSkill()
+		end
+	end)
+	for _, Attribute in { "ActionWheelOpen", "ConsoleHotbarOpen", "InDialog", "EditingMobileControls" } do
+		Player:GetAttributeChangedSignal(Attribute):Connect(function()
+			if Player:GetAttribute(Attribute) then
+				HotbarController:CancelQuickSkill()
+			end
+		end)
+	end
+	Player.CharacterRemoving:Connect(function()
+		HotbarController:CancelQuickSkill()
+	end)
+	KeybindController.Changed:Connect(function()
+		HotbarController:CancelQuickSkill()
 	end)
 
 	Player.Backpack.ChildAdded:Connect(function(Child: Instance)
@@ -957,21 +1068,22 @@ function HotbarController.KnitStart()
 			return
 		end
 
-		HotbarController.OnKeyPress(value, Enum.UserInputState.Begin)
+		HotbarController.OnKeyPress(value, Enum.UserInputState.Begin, input)
 	end)
 
-	UserInputService.InputEnded:Connect(function(input: InputObject, gameProcessedEvent: boolean)
-		if gameProcessedEvent then
+	UserInputService.InputEnded:Connect(function(Input: InputObject)
+		if Charge and Charge.Input == Input and not InputMode.IsGamepad(Input.UserInputType) then
+			local State = if Input.UserInputState == Enum.UserInputState.End
+				then Enum.UserInputState.End else Enum.UserInputState.Cancel
+			HotbarController.OnKeyPress(Charge.Slot, State, Input)
 			return
 		end
-
-		local value = KeysDisplay[input.KeyCode]
-		if not value then
-			return
+		local Index = KeysDisplay[Input.KeyCode]
+		if Index then
+			AssigningSlots[Index] = nil
 		end
-
-		HotbarController.OnKeyPress(value, Enum.UserInputState.End)
 	end)
+
 
 	if Character then
 		HotbarController:LoadHotbar(HotbarController:HotbarEnabledBooleans())

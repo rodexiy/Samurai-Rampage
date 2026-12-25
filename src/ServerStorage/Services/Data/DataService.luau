@@ -12,6 +12,8 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local ProfileStore = require(ServerStorage.ServerAssets.Libraries.ProfileStore)
 local PROFILE_TEMPLATE = require(ServerStorage.Services.Services.Data.ProfileTemplate)
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
+local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
+local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
 local PlayerStore = ProfileStore.New(DataStoreKey, PROFILE_TEMPLATE)
 local Profiles: { [Player]: typeof(PlayerStore:StartSessionAsync()) } = {}
 
@@ -122,6 +124,20 @@ local function MigrateRenamedItems(Data: { [string]: any })
 	end
 end
 
+local function MigrateInventorySizes(Data: { [string]: any })
+	for _, Item in Data.Inventory do
+		InventoryStacks.ClearSize(Item)
+	end
+	Data.Backpack.Positions = InventoryGrid.SavePositions(Data.Backpack.Positions)
+
+	for _, Chest in Data.Realm.Storage do
+		for _, Item in Chest.Inventory do
+			InventoryStacks.ClearSize(Item)
+		end
+		Chest.Positions = InventoryGrid.SavePositions(Chest.Positions or {})
+	end
+end
+
 function DataService:LoadData(player)
 	local profile = PlayerStore:StartSessionAsync(`Player_{player.UserId}`, {
 		Cancel = function()
@@ -139,6 +155,7 @@ function DataService:LoadData(player)
 		profile:Reconcile() -- Fill in missing variables from PROFILE_TEMPLATE (optional)
 		MigrateRenamedItems(profile.Data)
 		RemovedItemService:Migrate(profile.Data)
+		MigrateInventorySizes(profile.Data)
 
 		profile.OnSessionEnd:Connect(function()
 			Profiles[player] = nil

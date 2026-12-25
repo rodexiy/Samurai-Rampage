@@ -99,6 +99,11 @@ function InventoryStackService:PlanAdd(
 	if not Definition or not InventoryGrid.IsInteger(Raw.Stack) or Raw.Stack <= 0 then
 		return 0, {}, {}, Layout.Positions
 	end
+
+	if Raw.GridSize ~= nil or Raw.InventorySize ~= nil then
+		Raw = table.clone(Raw)
+		InventoryStacks.ClearSize(Raw)
+	end
 	local Remaining = Raw.Stack
 	local Limit = Definition.MaxStack or 1
 	local Unique = Definition.Hidden or Definition.Class == "Skill" or Definition.Class == "Stance"
@@ -178,6 +183,7 @@ function InventoryStackService:PlanGridTransfer(
 		Used[InventoryStacks.Key(Item)] = true
 	end
 	local Copy = DeepCopy(Source)
+	InventoryStacks.ClearSize(Copy)
 	Copy.Id = NewId(Source.Name, Used)
 	Copy.Stack = math.min(Source.Stack, Limit)
 	local Positions = table.clone(Layout.Positions)

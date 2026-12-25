@@ -40,11 +40,37 @@ local function GetItems(Data: ItemData): ({ ItemData }, { [string]: ItemData })
 	return Items, ByName
 end
 
-local function IsSavedPosition(Position: any): boolean
-	return typeof(Position) == "table"
-		and InventoryGrid.IsInteger(Position.Column)
-		and InventoryGrid.IsInteger(Position.Row)
-		and typeof(Position.Rotated) == "boolean"
+function InventoryGridService:ResolvePositions(
+	Items: { ItemData },
+	SavedPositions: { [string]: InventoryGrid.Position },
+	Columns: number,
+	Rows: number
+): (Positions, { ItemData })
+	local Positions: Positions = {}
+	for _, Item in Items do
+		local Id = InventoryStacks.Key(Item)
+		local Saved = SavedPositions[Id]
+		if InventoryGrid.IsPosition(Saved) then
+			local Candidate = InventoryGrid.Placement(Item, Saved.Column, Saved.Row, Saved.Rotated)
+			if InventoryGrid.Fits(Positions, Candidate, Columns, Rows) then
+				Positions[Id] = Candidate
+			end
+		end
+	end
+
+	local Overflow = {}
+	for _, Item in Items do
+		local Id = InventoryStacks.Key(Item)
+		if not Positions[Id] then
+			local Candidate = InventoryGrid.FindPlacement(Item, Positions, Columns, Rows)
+			if Candidate then
+				Positions[Id] = Candidate
+			else
+				table.insert(Overflow, Item)
+			end
+		end
+	end
+	return Positions, Overflow
 end
 
 function InventoryGridService:GetLayout(Player: Player): ItemData
@@ -79,38 +105,21 @@ function InventoryGridService:GetLayout(Player: Player): ItemData
 		-- Preserve existing inventories during the one-time migration, without deleting excess items.
 		local Legacy = InventoryGrid.Arrange(Items, Backpack.Columns, Backpack.Rows)
 		for Index, Item in Items do
-			Backpack.Positions[InventoryStacks.Key(Item)] = Legacy.Placements[Index]
+			Backpack.Positions[InventoryStacks.Key(Item)] = InventoryGrid.SavePosition(Legacy.Placements[Index])
 		end
 		Backpack.Version = 1
 	end
 
-	local Positions: Positions = {}
+	local Positions, Excess = self:ResolvePositions(Items, Backpack.Positions, Backpack.Columns, Backpack.Rows)
 	local Overflow = {}
-	for _, Item in Items do
-		local Saved = Backpack.Positions[InventoryStacks.Key(Item)]
-		if IsSavedPosition(Saved) then
-			local Candidate = InventoryGrid.Placement(Item, Saved.Column, Saved.Row, Saved.Rotated)
-			if InventoryGrid.Fits(Positions, Candidate, Backpack.Columns, Backpack.Rows) then
-				Positions[InventoryStacks.Key(Item)] = Candidate
-			end
-		end
-	end
-
-	for _, Item in Items do
-		if not Positions[InventoryStacks.Key(Item)] then
-			local Candidate = InventoryGrid.FindPlacement(Item, Positions, Backpack.Columns, Backpack.Rows)
-			if Candidate then
-				Positions[InventoryStacks.Key(Item)] = Candidate
-			else
-				table.insert(Overflow, InventoryStacks.Key(Item))
-			end
-		end
+	for _, Item in Excess do
+		table.insert(Overflow, InventoryStacks.Key(Item))
 	end
 
 	for Name, Position in Positions do
 		local Previous = Backpack.Positions[Name]
 		if
-			not Previous
+			not InventoryGrid.IsPosition(Previous)
 			or Previous.Column ~= Position.Column
 			or Previous.Row ~= Position.Row
 			or Previous.Rotated ~= Position.Rotated
@@ -127,13 +136,13 @@ function InventoryGridService:GetLayout(Player: Player): ItemData
 		Backpack.Revision += 1
 	end
 
-	Backpack.Positions = Positions
+	Backpack.Positions = InventoryGrid.SavePositions(Positions)
 	return {
 		Tier = Backpack.Tier,
 		Columns = Backpack.Columns,
 		Rows = Backpack.Rows,
 		Revision = Backpack.Revision,
-		Positions = DeepCopy(Positions),
+		Positions = Positions,
 		Overflow = Overflow,
 	}
 end
@@ -209,7 +218,7 @@ function InventoryGridService:Move(
 		return false, "That space is blocked."
 	end
 
-	Data.Backpack.Positions[Name] = Candidate
+	Data.Backpack.Positions[Name] = InventoryGrid.SavePosition(Candidate)
 	Data.Backpack.Revision += 1
 	return true
 end
@@ -251,7 +260,7 @@ function InventoryGridService:SetEquippedItems(
 		return false, Reason
 	end
 
-	Data.Backpack.Positions = Positions
+	Data.Backpack.Positions = InventoryGrid.SavePositions(Positions)
 	Data.Backpack.Revision += 1
 	table.clear(Data.Equipped)
 	table.clear(Data.EquippedStackIds)

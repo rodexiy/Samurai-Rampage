@@ -45,17 +45,55 @@ local function CanAccess(Player: Player, Object: Model): boolean
 		and (Root.Position - Object.PrimaryPart.Position).Magnitude <= RealmStorageConfig.Range
 end
 
-local function GetChest(Data: ItemData, Id: string): Chest
+local function ResolveChestPositions(
+	Items: { ItemData },
+	Saved: { [string]: InventoryGrid.Position },
+	Size: Dimensions
+): { [string]: InventoryGrid.Placement }
+	local Entries = {}
+	for _, Item in Items do
+		table.insert(Entries, ItemService:ImplementData(Item))
+	end
+
+	local Positions, Overflow = InventoryGridService:ResolvePositions(Entries, Saved, Size.Columns, Size.Rows)
+	local Row = Size.Rows + 1
+	-- Keep items that no longer fit accessible below the chest's configured capacity.
+	for _, Item in Overflow do
+		local Id = InventoryStacks.Key(Item)
+		local Previous = Saved[Id]
+		local Rotated = Previous ~= nil and Previous.Rotated
+		local Placement = InventoryGrid.Placement(Item, 1, Row, Rotated)
+		if Placement.Width > Size.Columns then
+			Placement = InventoryGrid.Placement(Item, 1, Row, not Rotated)
+		end
+		Positions[Id] = Placement
+		Row += Placement.Height
+	end
+
+	return Positions
+end
+
+local function GetChest(Data: ItemData, Id: string, Size: Dimensions): Chest
 	Data.Realm.Storage = Data.Realm.Storage or {}
 	local Saved = Data.Realm.Storage[Id]
-	return Saved or { Inventory = {}, Positions = {} }
+	if not Saved then
+		return { Inventory = {}, Positions = {} }
+	end
+
+	return {
+		Inventory = Saved.Inventory,
+		Positions = ResolveChestPositions(Saved.Inventory, Saved.Positions or {}, Size),
+	}
 end
 
 local function SaveChest(Data: ItemData, Id: string, Chest: Chest)
-	Data.Realm.Storage[Id] = if #Chest.Inventory > 0 then Chest else nil
+	Data.Realm.Storage[Id] = if #Chest.Inventory > 0 then {
+		Inventory = Chest.Inventory,
+		Positions = InventoryGrid.SavePositions(Chest.Positions),
+	} else nil
 end
 
-local function GetSnapshot(Chest: Chest): ItemData
+local function GetSnapshot(Chest: Chest, Size: Dimensions): ItemData
 	local Entries = {}
 	for _, Item in Chest.Inventory do
 		local Entry = ItemService:ImplementData(Item)
@@ -63,18 +101,22 @@ local function GetSnapshot(Chest: Chest): ItemData
 		table.insert(Entries, Entry)
 	end
 
-	return { Entries = Entries, Positions = Chest.Positions }
+	local DisplayRows = Size.Rows
+	for _, Position in Chest.Positions do
+		DisplayRows = math.max(DisplayRows, Position.Row + Position.Height - 1)
+	end
+
+	return { Entries = Entries, Positions = Chest.Positions, DisplayRows = DisplayRows }
 end
 
-local function RemoveAmount(Items: { ItemData }, Positions: ItemData, Item: ItemData, Amount: number): boolean
+local function RemoveAmount(Items: { ItemData }, Positions: ItemData, Item: ItemData, Amount: number)
 	Item.Stack -= Amount
 	if Item.Stack > 0 then
-		return false
+		return
 	end
 
 	table.remove(Items, table.find(Items, Item))
 	Positions[InventoryStacks.Key(Item)] = nil
-	return true
 end
 
 local function Deposit(Player: Player, Data: ItemData, Chest: Chest, Size: Dimensions, Request: ItemData): string?
@@ -95,7 +137,6 @@ local function Deposit(Player: Player, Data: ItemData, Chest: Chest, Size: Dimen
 		end
 	end
 
-	local Layout = InventoryGridService:GetLayout(Player)
 	local Amount, Updates, NewItems, Positions = InventoryStackService:PlanGridTransfer(Chest, Source, {
 		Columns = Size.Columns, Rows = Size.Rows, Positions = Chest.Positions,
 	}, Request)
@@ -103,9 +144,8 @@ local function Deposit(Player: Player, Data: ItemData, Chest: Chest, Size: Dimen
 		return "The item doesn't fit here or the stack has changed."
 	end
 
-	if RemoveAmount(Data.Inventory, Layout.Positions, Source, Amount) then
-		Data.Backpack.Positions = Layout.Positions
-	end
+	InventoryGridService:GetLayout(Player)
+	RemoveAmount(Data.Inventory, Data.Backpack.Positions, Source, Amount)
 	Data.Backpack.Revision += 1
 	for _, Item in Chest.Inventory do
 		Item.Stack = Updates[InventoryStacks.Key(Item)] or Item.Stack
@@ -211,7 +251,7 @@ function RealmStorageService:Register(Owner: Player, Object: PVInstance, Id: str
 
 		local Token = HttpService:GenerateGUID(false)
 		Sessions[Player] = { Object = Object, Id = Id, Token = Token, Dimensions = Size, LastRequestId = 0 }
-		self.Client.Opened:Fire(Player, Token, Object, Prompt.ObjectText, Size, GetSnapshot(GetChest(Data, Id)))
+		self.Client.Opened:Fire(Player, Token, Object, Prompt.ObjectText, Size, GetSnapshot(GetChest(Data, Id, Size), Size))
 		QuestService:CallQuestFunction(Player, "ChestOpened", Id)
 	end)
 	Prompt.Parent = Object
@@ -257,23 +297,25 @@ function RealmStorageService.KnitStart()
 			RealmStorageService:Close(Player)
 			return
 		end
-		local Chest = GetChest(Data, Session.Id)
+		local Size = Session.Dimensions
+		local Chest = GetChest(Data, Session.Id, Size)
 		local Error, HotbarChanged
 		if Request.Kind == "Deposit" then
-			Error = Deposit(Player, Data, Chest, Session.Dimensions, Request)
+			Error = Deposit(Player, Data, Chest, Size, Request)
 		elseif Request.Kind == "Withdraw" then
 			Error, HotbarChanged = Withdraw(Player, Data, Chest, Request)
 		else
-			Error = UpdateChest(Chest, Session.Dimensions, Request)
+			Error = UpdateChest(Chest, Size, Request)
 		end
 		local BackpackRevision: number? = nil
 		if not Error then
+			Chest.Positions = ResolveChestPositions(Chest.Inventory, InventoryGrid.SavePositions(Chest.Positions), Size)
 			SaveChest(Data, Session.Id, Chest)
 			if Transfer then
 				BackpackRevision = InventoryService:UpdateUI(Player, HotbarChanged == true)
 			end
 		end
-		RealmStorageService.Client.Updated:Fire(Player, Session.Token, Request.RequestId, GetSnapshot(Chest), Error, BackpackRevision)
+		RealmStorageService.Client.Updated:Fire(Player, Session.Token, Request.RequestId, GetSnapshot(Chest, Size), Error, BackpackRevision)
 	end)
 	Players.PlayerRemoving:Connect(function(Player: Player)
 		Sessions[Player] = nil
