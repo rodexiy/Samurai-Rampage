@@ -80,6 +80,11 @@ local MouseNodeName: string? = nil
 local MouseOffset = Vector2.zero
 local MouseDragged = false
 local DRAG_THRESHOLD = 8
+local TOUCH_PICK_RADIUS = 36
+-- Pixels two fingers move before the gesture becomes a zoom or a rotation
+local GESTURE_THRESHOLD = 14
+type Gesture = { Kind: ("Zoom" | "Orbit")?, Center: Vector2, Distance: number }
+local TouchGesture: Gesture? = nil
 local SavedMouseBehavior: Enum.MouseBehavior? = nil
 local FIELD_OF_VIEW = 35
 local SPACING = 32
@@ -92,15 +97,9 @@ local CAMERA_BINDING = "SkillTreeSceneCamera"
 local GAMEPAD_BINDING = "SkillTreeSceneGamepad"
 local GAMEPAD_PRIORITY = Enum.ContextActionPriority.High.Value + 40
 local GAMEPAD_DEADZONE = 0.2
-local GAMEPAD_PAN_SPEED = 0.6
 local GAMEPAD_ORBIT_SPEED = 1.6
 local GAMEPAD_ZOOM_SPEED = 1.2
-local CursorController
-local Gamepad: Enum.UserInputType? = nil
-local MoveStick = Vector2.zero
-local OrbitStick = Vector2.zero
-local ZoomOut = 0
-local ZoomIn = 0
+local CursorController, TreeCursor
 local BackHandled = false
 type SavedCamera = {
 	Camera: Camera,
@@ -219,7 +218,7 @@ function SkillTreeSceneController:Project(Position: Vector3): (Vector2, number)
 	return Vector2.new(Projected.X, Projected.Y), Projected.Z
 end
 
-function SkillTreeSceneController:GetNodeAtPosition(Position: Vector2): string?
+function SkillTreeSceneController:GetNodeAtPosition(Position: Vector2, Radius: number?): string?
 	-- InputObject.Position and ScreenPointToRay both account for the GUI inset.
 	local Ray = SceneCamera:ScreenPointToRay(Position.X, Position.Y)
 	local Hit = workspace:Raycast(Ray.Origin, Ray.Direction * 5000, PickParams)
@@ -232,7 +231,7 @@ function SkillTreeSceneController:GetNodeAtPosition(Position: Vector2): string?
 
 	-- Small models still have a forgiving target when the camera is far away.
 	local Closest: string? = nil
-	local ClosestDistance = 24
+	local ClosestDistance = Radius or 24
 	local ClosestDepth = math.huge
 	for Name, Node in Nodes do
 		local Point, OnScreen = SceneCamera:WorldToScreenPoint(SCENE_ORIGIN + Node.Position)
@@ -250,6 +249,23 @@ function SkillTreeSceneController:GetNodeAtPosition(Position: Vector2): string?
 	end
 
 	return Closest
+end
+
+-- Where a node is, in the space of InputObject.Position, and its color. Nil when it is behind the camera.
+function SkillTreeSceneController:GetNodeOnScreen(Name: string?): (Vector2?, Color3?)
+	local Node = Name and Nodes[Name]
+	if not Node then
+		return nil, nil
+	end
+
+	local Point = SceneCamera:WorldToScreenPoint(SCENE_ORIGIN + Node.Position)
+	return if Point.Z > 0 then Vector2.new(Point.X, Point.Y) else nil, Node.Color
+end
+
+function SkillTreeSceneController:SelectNode(Name: string)
+	if Screen.Enabled and Nodes[Name] then
+		OnSelected(Name)
+	end
 end
 
 function SkillTreeSceneController:Render()
@@ -326,21 +342,23 @@ function SkillTreeSceneController:Orbit(Delta: Vector2, SkipRender: boolean?)
 	end
 end
 
-function SkillTreeSceneController:Zoom(Factor: number, SkipRender: boolean?)
+-- Anchor is the screen point that stays in place, the center when nil.
+function SkillTreeSceneController:Zoom(Factor: number, SkipRender: boolean?, Anchor: Vector2?)
 	RememberView()
 	self:CancelFocus()
-	Distance = math.clamp(Distance * Factor, 18, math.min(math.max(FitDistance * 1.5, 100), 1600))
+	local NextDistance = math.clamp(Distance * Factor, 18, math.min(math.max(FitDistance * 1.5, 100), 1600))
+	if Anchor then
+		local Offset = Anchor - InputSurface.AbsolutePosition - InputSurface.AbsoluteSize / 2
+		self:Pan(Offset * (NextDistance / Distance - 1), true)
+	end
+	Distance = NextDistance
 	if not SkipRender then
 		self:Render()
 	end
 end
 
-local function ResetGamepad()
-	Gamepad = nil
-	MoveStick = Vector2.zero
-	OrbitStick = Vector2.zero
-	ZoomOut = 0
-	ZoomIn = 0
+local function TriggerValue(Position: Vector3): number
+	return math.clamp((Position.Z - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE), 0, 1)
 end
 
 local function StickValue(Position: Vector3): Vector2
@@ -352,6 +370,27 @@ local function StickValue(Position: Vector3): Vector2
 	return Value.Unit * math.clamp((Magnitude - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE), 0, 1)
 end
 
+-- Reads the gamepads directly, so nothing that sinks their events can stop the tree. Zoom is negative to get closer.
+local function ReadGamepads(): (Vector2, Vector2, number)
+	local MoveStick, OrbitStick, Zoom = Vector2.zero, Vector2.zero, 0
+	for _, Gamepad in UserInputService:GetConnectedGamepads() do
+		for _, Input in UserInputService:GetGamepadState(Gamepad) do
+			if Input.KeyCode == Enum.KeyCode.Thumbstick1 then
+				MoveStick += StickValue(Input.Position)
+			elseif Input.KeyCode == Enum.KeyCode.Thumbstick2 then
+				OrbitStick += StickValue(Input.Position)
+			elseif Input.KeyCode == Enum.KeyCode.ButtonL2 then
+				Zoom += TriggerValue(Input.Position)
+			elseif Input.KeyCode == Enum.KeyCode.ButtonR2 then
+				Zoom -= TriggerValue(Input.Position)
+			end
+		end
+	end
+
+	return MoveStick, OrbitStick, Zoom
+end
+
+-- Handles the buttons and keeps the sticks and triggers away from the character.
 local function GamepadInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	if Input.KeyCode == Enum.KeyCode.ButtonB and State ~= Enum.UserInputState.Begin and BackHandled then
 		if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
@@ -363,7 +402,6 @@ local function GamepadInput(_Name: string, State: Enum.UserInputState, Input: In
 		return Enum.ContextActionResult.Pass
 	end
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
-		ResetGamepad()
 		return Enum.ContextActionResult.Pass
 	end
 	if Input.KeyCode == Enum.KeyCode.ButtonB then
@@ -374,20 +412,10 @@ local function GamepadInput(_Name: string, State: Enum.UserInputState, Input: In
 		end
 		return Enum.ContextActionResult.Pass
 	end
-	if Gamepad and Input.UserInputType ~= Gamepad then
-		return Enum.ContextActionResult.Sink
+	if Input.KeyCode == Enum.KeyCode.ButtonA and State == Enum.UserInputState.Begin then
+		task.spawn(TreeCursor.Press, TreeCursor)
 	end
-	Gamepad = Input.UserInputType
-	local Released = State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel
-	if Input.KeyCode == Enum.KeyCode.Thumbstick1 then
-		MoveStick = if Released then Vector2.zero else StickValue(Input.Position)
-	elseif Input.KeyCode == Enum.KeyCode.Thumbstick2 then
-		OrbitStick = if Released then Vector2.zero else StickValue(Input.Position)
-	elseif Input.KeyCode == Enum.KeyCode.ButtonL2 then
-		ZoomOut = if Released then 0 else math.clamp(Input.Position.Z, 0, 1)
-	elseif Input.KeyCode == Enum.KeyCode.ButtonR2 then
-		ZoomIn = if Released then 0 else math.clamp(Input.Position.Z, 0, 1)
-	end
+
 	return Enum.ContextActionResult.Sink
 end
 
@@ -396,18 +424,17 @@ function SkillTreeSceneController:UpdateGamepad(DeltaTime: number)
 		return
 	end
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
-		ResetGamepad()
 		return
 	end
 
 	local Step = math.clamp(DeltaTime, 0, 0.1)
+	local MoveStick, OrbitStick, Zoom = ReadGamepads()
 	if MoveStick ~= Vector2.zero then
-		self:Pan(Vector2.new(-MoveStick.X, MoveStick.Y) * InputSurface.AbsoluteSize.Y * GAMEPAD_PAN_SPEED * Step, true)
+		self:Pan(-TreeCursor:GetMovement(MoveStick, Step), true)
 	end
 	if OrbitStick ~= Vector2.zero then
 		self:Orbit(Vector2.new(OrbitStick.X, -OrbitStick.Y) * (GAMEPAD_ORBIT_SPEED / ROTATION_SPEED) * Step, true)
 	end
-	local Zoom = ZoomOut - ZoomIn
 	if Zoom ~= 0 then
 		self:Zoom(math.exp(Zoom * GAMEPAD_ZOOM_SPEED * Step), true)
 	end
@@ -430,11 +457,11 @@ function SkillTreeSceneController:ResetView()
 	Yaw = 0
 	Pitch = math.rad(60)
 	Focus = Center
+	TreeCursor:Reset()
 	self:Render()
 end
 
 function SkillTreeSceneController:StopInput()
-	ResetGamepad()
 	self:CancelFocus()
 	Dragging = false
 	DragButton = nil
@@ -442,6 +469,7 @@ function SkillTreeSceneController:StopInput()
 	MouseOffset = Vector2.zero
 	MouseDragged = false
 	Panning = false
+	TouchGesture = nil
 	table.clear(Touches)
 	if SavedMouseBehavior then
 		UserInputService.MouseBehavior = SavedMouseBehavior
@@ -456,7 +484,8 @@ function SkillTreeSceneController:BeginInput(Input: InputObject, NodeName: strin
 
 	self:CancelFocus()
 	if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-		NodeName = self:GetNodeAtPosition(Position2D(Input)) or NodeName
+		local Radius = if Input.UserInputType == Enum.UserInputType.Touch then TOUCH_PICK_RADIUS else nil
+		NodeName = self:GetNodeAtPosition(Position2D(Input), Radius) or NodeName
 	end
 
 	if Touches[Input] and NodeName then
@@ -486,6 +515,7 @@ function SkillTreeSceneController:BeginInput(Input: InputObject, NodeName: strin
 	elseif Input.UserInputType == Enum.UserInputType.Touch and not Touches[Input] then
 		local Position = Position2D(Input)
 		Touches[Input] = { Position = Position, Start = Position, Moved = false, NodeName = NodeName }
+		TouchGesture = nil
 
 		if self:GetTouchCount() > 1 then
 			for _, Touch in Touches do
@@ -512,6 +542,36 @@ local function TouchGeometry(): (Vector2, number)
 	end
 
 	return Center / math.max(#Positions, 1), if #Positions == 2 then (Positions[1] - Positions[2]).Magnitude else 0
+end
+
+-- Two fingers either zoom or rotate, so a pinch never tilts the tree by accident.
+function SkillTreeSceneController:MoveTwoFingers(
+	PreviousCenter: Vector2,
+	PreviousDistance: number,
+	Center: Vector2,
+	PinchDistance: number
+)
+	local Gesture = TouchGesture
+	if not Gesture then
+		Gesture = { Center = PreviousCenter, Distance = PreviousDistance }
+		TouchGesture = Gesture
+	end
+
+	if not Gesture.Kind then
+		local Pinch = math.abs(PinchDistance - Gesture.Distance)
+		local Drag = (Center - Gesture.Center).Magnitude
+		if math.max(Pinch, Drag) < GESTURE_THRESHOLD then
+			return
+		end
+		Gesture.Kind = if Pinch > Drag then "Zoom" else "Orbit"
+	end
+
+	if Gesture.Kind == "Orbit" then
+		self:Orbit(Center - PreviousCenter)
+	elseif PinchDistance > 1 and PreviousDistance > 1 then
+		self:Zoom(PreviousDistance / PinchDistance, true, Center)
+		self:Pan(Center - PreviousCenter)
+	end
 end
 
 function SkillTreeSceneController:MoveInput(Input: InputObject)
@@ -545,13 +605,10 @@ function SkillTreeSceneController:MoveInput(Input: InputObject)
 
 		if self:GetTouchCount() == 1 then
 			if Touch.Moved then
-				self:Orbit(Center - PreviousCenter)
+				self:Pan(Center - PreviousCenter)
 			end
-		else
-			if PinchDistance > 1 and PreviousDistance > 1 then
-				self:Zoom(PreviousDistance / PinchDistance)
-			end
-			self:Pan(Center - PreviousCenter)
+		elseif self:GetTouchCount() == 2 then
+			self:MoveTwoFingers(PreviousCenter, PreviousDistance, Center, PinchDistance)
 		end
 	elseif Input.UserInputType == Enum.UserInputType.MouseWheel then
 		local Position = UserInputService:GetMouseLocation() - InputSurface.AbsolutePosition
@@ -588,10 +645,17 @@ function SkillTreeSceneController:EndInput(Input: InputObject)
 		return
 	end
 
+	Touches[Input] = nil
+	TouchGesture = nil
 	if Screen.Enabled and not Touch.Moved and Touch.NodeName then
+		TreeCursor:Mark(Touch.NodeName)
 		OnSelected(Touch.NodeName)
 	end
-	Touches[Input] = nil
+end
+
+-- The gamepad uses the cursor of the tree, not the default one.
+local function UpdateMouseIcon()
+	CursorController:SetEnabled(UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad)
 end
 
 function SkillTreeSceneController:OpenScene()
@@ -618,12 +682,14 @@ function SkillTreeSceneController:OpenScene()
 	if GamepadService.GamepadCursorEnabled then
 		GamepadService:DisableGamepadCursor()
 	end
+	GuiService.SelectedObject = nil
 	ContextActionService:BindActionAtPriority(GAMEPAD_BINDING, GamepadInput, false, GAMEPAD_PRIORITY,
-		Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2, Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2, Enum.KeyCode.ButtonB)
+		Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2, Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2,
+		Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonB)
 	local Menus = ControlBindings.Menus
-	Knit.GetController("ControlHintsController"):Set("SkillTree", { Menus.Pan, Menus.Orbit, Menus.ZoomView, Menus.Back }, {
-		Priority = 11,
-	})
+	Knit.GetController("ControlHintsController"):Set("SkillTree", {
+		Menus.MoveCursor, Menus.Pan, Menus.Select, Menus.Orbit, Menus.ZoomView, Menus.Back,
+	}, { Priority = 11, Left = true }) -- The description is on the right
 	for Property, Value in SCENE_LIGHTING do
 		LightingState[Property] = SceneLighting[Property]
 		SceneLighting[Property] = Value
@@ -645,11 +711,12 @@ function SkillTreeSceneController:OpenScene()
 	Bloom.Parent = Lighting
 	World.Parent = workspace
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	CursorController:SetEnabled(true)
+	UpdateMouseIcon()
 	self:ResetView()
 	RunService:BindToRenderStep(CAMERA_BINDING, Enum.RenderPriority.Camera.Value + 10, function(DeltaTime: number)
 		self:UpdateGamepad(DeltaTime)
 		self:Render()
+		TreeCursor:Update(DeltaTime)
 		if CameraState then
 			UserInputService.MouseBehavior = if Dragging
 				then Enum.MouseBehavior.LockCurrentPosition
@@ -742,6 +809,7 @@ function SkillTreeSceneController:Create(Gui: ScreenGui, Callback: (string) -> (
 	Overlay.BackgroundTransparency = 1
 	Overlay.ZIndex = 2
 	Overlay.Parent = Screen
+	TreeCursor:Create(Screen, InputSurface)
 
 	InputSurface.InputBegan:Connect(function(Input: InputObject)
 		self:BeginInput(Input)
@@ -755,15 +823,20 @@ function SkillTreeSceneController:Create(Gui: ScreenGui, Callback: (string) -> (
 	UserInputService.WindowFocusReleased:Connect(function()
 		self:StopInput()
 	end)
-	UserInputService.GamepadDisconnected:Connect(function(InputType: Enum.UserInputType)
-		if Gamepad == InputType then
-			ResetGamepad()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if CameraState then
+			UpdateMouseIcon()
 		end
 	end)
-	UserInputService.TextBoxFocused:Connect(ResetGamepad)
 	GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(function()
 		if Screen.Enabled and CameraState and GamepadService.GamepadCursorEnabled then
 			GamepadService:DisableGamepadCursor()
+		end
+	end)
+	-- A selected button would take the stick. Meditation can select one again while it closes, after the tree opened.
+	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
+		if Screen.Enabled and CameraState and GuiService.SelectedObject then
+			GuiService.SelectedObject = nil
 		end
 	end)
 	InputSurface:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -1069,6 +1142,7 @@ end
 
 function SkillTreeSceneController.KnitInit()
 	CursorController = Knit.GetController("CursorController")
+	TreeCursor = Knit.GetController("SkillTreeCursorController")
 end
 
 return SkillTreeSceneController

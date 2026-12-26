@@ -120,7 +120,9 @@ local Menus: { [string]: Binding } = {
 	Tabs = { Label = "Tabs", Gamepad = { Enum.KeyCode.ButtonL1, "/", Enum.KeyCode.ButtonR1 } },
 	ActionWheel = { Label = "Action wheel", Keyboard = { Enum.KeyCode.Tab }, Gamepad = { Enum.KeyCode.ButtonL1 } },
 	Hotbar = { Label = "Hotbar", Gamepad = { Enum.KeyCode.ButtonR1 } },
-	Pan = { Label = "Pan", Keyboard = { Enum.UserInputType.MouseButton1 }, Gamepad = { Enum.KeyCode.Thumbstick1 } },
+	Pan = { Label = "Pan", Keyboard = { Enum.UserInputType.MouseButton1 } },
+	MoveCursor = { Label = "Move cursor", Gamepad = { Enum.KeyCode.Thumbstick1 } },
+	Select = { Label = "Select", Gamepad = { Enum.KeyCode.ButtonA } },
 	Orbit = { Label = "Orbit", Keyboard = { Enum.UserInputType.MouseButton2 }, Gamepad = { Enum.KeyCode.Thumbstick2 } },
 	ZoomView = {
 		Label = "Zoom",

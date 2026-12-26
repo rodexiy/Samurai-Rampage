@@ -7,11 +7,12 @@ local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
 type Binding = ControlBindings.Binding
-type Context = { Entries: { Binding }, Priority: number, Scale: number, Order: number }
+type Context = { Entries: { Binding }, Priority: number, Scale: number, Order: number, Left: boolean }
 type Row = { Binding: Binding, Frame: Frame }
 export type Options = {
 	Priority: number?, -- The highest priority context is shown; the latest one wins ties.
 	Scale: number?, -- Multiplies the bar size while this context is shown.
+	Left: boolean?, -- Puts the bar in the bottom left corner while this context is shown.
 }
 
 local ControlHintsController = Knit.CreateController({ Name = "ControlHintsController" })
@@ -70,6 +71,7 @@ local CONDITION_ATTRIBUTES = { "Weapon", "Bow", "WeaponEquipped", table.unpack(B
 local InputGlyphController
 local Gui: ScreenGui
 local Bar: Frame
+local BarLayout: UIListLayout
 local Callout: Frame
 local Contexts: { [string]: Context } = {}
 local ContextOrder = 0
@@ -195,6 +197,14 @@ local function GetActiveContext(): Context?
 	return Best
 end
 
+local function PlaceBar(Left: boolean)
+	Bar.AnchorPoint = Vector2.new(if Left then 0 else 1, 1)
+	Bar.Position = if Left then UDim2.new(0, 16, 1, -16) else UDim2.new(1, -16, 1, -16)
+	BarLayout.HorizontalAlignment = if Left
+		then Enum.HorizontalAlignment.Left
+		else Enum.HorizontalAlignment.Right
+end
+
 local function Render()
 	if not Gui then
 		return
@@ -206,6 +216,7 @@ local function Render()
 
 	local Context = if IsBarHidden() then nil else GetActiveContext()
 	if Context then
+		PlaceBar(Context.Left)
 		local IconSize = math.round(BAR_ICON_SIZE * Context.Scale)
 		for Index, Binding in Context.Entries do
 			local Row = CanUse(Binding) and BuildRow(Binding, IconSize, Bar, Index, false)
@@ -239,6 +250,7 @@ function ControlHintsController:Set(Id: string, Entries: { Binding }, Options: O
 		Priority = Options and Options.Priority or 0,
 		Scale = Options and Options.Scale or 1,
 		Order = if Existing then Existing.Order else ContextOrder,
+		Left = Options ~= nil and Options.Left == true,
 	}
 	Render()
 end
@@ -315,7 +327,7 @@ function ControlHintsController.KnitStart()
 		Position = UDim2.new(1, -16, 1, -16),
 		Visible = false,
 	}, Gui)
-	Create("UIListLayout", {
+	BarLayout = Create("UIListLayout", {
 		HorizontalAlignment = Enum.HorizontalAlignment.Right,
 		VerticalAlignment = Enum.VerticalAlignment.Bottom,
 		SortOrder = Enum.SortOrder.LayoutOrder,
