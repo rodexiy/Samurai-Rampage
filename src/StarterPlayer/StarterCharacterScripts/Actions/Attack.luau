@@ -43,7 +43,7 @@ local Attack = {
 			return
 		end
 
-		if Input and TryDashSlash and TryDashSlash() then
+		if TryDashSlash and TryDashSlash() then
 			return
 		end
 

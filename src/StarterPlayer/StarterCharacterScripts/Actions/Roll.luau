@@ -134,73 +134,6 @@ local function MoveRoll(State: RollState, Movement: Vector3, DistanceMultiplier:
 end
 
 local Roll = {
-	callback = function(InputState: Enum.UserInputState, _InputObject: InputObject?)
-		if InputState ~= Enum.UserInputState.Begin or not Validate:CanRoll(Character) then
-			return
-		end
-
-		local FacingLocked = CameraController:IsFacingCamera()
-		local WasRunning = Character:GetAttribute("Running") == true
-		local Camera = workspace.CurrentCamera
-		local Facing = RootPart.CFrame
-		if FacingLocked and Camera then
-			local Flat = Camera.CFrame.LookVector * Vector3.new(1, 0, 1)
-			if Flat.Magnitude > 0.001 then
-				Facing = CFrame.lookAt(RootPart.Position, RootPart.Position + Flat)
-			end
-		end
-		local Direction, Movement = RollDirection.Resolve(Facing, GetMovement(), FacingLocked, WasRunning)
-		local State: RollState = {
-			Id = workspace:GetServerTimeNow(),
-			CanConvert = Direction == "Forward" and Character:GetAttribute("WeaponType") == "Katana"
-				and not Character:GetAttribute("DashSlashDebounce") and Validate:CanAttack(Character) == true,
-			MovementDuration = ROLL_MOVEMENT_DURATION,
-		}
-		ActiveRoll = State
-
-		local FirstPerson = Camera ~= nil and (Camera.CFrame.Position - Camera.Focus.Position).Magnitude <= 1
-		CameraController:ReleaseRotation()
-		if not FacingLocked and not FirstPerson then
-			RootPart.CFrame = CFrame.lookAt(RootPart.Position, RootPart.Position + Movement)
-		end
-		Character:SetAttribute("RollClientDebounce", true)
-		Character:SetAttribute("Rolling", true)
-		local RollDuration, DistanceMultiplier = TalentConfig.GetRollProfile(
-			SkillTreeController:IsSkillUnlocked("Long Roll"), SkillTreeController:IsSkillUnlocked("Short Roll")
-		)
-		task.delay(RollDuration, function()
-			Character:SetAttribute("RollClientDebounce", false)
-		end)
-		local StartFrame = Character:GetPivot()
-		local HasLightningDash = Character:GetAttribute("Race") == "Raijin"
-			and SkillTreeController:IsSkillUnlocked("Lightning Dash")
-		MovementService.RollInput:Fire("Roll", Character, State.Id, Direction, StartFrame)
-
-		if not HasLightningDash then
-			local Animation = RollDirectionsAnimations[Direction] :: AnimationTrack
-			State.Animation = Animation
-			Animation.Priority = Enum.AnimationPriority.Action
-			Animation:Play()
-			Animation:AdjustSpeed(0.5 / RollDuration)
-		end
-
-		local Params = RaycastParams.new()
-		Params.RespectCanCollide = true
-		Params.FilterDescendantsInstances = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
-		Params:AddToFilter(Character)
-		Params.FilterType = Enum.RaycastFilterType.Exclude
-
-		if HasLightningDash then
-			local Hit = workspace:Raycast(RootPart.Position, Movement * 8, Params)
-			local Distance = if Hit then math.max(0, Hit.Distance - 0.5) else 8
-			TeleportCharacter(Character, Character:GetPivot() + Movement * Distance)
-			return
-		end
-
-		AnimateCamera()
-		MoveRoll(State, Movement, DistanceMultiplier, Params)
-	end,
-
 	keys = { Enum.KeyCode.Q },
 }
 
@@ -222,10 +155,96 @@ function Roll.TryDashSlash(): boolean
 	return true
 end
 
+local function StartRoll(WithDashSlash: boolean?)
+	if not Validate:CanRoll(Character) then
+		return
+	end
+
+	local FacingLocked = CameraController:IsFacingCamera()
+	local WasRunning = Character:GetAttribute("Running") == true
+	local Camera = workspace.CurrentCamera
+	local Facing = RootPart.CFrame
+	if FacingLocked and Camera then
+		local Flat = Camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if Flat.Magnitude > 0.001 then
+			Facing = CFrame.lookAt(RootPart.Position, RootPart.Position + Flat)
+		end
+	end
+	local RequestedMovement = if WithDashSlash and FacingLocked then Facing.LookVector else GetMovement()
+	local Direction, Movement = RollDirection.Resolve(Facing, RequestedMovement, FacingLocked, WasRunning)
+	local CanConvert = Direction == "Forward" and Character:GetAttribute("WeaponType") == "Katana"
+		and not Character:GetAttribute("DashSlashDebounce") and Validate:CanAttack(Character) == true
+	if WithDashSlash and not CanConvert then
+		return
+	end
+
+	local State: RollState = {
+		Id = workspace:GetServerTimeNow(),
+		CanConvert = CanConvert,
+		MovementDuration = ROLL_MOVEMENT_DURATION,
+	}
+	ActiveRoll = State
+
+	local FirstPerson = Camera ~= nil and (Camera.CFrame.Position - Camera.Focus.Position).Magnitude <= 1
+	CameraController:ReleaseRotation()
+	if not FacingLocked and not FirstPerson then
+		RootPart.CFrame = CFrame.lookAt(RootPart.Position, RootPart.Position + Movement)
+	end
+	Character:SetAttribute("RollClientDebounce", true)
+	Character:SetAttribute("Rolling", true)
+	local RollDuration, DistanceMultiplier = TalentConfig.GetRollProfile(
+		SkillTreeController:IsSkillUnlocked("Long Roll"), SkillTreeController:IsSkillUnlocked("Short Roll")
+	)
+	task.delay(RollDuration, function()
+		Character:SetAttribute("RollClientDebounce", false)
+	end)
+	local StartFrame = Character:GetPivot()
+	local HasLightningDash = Character:GetAttribute("Race") == "Raijin"
+		and SkillTreeController:IsSkillUnlocked("Lightning Dash")
+	MovementService.RollInput:Fire("Roll", Character, State.Id, Direction, StartFrame)
+	if WithDashSlash then
+		Roll.TryDashSlash()
+	end
+
+	if not HasLightningDash then
+		local Animation = RollDirectionsAnimations[Direction] :: AnimationTrack
+		State.Animation = Animation
+		Animation.Priority = Enum.AnimationPriority.Action
+		Animation:Play()
+		Animation:AdjustSpeed(0.5 / RollDuration)
+	end
+
+	local Params = RaycastParams.new()
+	Params.RespectCanCollide = true
+	Params.FilterDescendantsInstances = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
+	Params:AddToFilter(Character)
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+
+	if HasLightningDash then
+		local Hit = workspace:Raycast(RootPart.Position, Movement * 8, Params)
+		local Distance = if Hit then math.max(0, Hit.Distance - 0.5) else 8
+		TeleportCharacter(Character, Character:GetPivot() + Movement * Distance)
+		return
+	end
+
+	AnimateCamera()
+	MoveRoll(State, Movement, DistanceMultiplier, Params)
+end
+
+function Roll.callback(InputState: Enum.UserInputState, _InputObject: InputObject?)
+	if InputState == Enum.UserInputState.Begin then
+		StartRoll()
+	end
+end
+
 local function BindDashSlashButton()
 	local function DashSlashInput(InputState: Enum.UserInputState)
-		if InputState == Enum.UserInputState.Begin then
-			Roll.TryDashSlash()
+		if InputState ~= Enum.UserInputState.Begin or Player.Character ~= Character then
+			return
+		end
+
+		if not Roll.TryDashSlash() and not Character:GetAttribute("Rolling") then
+			StartRoll(true)
 		end
 	end
 
