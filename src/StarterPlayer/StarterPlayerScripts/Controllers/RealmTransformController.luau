@@ -427,9 +427,6 @@ function RealmTransformController.KnitStart()
 			AlertController:Alert(Reason or "Unable to transform object.", "Warn")
 		end
 	end)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-		RealmTransformController:Cancel()
-	end)
 	UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
 		if not Active or Pending or Processed or UserInputService:GetFocusedTextBox() then
 			return

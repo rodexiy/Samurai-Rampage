@@ -69,6 +69,11 @@ local function FinishDrag()
 	SaveLayout()
 end
 
+local function CancelDrag()
+	Drag = nil
+	ApplyLayout()
+end
+
 local function MoveDrag(Input: InputObject)
 	local Current = Drag
 	if not Current or (Input ~= Current.Input and not (
@@ -152,7 +157,7 @@ function MobileControlsController:SetEditing(Active: boolean): boolean
 		ActionWheelController:Close()
 		MenuController:CloseAllMenus()
 	else
-		FinishDrag()
+		CancelDrag()
 	end
 
 	Editing = Active
@@ -238,8 +243,7 @@ function MobileControlsController.KnitStart()
 		end
 	end)
 	local function RefreshLayout()
-		FinishDrag()
-		ApplyLayout()
+		CancelDrag()
 	end
 	Content:GetPropertyChangedSignal("AbsoluteSize"):Connect(RefreshLayout)
 	PlayerGui:GetPropertyChangedSignal("CurrentScreenOrientation"):Connect(RefreshLayout)
@@ -250,8 +254,12 @@ function MobileControlsController.KnitStart()
 	UserInputService.InputChanged:Connect(MoveDrag)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
 		if Drag and Input == Drag.Input then
-			MoveDrag(Input)
-			FinishDrag()
+			if Input.UserInputState == Enum.UserInputState.End then
+				MoveDrag(Input)
+				FinishDrag()
+			else
+				CancelDrag()
+			end
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(function()

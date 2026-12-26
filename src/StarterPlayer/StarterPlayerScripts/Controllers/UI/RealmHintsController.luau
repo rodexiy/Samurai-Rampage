@@ -1,3 +1,6 @@
+local GamepadService = game:GetService("GamepadService")
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
@@ -10,7 +13,7 @@ local CONTEXT = "RealmEditor"
 -- The editor keeps its larger hints and wins over gameplay and menu hints.
 local OPTIONS = { Priority = 20, Scale = 1.25 }
 
-local Editor, Placement, Transform, Deletion, Reticle, Gamepad, ControlHints
+local Editor, Placement, Transform, Deletion, Reticle, Gamepad, ControlHints, Pointer
 
 local function GetTransformHints(): { ControlBindings.Binding }
 	local Hints = { Bindings.Apply, Bindings.Cancel, Bindings.TransformMode }
@@ -30,6 +33,8 @@ end
 local function GetHints(): { ControlBindings.Binding }
 	if Gamepad:IsCatalogOpen() then
 		return { Bindings.Select, Bindings.Back }
+	elseif Pointer:IsGamepad() and (Pointer:IsNavigatingUi() or UserInputService:GetFocusedTextBox()) then
+		return {}
 	end
 
 	local Mode = Reticle:GetMode()
@@ -67,6 +72,7 @@ function RealmHintsController.KnitInit()
 	Reticle = Knit.GetController("RealmReticleController")
 	Gamepad = Knit.GetController("RealmGamepadController")
 	ControlHints = Knit.GetController("ControlHintsController")
+	Pointer = Knit.GetController("RealmPointerController")
 end
 
 function RealmHintsController.KnitStart()
@@ -77,6 +83,8 @@ function RealmHintsController.KnitStart()
 	for _, Signal in {
 		Editor.Changed, Placement.Started, Placement.Finished, Transform.Changed, Transform.Selected,
 		Transform.Deselected, Transform.ModeChanged, Deletion.Changed, Reticle.ModeChanged, Gamepad.CatalogChanged,
+		GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"), GuiService:GetPropertyChangedSignal("SelectedObject"),
+		UserInputService:GetPropertyChangedSignal("PreferredInput"), UserInputService.TextBoxFocused, UserInputService.TextBoxFocusReleased,
 	} do
 		Signal:Connect(Schedule)
 	end

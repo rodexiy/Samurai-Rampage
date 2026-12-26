@@ -1,6 +1,11 @@
 local InventoryStacks = {}
 type ItemData = { [string]: any }
 
+function InventoryStacks.ClearSize(Item: ItemData)
+	Item.GridSize = nil
+	Item.InventorySize = nil
+end
+
 function InventoryStacks.Key(Item: ItemData): string
 	return Item.Id or Item.Name
 end

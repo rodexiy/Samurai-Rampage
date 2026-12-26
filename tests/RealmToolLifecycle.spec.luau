@@ -84,8 +84,21 @@ return function(Transform: any, Deletion: any, Mobile: any, Context: any): strin
 		Transform:SetMode("Rotate")
 		Gizmo.Began:Fire(2)
 		Gizmo.Dragged:Fire(2, 15)
-		Transform:Apply()
-		Service.TransformResult:Fire(Context.TransformRequest.Id, true)
+		local Anchor = Transform:GetAnchor()
+		local Frame = Anchor.CFrame
+		Context.Input.PreferredInput = Enum.PreferredInput.Gamepad
+		Context.Input:GetPropertyChangedSignal("PreferredInput"):Fire()
+		Check(Transform:IsActive() and Transform:GetAnchor() == Anchor and Anchor.CFrame == Frame,
+			"Switching from touch to gamepad preserves the active transform and its preview")
+		Check(Transform:Apply(), "Confirm the transformed preview once")
+		local Request = Context.TransformRequest
+		Context.Input.PreferredInput = Enum.PreferredInput.Touch
+		Context.Input:GetPropertyChangedSignal("PreferredInput"):Fire()
+		Check(Transform:IsPending() and not Transform:Apply() and Context.TransformRequest == Request,
+			"Switching devices while the server responds preserves the pending request")
+		Service.TransformResult:Fire(Request.Id - 1, true)
+		Check(Transform:IsPending(), "An older result does not finish the current transform")
+		Service.TransformResult:Fire(Request.Id, true)
 		task.wait()
 		Check(Transform:IsActive() and Transform:GetAnchor() == nil
 			and Context.PlayerGui:FindFirstChild("RealmObjectControls") == nil

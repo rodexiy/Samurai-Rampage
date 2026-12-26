@@ -27,12 +27,25 @@ local Menus = ControlBindings.Menus
 
 local MENU_PRIORITY = 10
 
+local function WithInputs(Binding: Binding, InputsFrom: Binding): Binding
+	local Hint = table.clone(Binding)
+	Hint.Keyboard = InputsFrom.Keyboard
+	Hint.Gamepad = InputsFrom.Gamepad
+	return Hint
+end
+
 local function GetRangedHints(Holder: Instance): { Binding }
-	if RangedWeaponConfig.GetForCharacter(Holder :: Model).IsFirearm then
-		return { Ranged.Aim, Ranged.Shoot, Ranged.Holster }
+	local IsFirearm = RangedWeaponConfig.GetForCharacter(Holder :: Model).IsFirearm
+	local Aim = table.clone(if IsFirearm then Ranged.Aim else Ranged.Cancel)
+	local Shot = table.clone(if IsFirearm then Ranged.Shoot else Ranged.Draw)
+	Aim.Gamepad = Combat.Block.Gamepad
+	Shot.Gamepad = Combat.Attack.Gamepad
+	local Holster = WithInputs(Ranged.Holster, Combat.Ranged)
+	if IsFirearm then
+		return { Aim, Shot, Holster }
 	end
 
-	return { Ranged.Draw, Ranged.Cancel, Ranged.Focus, Ranged.Holster }
+	return { Shot, Aim, Ranged.Focus, Holster }
 end
 
 local function GetToolHints(Holder: Instance): { Binding }
@@ -95,6 +108,7 @@ local PLAYER_STATES: { State } = {
 }
 
 local ControlHintsController
+local KeybindController
 
 local function Refresh(State: State, Holder: Instance)
 	local Entries = if type(State.Entries) == "function" then State.Entries(Holder) else State.Entries
@@ -139,10 +153,19 @@ end
 
 function GameplayHintsController.KnitInit()
 	ControlHintsController = Knit.GetController("ControlHintsController")
+	KeybindController = Knit.GetController("KeybindController")
 end
 
 function GameplayHintsController.KnitStart()
 	Watch(PLAYER_STATES, Player)
+	KeybindController.Changed:Connect(function()
+		local Character = Player.Character
+		if Character then
+			for _, State in CHARACTER_STATES do
+				Refresh(State, Character)
+			end
+		end
+	end)
 
 	Player.CharacterAdded:Connect(function(Character: Model)
 		Watch(CHARACTER_STATES, Character)

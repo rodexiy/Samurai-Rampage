@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
 
 -- Gamepad controls for the Mental Realm editor. Aiming uses the reticle flow shared with touch.
 local RealmGamepadController = Knit.CreateController({ Name = "RealmGamepadController" })
@@ -24,31 +25,52 @@ local KEYS = {
 
 local Editor, Pointer, Reticle, Placement, Transform, Deletion, History, Selection
 local CatalogOpen = false
+local CatalogGamepad: Enum.UserInputType?
 local CrosshairGui: ScreenGui? = nil
-local ExitPress = 0
+local ExitPress: InputObject?
+local OwnsCursor = false
+local PreviousSelection: GuiObject?
 
 local function IsActive(): boolean
-	return Editor:IsOpen() and Pointer:IsGamepad() and not UserInputService:GetFocusedTextBox()
+	return Editor:IsOpen() and Pointer:IsGamepad() and not GuiService.MenuIsOpen and not UserInputService:GetFocusedTextBox()
 end
 
 function RealmGamepadController:IsCatalogOpen(): boolean
 	return CatalogOpen
 end
 
-function RealmGamepadController:SetCatalogOpen(Open: boolean)
+function RealmGamepadController:SetCatalogOpen(Open: boolean, Gamepad: Enum.UserInputType?)
 	local Wanted = Open and IsActive()
 	if Wanted == CatalogOpen then
 		return
 	end
 
 	CatalogOpen = Wanted
+	CatalogGamepad = if Wanted then Gamepad else nil
 	if Wanted then
-		local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
-		local Screen = PlayerGui and PlayerGui:FindFirstChild("RealmEdit")
-		local List = Screen and Screen:FindFirstChild("List") :: GuiObject?
-		GamepadService:EnableGamepadCursor(if List and List.Visible then List else nil)
-	elseif GamepadService.GamepadCursorEnabled then
-		GamepadService:DisableGamepadCursor()
+		PreviousSelection = GuiService.SelectedObject
+		GuiService.SelectedObject = nil
+		OwnsCursor = not GamepadService.GamepadCursorEnabled
+		if OwnsCursor then
+			local PlayerGui = Player:FindFirstChildWhichIsA("PlayerGui")
+			local Screen = PlayerGui and PlayerGui:FindFirstChild("RealmEdit")
+			local List = Screen and Screen:FindFirstChild("List") :: GuiObject?
+			GamepadService:EnableGamepadCursor(if List and List.Visible then List else nil)
+		end
+	else
+		if OwnsCursor and GamepadService.GamepadCursorEnabled then
+			GamepadService:DisableGamepadCursor()
+		end
+		OwnsCursor = false
+		local FocusedObject = GuiService.SelectedObject
+		local Screen = Player.PlayerGui:FindFirstChild("RealmEdit")
+		if FocusedObject and Screen and FocusedObject:IsDescendantOf(Screen) then
+			GuiService.SelectedObject = nil
+		end
+		if not Editor:IsOpen() and not GuiService.SelectedObject and PreviousSelection and PreviousSelection.Parent then
+			GuiService.SelectedObject = PreviousSelection
+		end
+		PreviousSelection = nil
 	end
 	CatalogChanged:Fire(CatalogOpen)
 end
@@ -162,7 +184,8 @@ local function SelectInput(Key: Enum.KeyCode)
 	end
 end
 
-local function IdleInput(Key: Enum.KeyCode)
+local function IdleInput(Input: InputObject)
+	local Key = Input.KeyCode
 	local Tool = Transform:IsActive() or Deletion:IsActive()
 	if Key == Enum.KeyCode.ButtonA then
 		Reticle:PickAt(nil)
@@ -171,7 +194,7 @@ local function IdleInput(Key: Enum.KeyCode)
 	elseif Tool then
 		return
 	elseif Key == Enum.KeyCode.ButtonY then
-		RealmGamepadController:SetCatalogOpen(true)
+		RealmGamepadController:SetCatalogOpen(true, Input.UserInputType)
 	elseif Key == Enum.KeyCode.ButtonR1 then
 		local Target = Selection:GetTarget()
 		if Target then
@@ -189,10 +212,16 @@ local function HandleInput(_Name: string, State: Enum.UserInputState, Input: Inp
 		return Enum.ContextActionResult.Pass
 	end
 	local Key = Input.KeyCode
-	if GamepadService.GamepadCursorEnabled then
+	if GamepadService.GamepadCursorEnabled or CatalogOpen then
 		-- The virtual cursor clicks with A; B and Y put it away and return to the reticle.
 		if State == Enum.UserInputState.Begin and (Key == Enum.KeyCode.ButtonB or Key == Enum.KeyCode.ButtonY) then
-			GamepadService:DisableGamepadCursor()
+			if CatalogOpen then
+				RealmGamepadController:SetCatalogOpen(false)
+			elseif Key == Enum.KeyCode.ButtonY then
+				RealmGamepadController:SetCatalogOpen(true, Input.UserInputType)
+			else
+				GamepadService:DisableGamepadCursor()
+			end
 			return Enum.ContextActionResult.Sink
 		end
 		return Enum.ContextActionResult.Pass
@@ -225,7 +254,7 @@ local function HandleInput(_Name: string, State: Enum.UserInputState, Input: Inp
 	elseif Mode == "Select" then
 		SelectInput(Key)
 	else
-		IdleInput(Key)
+		IdleInput(Input)
 	end
 
 	return Enum.ContextActionResult.Sink
@@ -234,24 +263,37 @@ end
 -- Holding View/Create toggles the editor. A short press is left to Roblox (it toggles the virtual cursor),
 -- so a completed hold puts the cursor and the UI selection back the way they were before the press.
 local function OnSelectPressed(Input: InputObject)
-	if Input.KeyCode ~= Enum.KeyCode.ButtonSelect or not (Editor:IsOpen() or Editor:CanOpen()) then
+	if Input.KeyCode ~= Enum.KeyCode.ButtonSelect or not InputMode.IsGamepad(Input.UserInputType) or ExitPress
+		or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
 		return
 	end
-	ExitPress += 1
-	local Press = ExitPress
+	local WasOpen = Editor:IsOpen()
+	if not WasOpen and not Editor:CanOpen() then
+		return
+	end
+
+	ExitPress = Input
 	local CursorWasEnabled = GamepadService.GamepadCursorEnabled
-	local WasSelecting = GuiService.SelectedObject ~= nil
+	local SelectionBeforePress = GuiService.SelectedObject
 	task.delay(EXIT_HOLD_TIME, function()
-		if Press ~= ExitPress or not UserInputService:IsGamepadButtonDown(Input.UserInputType, Enum.KeyCode.ButtonSelect) then
+		if ExitPress ~= Input then
 			return
 		end
+		ExitPress = nil
+		if not Pointer:IsGamepad() or Editor:IsOpen() ~= WasOpen or GuiService.MenuIsOpen
+			or UserInputService:GetFocusedTextBox()
+			or not UserInputService:IsGamepadButtonDown(Input.UserInputType, Enum.KeyCode.ButtonSelect)
+			or (not WasOpen and not Editor:CanOpen()) then
+			return
+		end
+
 		if GamepadService.GamepadCursorEnabled and not CursorWasEnabled then
 			GamepadService:DisableGamepadCursor()
 		end
-		if GuiService.SelectedObject and not WasSelecting then
+		if GuiService.SelectedObject and not SelectionBeforePress then
 			GuiService.SelectedObject = nil
 		end
-		if Editor:IsOpen() then
+		if WasOpen then
 			Editor:Close()
 		else
 			Editor:Open()
@@ -259,7 +301,12 @@ local function OnSelectPressed(Input: InputObject)
 	end)
 end
 
+local function CancelExitPress()
+	ExitPress = nil
+end
+
 local function Bind(Open: boolean)
+	CancelExitPress()
 	if Open then
 		ContextActionService:BindActionAtPriority(ACTION, HandleInput, false, PRIORITY, table.unpack(KEYS))
 	else
@@ -286,6 +333,7 @@ function RealmGamepadController.KnitStart()
 		RealmGamepadController:SetCatalogOpen(false)
 	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		CancelExitPress()
 		if not Pointer:IsGamepad() then
 			RealmGamepadController:SetCatalogOpen(false)
 		end
@@ -293,13 +341,29 @@ function RealmGamepadController.KnitStart()
 	end)
 	GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(function()
 		if not GamepadService.GamepadCursorEnabled and CatalogOpen then
-			CatalogOpen = false
-			CatalogChanged:Fire(false)
+			RealmGamepadController:SetCatalogOpen(false)
 		end
 		RenderCrosshair()
 	end)
 	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(RenderCrosshair)
 	UserInputService.InputBegan:Connect(OnSelectPressed)
+	UserInputService.InputEnded:Connect(function(Input: InputObject)
+		if ExitPress == Input then
+			CancelExitPress()
+		end
+	end)
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		if CatalogGamepad == Gamepad then
+			RealmGamepadController:SetCatalogOpen(false)
+		end
+		if ExitPress and ExitPress.UserInputType == Gamepad then
+			CancelExitPress()
+		end
+	end)
+	UserInputService.TextBoxFocused:Connect(CancelExitPress)
+	UserInputService.WindowFocusReleased:Connect(CancelExitPress)
+	GuiService.MenuOpened:Connect(CancelExitPress)
+	Player.CharacterRemoving:Connect(CancelExitPress)
 	Bind(Editor:IsOpen())
 end
 

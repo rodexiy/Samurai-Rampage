@@ -10,7 +10,7 @@ local InventoryControllerModule = require(Players.LocalPlayer.PlayerScripts.Clie
 
 type ItemData = { [string]: any }
 type Dimensions = RealmStorageConfig.Dimensions
-type Snapshot = { Entries: { ItemData }, Positions: { [string]: InventoryGrid.Placement } }
+type Snapshot = { Entries: { ItemData }, Positions: { [string]: InventoryGrid.Placement }, DisplayRows: number }
 type RenderedItem = InventoryControllerModule.RenderedItem
 type Selection = { Button: ImageButton, Item: ItemData, FromChest: boolean }
 type PendingRequest = {
@@ -41,6 +41,7 @@ local Positions: { [string]: InventoryGrid.Placement } = {}
 local Token: string?
 local Chest: Model?
 local Size: Dimensions
+local DisplayRows: number
 local Selected: Selection?
 local Outline: UIStroke?
 local SelectedZIndex: number?
@@ -49,7 +50,7 @@ local RequestId = 0
 local RenderedBackpackRevision: number? = nil
 
 local function ResizeCanvas()
-	InventoryController:ResizeGridCanvas(Scroll, Canvas, Size.Columns, Size.Rows)
+	InventoryController:ResizeGridCanvas(Scroll, Canvas, Size.Columns, DisplayRows)
 end
 
 local function SetSelection(Value: Selection?)
@@ -103,7 +104,7 @@ function RealmStorageController:GetGrid(): ItemData?
 	end
 	return if Token then {
 		Canvas = Canvas, Scroll = Scroll, Preview = Preview, Columns = Size.Columns, Rows = Size.Rows,
-		Positions = DisplayPositions, Entries = Entries, ItemsLayer = Items,
+		DisplayRows = DisplayRows, Positions = DisplayPositions, Entries = Entries, ItemsLayer = Items,
 	} else nil
 end
 
@@ -130,7 +131,7 @@ function RealmStorageController:Submit(
 	if Kind == "Move" and Placement and Entry then
 		Request.MovedItem = ItemId
 		Request.Placement = Placement
-		InventoryController:ApplyEntryPlacement(Entry.Button, Placement, Size.Columns, Size.Rows)
+		InventoryController:ApplyEntryPlacement(Entry.Button, Placement, Size.Columns, DisplayRows)
 	end
 	StorageService.Request:Fire({
 		Token = Token,
@@ -153,7 +154,7 @@ function RealmStorageController:Submit(
 			local MovedItem = Request.MovedItem
 			local Previous = MovedItem and Positions[MovedItem]
 			if MovedItem and Previous and Entries[MovedItem] then
-				InventoryController:ApplyEntryPlacement(Entries[MovedItem].Button, Previous, Size.Columns, Size.Rows)
+				InventoryController:ApplyEntryPlacement(Entries[MovedItem].Button, Previous, Size.Columns, DisplayRows)
 			end
 			AlertController:Alert("The storage request timed out. Try again.", "Warn")
 		end
@@ -209,7 +210,7 @@ local function DrawItems(Snapshot: Snapshot)
 				InventoryDragController:BeginDrag(Button, Entry.Item, Input, nil, true)
 			end)
 		end
-		InventoryController:UpdateEntry(Entry, Item, Placement, Size.Columns, Size.Rows)
+		InventoryController:UpdateEntry(Entry, Item, Placement, Size.Columns, DisplayRows)
 	end
 	for Id, Entry in Entries do
 		if not Seen[Id] then
@@ -224,7 +225,7 @@ end
 
 local function DrawGrid()
 	DimensionsLabel.Text = string.format("%dx%d", Size.Columns, Size.Rows)
-	CellLayout.CellSize = UDim2.fromScale(1 / Size.Columns, 1 / Size.Rows)
+	CellLayout.CellSize = UDim2.fromScale(1 / Size.Columns, 1 / DisplayRows)
 	CellLayout.FillDirectionMaxCells = Size.Columns
 	for _, Child in Cells:GetChildren() do
 		if Child:IsA("Frame") then
@@ -239,7 +240,6 @@ local function DrawGrid()
 			Cell.Parent = Cells
 		end
 	end
-	Scroll.CanvasPosition = Vector2.zero
 	ResizeCanvas()
 end
 
@@ -349,10 +349,12 @@ function RealmStorageController.KnitStart()
 		end
 		RealmStorageController:Close(false)
 		Token, Chest, Size = NewToken, Object, NewSize
+		DisplayRows = Snapshot.DisplayRows
 		Title.Text = Name
 		Panel.Visible = true
 		InventoryController:SetStorageMode(true)
 		DrawGrid()
+		Scroll.CanvasPosition = Vector2.zero
 		DrawItems(Snapshot)
 	end)
 	StorageService.Updated:Connect(function(Current: string, Id: number, Snapshot: Snapshot, Reason: string?, BackpackRevision: number?)
@@ -366,6 +368,10 @@ function RealmStorageController.KnitStart()
 		end
 		if not Pending then
 			InventoryDragController:Cancel()
+		end
+		if DisplayRows ~= Snapshot.DisplayRows then
+			DisplayRows = Snapshot.DisplayRows
+			DrawGrid()
 		end
 		DrawItems(Snapshot)
 		if Matching and Request.FinishTransfer then

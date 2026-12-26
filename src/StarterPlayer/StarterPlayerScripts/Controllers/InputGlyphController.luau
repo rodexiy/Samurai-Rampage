@@ -8,7 +8,9 @@ local Atlas = require(ReplicatedStorage.Shared.InputIconAtlas)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
-export type Device = "Keyboard" | "Gamepad" | "Touch"
+local InputMode = require(ReplicatedStorage.Shared.InputMode)
+
+export type Device = InputMode.Mode
 export type Family = Atlas.Family
 export type Style = Atlas.Style
 
@@ -34,8 +36,8 @@ local Device: Device = "Keyboard"
 local Family: Family? = "Keyboard"
 
 local function ResolveFamily(): (Device, Family?)
-	local Preferred = UserInputService.PreferredInput
-	if Preferred == Enum.PreferredInput.Gamepad then
+	local Preferred = InputMode.FromPreference(UserInputService.PreferredInput)
+	if Preferred == "Gamepad" then
 		-- The Button Prompts setting can force a family; "Auto" follows the connected gamepad.
 		local Forced = SettingsConfig.Read(Players.LocalPlayer, "ButtonPrompts")
 		if Forced == "Xbox" or Forced == "PlayStation" then
@@ -44,7 +46,7 @@ local function ResolveFamily(): (Device, Family?)
 
 		local Name = UserInputService:GetStringForKeyCode(Enum.KeyCode.ButtonA)
 		return "Gamepad", if Name == "ButtonCross" then "PlayStation" else "Xbox"
-	elseif Preferred == Enum.PreferredInput.Touch then
+	elseif Preferred == "Touch" then
 		return "Touch", nil
 	end
 
@@ -78,6 +80,25 @@ end
 
 function InputGlyphController:GetDevice(): Device
 	return Device
+end
+
+local PLAYSTATION_NAMES = {
+	ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle",
+	ButtonL1 = "L1", ButtonR1 = "R1", ButtonL2 = "L2", ButtonR2 = "R2",
+	ButtonSelect = "Create", ButtonStart = "Options",
+}
+local XBOX_NAMES = {
+	ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT", ButtonR2 = "RT",
+	ButtonSelect = "View", ButtonStart = "Menu",
+}
+
+function InputGlyphController:GetKeyText(Key: Enum.KeyCode): string
+	if Device == "Gamepad" then
+		local Names = if Family == "PlayStation" then PLAYSTATION_NAMES else XBOX_NAMES
+		return Names[Key.Name] or Key.Name:gsub("^Button", "")
+	end
+	local Text = UserInputService:GetStringForKeyCode(Key)
+	return if Text ~= "" then Text else Key.Name
 end
 
 function InputGlyphController:GetFamily(): Family?

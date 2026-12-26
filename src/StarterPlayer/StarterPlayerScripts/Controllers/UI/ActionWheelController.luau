@@ -65,6 +65,8 @@ local Selected: Action? = nil
 local Gamepad: Enum.UserInputType? = nil
 local PreviousGuiSelection: GuiObject? = nil
 local Opened = false
+local OpeningMode: Enum.PreferredInput?
+local ConfirmInput: InputObject?
 -- The mouse went down on the page shown: letting go of the click that opened it picks nothing.
 local Pressed = false
 local Ready = false
@@ -268,7 +270,7 @@ function ActionWheelController:Close(Confirm: boolean?)
 		return
 	end
 
-	local Action = if Confirm then Selected else nil
+	local Action = if Confirm and CanOpen() then Selected else nil
 	if Action then
 		Knit.GetController("HapticsController"):Play("UIClick")
 	end
@@ -279,7 +281,9 @@ function ActionWheelController:Close(Confirm: boolean?)
 
 	local Page = Current
 	Opened = false
+	OpeningMode = nil
 	Gamepad = nil
+	ConfirmInput = nil
 	Player:SetAttribute("ActionWheelOpen", false)
 	ContextActionService:UnbindAction("ActionWheelStick")
 	ContextActionService:UnbindAction("ActionWheelCancel")
@@ -339,6 +343,7 @@ function ActionWheelController:Open(InputGamepad: Enum.UserInputType?)
 	HotbarController:CancelSlotSelection()
 	Knit.GetController("ConsoleHotbarController"):Close()
 	Opened = true
+	OpeningMode = if InputGamepad then Enum.PreferredInput.Gamepad else UserInputService.PreferredInput
 	Gamepad = InputGamepad
 	Player:SetAttribute("ActionWheelOpen", true)
 	PreviousGuiSelection = GuiService.SelectedObject
@@ -367,17 +372,24 @@ local function ToggleAction(_Name: string, State: Enum.UserInputState, Input: In
 			end
 		end
 
-		if Opened and Gamepad and Input.KeyCode == Enum.KeyCode.ButtonL1 then
+		if Opened and Gamepad == Input.UserInputType and Input.KeyCode == Enum.KeyCode.ButtonL1 then
+			ConfirmInput = Input
 			-- On the emotes, letting go of this press picks one.
 			return Enum.ContextActionResult.Sink
 		elseif Opened then
 			ActionWheelController:Close()
 		else
 			ActionWheelController:Open(if Input.KeyCode == Enum.KeyCode.ButtonL1 then Input.UserInputType else nil)
+			if Opened and Gamepad then
+				ConfirmInput = Input
+			end
 		end
 	elseif Input.KeyCode == Enum.KeyCode.ButtonL1 and Gamepad == Input.UserInputType then
-		if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
-			ActionWheelController:Close(State == Enum.UserInputState.End)
+		if State == Enum.UserInputState.End and ConfirmInput == Input then
+			ConfirmInput = nil
+			ActionWheelController:Close(table.find(UserInputService:GetConnectedGamepads(), Input.UserInputType) ~= nil)
+		elseif State == Enum.UserInputState.Cancel then
+			ActionWheelController:Close()
 		end
 	end
 
@@ -487,11 +499,21 @@ function ActionWheelController.KnitStart()
 			ActionWheelController:Close(true)
 		end
 	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if Opened and UserInputService.PreferredInput ~= OpeningMode then
+			ActionWheelController:Close()
+		end
+	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		ActionWheelController:Close()
 	end)
 	UserInputService.GamepadDisconnected:Connect(function(InputType: Enum.UserInputType)
 		if Gamepad == InputType then
+			ActionWheelController:Close()
+		end
+	end)
+	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(function()
+		if GuiService.MenuIsOpen then
 			ActionWheelController:Close()
 		end
 	end)

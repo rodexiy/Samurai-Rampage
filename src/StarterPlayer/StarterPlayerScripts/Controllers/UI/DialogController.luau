@@ -1,3 +1,6 @@
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,6 +45,7 @@ type DialogState = {
 	AnswersReady: boolean,
 	Closing: boolean,
 	SkipTyping: boolean,
+	PreviousSelection: GuiObject?,
 	Typing: boolean,
 	Tweens: { Tween },
 	Prompt: ProximityPrompt?,
@@ -103,6 +107,10 @@ local function CancelTweens(State: DialogState)
 end
 
 local function HideAnswers()
+	local Selected = GuiService.SelectedObject
+	if Selected and Selected:IsDescendantOf(DialogueUI) then
+		GuiService.SelectedObject = nil
+	end
 	for _, Button in AnswerButtons do
 		Button.Visible = false
 		Button.Interactable = false
@@ -241,6 +249,11 @@ local function FinishDialog(NotifyServer: boolean?)
 		return
 	end
 
+	local Selected = GuiService.SelectedObject
+	if not Selected or Selected:IsDescendantOf(DialogueUI) then
+		local Previous = State.PreviousSelection
+		GuiService.SelectedObject = if Previous and Previous.Parent then Previous else nil
+	end
 	ActiveDialog = nil
 	DialogueUI.Enabled = false
 	CancelTweens(State)
@@ -379,6 +392,22 @@ local function RenderAnswers(State: DialogState)
 	end
 end
 
+local function FocusAnswer(State: DialogState, Reset: boolean?)
+	if not State.AnswersReady or UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+		return
+	end
+	local Selected = GuiService.SelectedObject
+	if not Reset and Selected and Selected:IsDescendantOf(DialogueUI) and Selected.Visible then
+		return
+	end
+	for _, Button in { ReplyButtons[1], ReplyButtons[2], ReplyButtons[3], Intimidate, EndConversation } do
+		if Button.Visible and Button.Interactable then
+			GuiService.SelectedObject = Button
+			return
+		end
+	end
+end
+
 local function GetHiddenAnswerPosition(Button: ImageButton): UDim2
 	local TextBottom = TextContainer.AbsolutePosition.Y + TextContainer.AbsoluteSize.Y
 	local HiddenTop = TextBottom - Button.AbsoluteSize.Y - 4
@@ -411,6 +440,7 @@ local function RevealAnswers(State: DialogState, Body: DialogBody)
 	for _, Button in AnswerButtons do
 		Button.Interactable = Button.Visible
 	end
+	FocusAnswer(State)
 end
 
 local function RetractAnswers(State: DialogState): boolean
@@ -530,6 +560,7 @@ local function StartDialog(Body: DialogBody)
 		AnswersReady = false,
 		Closing = false,
 		SkipTyping = false,
+		PreviousSelection = GuiService.SelectedObject,
 		Typing = false,
 		Tweens = {},
 	}
@@ -612,6 +643,7 @@ function DialogController.KnitStart()
 	WavesPosition = WavesFrame.Position
 	HolderPosition = Holder.Position
 	for _, Button in AnswerButtons do
+		Button.Selectable = true
 		AnswerPositions[Button] = Button.Position
 		TextContainer.ZIndex = math.max(TextContainer.ZIndex, Button.ZIndex + 1)
 	end
@@ -638,6 +670,7 @@ function DialogController.KnitStart()
 				local NextIndex = State.FirstAnswerIndex + Slots - 1
 				State.FirstAnswerIndex = if NextIndex <= #State.Answers then NextIndex else 1
 				RenderAnswers(State)
+				FocusAnswer(State, true)
 			else
 				ChooseAnswer(State, State.Answers[State.FirstAnswerIndex + Slot - 1])
 			end
@@ -666,6 +699,34 @@ function DialogController.KnitStart()
 		end
 	end)
 
+	local SkipInput: Enum.UserInputType?
+	ContextActionService:BindActionAtPriority("SkipDialogText", function(_, InputState: Enum.UserInputState, Input: InputObject)
+		if SkipInput == Input.UserInputType and (InputState == Enum.UserInputState.End or InputState == Enum.UserInputState.Cancel) then
+			SkipInput = nil
+			return Enum.ContextActionResult.Sink
+		end
+		local State = ActiveDialog
+		if InputState == Enum.UserInputState.Begin and State and not State.AnswersReady and not State.Closing
+			and not GuiService.MenuIsOpen and not UserInputService:GetFocusedTextBox() then
+			SkipInput = Input.UserInputType
+			State.SkipTyping = true
+			if State.Typing then
+				DialogWriter:CompleteRender()
+			end
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.ButtonA)
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		if SkipInput == Gamepad then
+			SkipInput = nil
+		end
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if ActiveDialog then
+			FocusAnswer(ActiveDialog)
+		end
+	end)
 	Player:GetMouse().Button1Down:Connect(function()
 		if ActiveDialog then
 			ActiveDialog.SkipTyping = true

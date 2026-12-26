@@ -1,3 +1,4 @@
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,10 +15,13 @@ local KeybindController
 
 local Player = Players.LocalPlayer
 local Mouse = Player:GetMouse()
+local Character = Player.Character
+local Connections: { RBXScriptConnection } = {}
+local Held: { [string]: InputObject | Enum.UserInputType } = {}
 
 function InputController.Caller(actionName: string, inputState: Enum.UserInputState, inputObject: (InputObject | Enum.UserInputType)?)
-	local Character = Player.Character
-	if Player:GetAttribute("EditingMobileControls") and inputState == Enum.UserInputState.Begin then
+	if inputState == Enum.UserInputState.Begin and (Player.Character ~= Character or GuiService.MenuIsOpen
+		or Player:GetAttribute("EditingMobileControls") or Player:GetAttribute("InDialog")) then
 		return
 	end
 
@@ -62,17 +66,16 @@ local function MapKeys()
 	end
 end
 
-function InputController:FireAction(input, state, gameProcessedEvent)
+function InputController:FireAction(input: InputObject | Enum.UserInputType, state: Enum.UserInputState, gameProcessedEvent: boolean?)
+	if not self.Ready or Player.Character ~= Character then
+		return
+	end
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 		and (input == Enum.UserInputType.MouseButton1 or input == Enum.UserInputType.MouseButton2) then
 		return
 	end
 
-	local value = input.Name
-
-	if value == "InputObject" then
-		value = input.KeyCode.Name
-	end
+	local value = if typeof(input) == "Instance" then input.KeyCode.Name else input.Name
 	if not value then
 		return
 	end
@@ -83,11 +86,12 @@ function InputController:FireAction(input, state, gameProcessedEvent)
 
 	local KickInput = KeybindController:Get("KickClimb", "Keyboard")
 	if KickInput and value == KickInput.Name then
-		if gameProcessedEvent or state ~= Enum.UserInputState.Begin then
+		if gameProcessedEvent or state ~= Enum.UserInputState.Begin or GuiService.MenuIsOpen
+			or Player:GetAttribute("InDialog") or Player:GetAttribute("ActionWheelOpen")
+			or Player:GetAttribute("ConsoleHotbarOpen") then
 			return
 		end
 
-		local Character = Player.Character
 		if not Character then
 			return
 		end
@@ -111,42 +115,76 @@ function InputController:FireAction(input, state, gameProcessedEvent)
 			continue
 		end
 
-		if gameProcessedEvent then
-			if not action.ExecuteOnProcess then
+		if index == "EquipWeapon" or index == "Run" then
+			if state == Enum.UserInputState.Begin then
+				if gameProcessedEvent or Held[index] then
+					continue
+				end
+				Held[index] = input
+			elseif Held[index] ~= input then
 				continue
+			else
+				Held[index] = nil
 			end
+		elseif gameProcessedEvent and not action.ExecuteOnProcess then
+			continue
 		end
 
 		InputController.Caller(index, state, input)
 	end
 end
 
-function BindKeys()
+local function CancelHeld()
+	local Active = table.clone(Held)
+	table.clear(Held)
+	for Name, Input in Active do
+		InputController.Caller(Name, Enum.UserInputState.Cancel, Input)
+	end
+end
+
+local function BindKeys()
 	MapKeys()
-
-	UserInputService.InputBegan:Connect(function(input, gameProcessedEvent)
-		InputController:FireAction(input, Enum.UserInputState.Begin, gameProcessedEvent)
-	end)
-
-	UserInputService.InputEnded:Connect(function(input, gameProcessedEvent)
-		InputController:FireAction(input, Enum.UserInputState.End, gameProcessedEvent)
-	end)
-
-	Mouse.Button2Down:Connect(function()
+	table.insert(Connections, UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
+		InputController:FireAction(Input, Enum.UserInputState.Begin, Processed)
+	end))
+	table.insert(Connections, UserInputService.InputEnded:Connect(function(Input: InputObject, Processed: boolean)
+		local State = if Input.UserInputState == Enum.UserInputState.End then Enum.UserInputState.End else Enum.UserInputState.Cancel
+		InputController:FireAction(Input, State, Processed)
+	end))
+	table.insert(Connections, Mouse.Button2Down:Connect(function()
 		InputController:FireAction(Enum.UserInputType.MouseButton2, Enum.UserInputState.Begin)
-	end)
-
-	Mouse.Button2Up:Connect(function()
+	end))
+	table.insert(Connections, Mouse.Button2Up:Connect(function()
 		InputController:FireAction(Enum.UserInputType.MouseButton2, Enum.UserInputState.End)
-	end)
-
-	Mouse.Button1Down:Connect(function()
+	end))
+	table.insert(Connections, Mouse.Button1Down:Connect(function()
 		InputController:FireAction(Enum.UserInputType.MouseButton1, Enum.UserInputState.Begin)
-	end)
-
-	Mouse.Button1Up:Connect(function()
+	end))
+	table.insert(Connections, Mouse.Button1Up:Connect(function()
 		InputController:FireAction(Enum.UserInputType.MouseButton1, Enum.UserInputState.End)
-	end)
+	end))
+
+	table.insert(Connections, UserInputService.WindowFocusReleased:Connect(CancelHeld))
+	table.insert(Connections, UserInputService.TextBoxFocused:Connect(CancelHeld))
+	table.insert(Connections, GuiService.MenuOpened:Connect(CancelHeld))
+	table.insert(Connections, KeybindController.Changed:Connect(CancelHeld))
+	for _, Attribute in { "InDialog", "ActionWheelOpen", "ConsoleHotbarOpen", "EditingMobileControls" } do
+		table.insert(Connections, Player:GetAttributeChangedSignal(Attribute):Connect(function()
+			if Player:GetAttribute(Attribute) then
+				CancelHeld()
+			end
+		end))
+	end
+	table.insert(Connections, Player.CharacterRemoving:Connect(function(Removing: Model)
+		if Removing == Character then
+			InputController.Ready = false
+			CancelHeld()
+			for _, Connection in Connections do
+				Connection:Disconnect()
+			end
+			table.clear(Connections)
+		end
+	end))
 end
 
 function InputController.Start()

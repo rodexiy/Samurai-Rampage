@@ -79,7 +79,13 @@ local Green = Color3.fromRGB(65, 220, 100)
 local Red = Color3.fromRGB(240, 65, 65)
 
 local function RotationHint(): string
-	return if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "X  /  ROTATE" else "R  /  ROTATE"
+	local Glyphs = Knit.GetController("InputGlyphController")
+	local Device = Glyphs:GetDevice()
+	if Device == "Touch" then
+		return "ROTATE"
+	end
+	local Key = if Device == "Gamepad" then Enum.KeyCode.ButtonX else Enum.KeyCode.R
+	return Glyphs:GetKeyText(Key) .. "  /  ROTATE"
 end
 
 local function CursorPosition(): Vector3
@@ -282,8 +288,14 @@ function InventoryDragController:GetKataPreview(): (ItemData?, number?)
 	return Drag.Item, Index
 end
 
-function InventoryDragController:HasGamepadDrag(): boolean
-	return State ~= nil and State.Gamepad ~= nil
+function InventoryDragController:CancelForInputMode(GamepadActive: boolean)
+	if State and (State.Gamepad ~= nil) ~= GamepadActive then
+		self:Cancel()
+	end
+end
+
+function InventoryDragController:HasGamepadDrag(Gamepad: Enum.UserInputType?): boolean
+	return State ~= nil and State.Gamepad ~= nil and (not Gamepad or State.Gamepad == Gamepad)
 end
 
 function InventoryDragController:SetSlotStrokeColor(Button: ImageButton, Color: Color3)
@@ -522,8 +534,10 @@ function InventoryDragController:EndGamepadDrag(Input: InputObject, InputState: 
 		or Drag.Input.KeyCode ~= Enum.KeyCode.ButtonR2 then
 		return false
 	end
-	if InputState == Enum.UserInputState.Cancel then
+	if InputState == Enum.UserInputState.Cancel or not table.find(UserInputService:GetConnectedGamepads(), Input.UserInputType) then
 		self:Cancel()
+	elseif Drag.Input ~= Input then
+		return false
 	elseif InputState == Enum.UserInputState.End then
 		self:UpdateGamepadPointer()
 		if Drag.Started then
@@ -1063,7 +1077,7 @@ local function HoldTransfer(Drag: DragState): (() -> ())?
 		TargetButton.Visible = false
 	elseif Drag.Candidate then
 		local Columns = if IntoStorage then Storage.Columns else Layout.Columns
-		local Rows = if IntoStorage then Storage.Rows else Canvas.AbsoluteSize.Y * Columns / Canvas.AbsoluteSize.X
+		local Rows = if IntoStorage then Storage.DisplayRows else Canvas.AbsoluteSize.Y * Columns / Canvas.AbsoluteSize.X
 		Ghost:SetAttribute("Rotated", Drag.Rotated)
 		InventoryController:ApplyEntryPlacement(Ghost, Drag.Candidate, Columns, Rows)
 	else
@@ -1210,7 +1224,8 @@ function InventoryDragController.KnitStart()
 			end
 			return
 		end
-		if not Drag or (Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input ~= Drag.Input) then
+		if not Drag or (Input ~= Drag.Input and not (Input.UserInputType == Enum.UserInputType.MouseMovement
+			and Drag.Input.UserInputType == Enum.UserInputType.MouseButton1)) then
 			return
 		end
 
@@ -1232,7 +1247,11 @@ function InventoryDragController.KnitStart()
 				)
 			)
 		then
-			InventoryDragController:Drop()
+			if Input.UserInputState == Enum.UserInputState.End then
+				InventoryDragController:Drop()
+			else
+				InventoryDragController:Cancel()
+			end
 		end
 	end)
 	UserInputService.InputBegan:Connect(function(Input: InputObject)

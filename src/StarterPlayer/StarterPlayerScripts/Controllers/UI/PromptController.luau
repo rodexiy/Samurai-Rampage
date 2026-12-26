@@ -38,18 +38,24 @@ local function GetTarget(Prompt: ProximityPrompt): (BasePart | Attachment)?
 	return Parent:FindFirstAncestorWhichIsA("BasePart")
 end
 
+local Glyphs
+local VisiblePrompt: ProximityPrompt?
+local VisibleBillboard: BillboardGui?
+
+function PromptController:CapturesGamepadKey(Key: Enum.KeyCode): boolean
+	local Prompt = VisiblePrompt
+	return Prompt ~= nil and VisibleBillboard ~= nil and VisibleBillboard.Enabled
+		and ProximityPromptService.Enabled and not Player:GetAttribute("InDialog")
+		and Prompt.Enabled and Prompt.GamepadKeyCode == Key and Prompt:IsDescendantOf(workspace)
+		and LayerUtil.CanLocalPlayerSee(Prompt)
+end
+
 local function GetKeyText(Prompt: ProximityPrompt): string
-	local Input = UserInputService.PreferredInput
-	if Input == Enum.PreferredInput.Touch then
+	local Device = Glyphs:GetDevice()
+	if Device == "Touch" then
 		return "TAP"
 	end
-
-	if Input == Enum.PreferredInput.Gamepad then
-		local Name = Prompt.GamepadKeyCode.Name:gsub("^Button", "")
-		return Name
-	end
-
-	return Prompt.KeyboardKeyCode.Name
+	return Glyphs:GetKeyText(if Device == "Gamepad" then Prompt.GamepadKeyCode else Prompt.KeyboardKeyCode)
 end
 
 local function UseCustomStyle(InstanceToCheck: Instance)
@@ -80,6 +86,7 @@ local function FadeHighlight(Effect: Highlight)
 end
 
 function PromptController.KnitStart()
+	Glyphs = Knit.GetController("InputGlyphController")
 	local PlayerGui = Player:WaitForChild("PlayerGui")
 	local Template = ReplicatedStorage.Assets.Billboards:WaitForChild("Prompt") :: BillboardGui
 	local Billboard = Template:Clone()
@@ -91,6 +98,7 @@ function PromptController.KnitStart()
 	Billboard.Enabled = false
 	Billboard.ResetOnSpawn = false
 	Billboard.Parent = PlayerGui
+	VisibleBillboard = Billboard
 
 	local ShownPrompts: { ProximityPrompt } = {}
 	local CurrentPrompt: ProximityPrompt? = nil
@@ -110,6 +118,7 @@ function PromptController.KnitStart()
 		ActiveConnections:DisconnectAll()
 		StopHold()
 		CurrentPrompt = nil
+		VisiblePrompt = nil
 		Billboard.Enabled = false
 		Billboard.Adornee = nil
 
@@ -134,12 +143,13 @@ function PromptController.KnitStart()
 		end
 
 		CurrentPrompt = Prompt
+		VisiblePrompt = Prompt
 		UpdateText()
 		for _, Property in { "ActionText", "ObjectText", "KeyboardKeyCode", "GamepadKeyCode" } do
 			ActiveConnections:Add(Prompt:GetPropertyChangedSignal(Property):Connect(UpdateText))
 		end
 		ActiveConnections:Add(Prompt:GetAttributeChangedSignal("DisplayName"):Connect(UpdateText))
-		ActiveConnections:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(UpdateText))
+		ActiveConnections:Add(Glyphs.Changed:Connect(UpdateText))
 
 		local Rarity = Prompt:GetAttribute("Rarity")
 		local RarityColor = RARITY_COLORS[Rarity]

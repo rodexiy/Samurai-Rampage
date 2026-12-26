@@ -60,10 +60,10 @@ return function(Inventory: any, Grid: any, Context: any, Player: any): string
 	end
 	Check(Position("BasicKatana").Rotated, "Refreshing the layout must retain automatic rotation")
 
-	Reset(Rectangle(3, 2, 2, 3))
-	Check(Inventory:GiveItemToPlayer(Player, { Name = "Pickaxe", Stack = 1 }) == 1, "A 3x2 tool must also fit a 2x3 gap")
+	Reset(Rectangle(3, 2, 2, 1))
+	Check(Inventory:GiveItemToPlayer(Player, { Name = "Pickaxe", Stack = 1 }) == 1, "A 1x2 tool must also fit a 2x1 gap")
 	Placement = Position("Pickaxe")
-	Check(Placement.Rotated and Placement.Width == 2 and Placement.Height == 3, "Rectangular tools must save the rotated dimensions")
+	Check(Placement.Rotated and Placement.Width == 2 and Placement.Height == 1, "The grid must calculate the rotated tool dimensions")
 
 	Reset(Rectangle(2, 4, 3, 2))
 	Check(Inventory:GiveItemToPlayer(Player, { Name = "Flag", Stack = 1 }) == 1, "A 2x3 item must also fit a 3x2 gap")

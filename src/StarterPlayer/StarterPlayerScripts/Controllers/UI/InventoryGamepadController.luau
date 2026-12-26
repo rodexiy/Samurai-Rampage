@@ -18,8 +18,8 @@ local MainMenu: ScreenGui
 local CursorActive = false
 local OwnsCursor = false
 local PreviousSelection: GuiObject? = nil
-local RotateHeld = false
-local BackHandled = false
+local RotateHeld: Enum.UserInputType?
+local BackHandled: Enum.UserInputType?
 type SelectionPress = { Input: InputObject, Started: number, Resolved: boolean, Placing: boolean }
 local Press: SelectionPress?
 
@@ -28,8 +28,25 @@ local function CancelSelectionPress()
 	InventoryDragController:CancelGamepadSelection()
 end
 
+local function CancelGamepadGestures(Gamepad: Enum.UserInputType?)
+	if Press and (not Gamepad or Press.Input.UserInputType == Gamepad) then
+		CancelSelectionPress()
+	end
+	if InventoryDragController:HasGamepadDrag(Gamepad) then
+		InventoryDragController:Cancel()
+	end
+	if RotateHeld and (not Gamepad or RotateHeld == Gamepad) then
+		RotateHeld = nil
+		InventoryDragController:EndGamepadRotation()
+	end
+	if not Gamepad or BackHandled == Gamepad then
+		BackHandled = nil
+	end
+end
+
 local function CanHandleInput(): boolean
 	return InventoryController:IsOpen() and not GuiService.MenuIsOpen and not UserInputService:GetFocusedTextBox()
+		and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 end
 
 local function UpdateCursor()
@@ -46,8 +63,7 @@ local function UpdateCursor()
 		OwnsCursor = not GamepadService.GamepadCursorEnabled
 		GamepadService:EnableGamepadCursor()
 	else
-		CancelSelectionPress()
-		InventoryDragController:Cancel()
+		CancelGamepadGestures()
 		if OwnsCursor then
 			GamepadService:DisableGamepadCursor()
 		end
@@ -94,7 +110,7 @@ local function SelectInput(_Name: string, State: Enum.UserInputState, Input: Inp
 				InventoryDragController:ConfirmGamepadSelection(Input)
 			end
 		end)
-	elseif Press and Press.Input.UserInputType == Input.UserInputType then
+	elseif Press and (Press.Input == Input or (State == Enum.UserInputState.Cancel and Press.Input.UserInputType == Input.UserInputType)) then
 		if State == Enum.UserInputState.End then
 			local Current = Press
 			Press = nil
@@ -118,11 +134,11 @@ local function SelectInput(_Name: string, State: Enum.UserInputState, Input: Inp
 	return Enum.ContextActionResult.Sink
 end
 
-local function BackInput(_Name: string, State: Enum.UserInputState, _Input: InputObject): Enum.ContextActionResult
+local function BackInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	if State ~= Enum.UserInputState.Begin then
-		if BackHandled then
+		if BackHandled == Input.UserInputType then
 			if State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
-				BackHandled = false
+				BackHandled = nil
 			end
 			return Enum.ContextActionResult.Sink
 		end
@@ -137,16 +153,19 @@ local function BackInput(_Name: string, State: Enum.UserInputState, _Input: Inpu
 		CancelSelectionPress()
 		InventoryDragController:Cancel()
 		InventoryController:Unselect()
-		BackHandled = true
+		BackHandled = Input.UserInputType
 		return Enum.ContextActionResult.Sink
 	end
 	return Enum.ContextActionResult.Pass
 end
 
-local function RotateInput(_Name: string, State: Enum.UserInputState, _Input: InputObject): Enum.ContextActionResult
+local function RotateInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
+	if RotateHeld and RotateHeld ~= Input.UserInputType then
+		return Enum.ContextActionResult.Pass
+	end
 	if not CanHandleInput() then
 		if RotateHeld then
-			RotateHeld = false
+			RotateHeld = nil
 			InventoryDragController:EndGamepadRotation()
 			return Enum.ContextActionResult.Sink
 		end
@@ -162,13 +181,13 @@ local function RotateInput(_Name: string, State: Enum.UserInputState, _Input: In
 		end
 		if InventoryDragController:IsDragging() or InventoryDragController:HasGamepadDrag() then
 			InventoryDragController:Rotate()
-			RotateHeld = true
+			RotateHeld = Input.UserInputType
 		else
-			RotateHeld = InventoryDragController:RotateSelected()
+			RotateHeld = if InventoryDragController:RotateSelected() then Input.UserInputType else nil
 		end
 	elseif State == Enum.UserInputState.End or State == Enum.UserInputState.Cancel then
 		local Handled = RotateHeld
-		RotateHeld = false
+		RotateHeld = nil
 		InventoryDragController:EndGamepadRotation()
 		return if Handled then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
 	end
@@ -207,7 +226,10 @@ function InventoryGamepadController.KnitStart()
 		or PlayerGui:WaitForChild("MainMenu")
 	) :: ScreenGui
 	MainMenu:GetPropertyChangedSignal("Enabled"):Connect(UpdateCursor)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(UpdateCursor)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		InventoryDragController:CancelForInputMode(UserInputService.PreferredInput == Enum.PreferredInput.Gamepad)
+		UpdateCursor()
+	end)
 	GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(UpdateCursor)
 	Players.LocalPlayer.CharacterRemoving:Connect(function()
 		CancelSelectionPress()
@@ -217,11 +239,10 @@ function InventoryGamepadController.KnitStart()
 		CancelSelectionPress()
 		InventoryDragController:Cancel()
 	end)
-	UserInputService.TextBoxFocused:Connect(CancelSelectionPress)
-	UserInputService.GamepadDisconnected:Connect(function()
-		CancelSelectionPress()
-		InventoryDragController:Cancel()
+	UserInputService.TextBoxFocused:Connect(function()
+		CancelGamepadGestures()
 	end)
+	UserInputService.GamepadDisconnected:Connect(CancelGamepadGestures)
 	ContextActionService:BindActionAtPriority(
 		"InventoryTabs", TabInput, false, PRIORITY, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1
 	)

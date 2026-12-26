@@ -7,9 +7,11 @@ local Settings = HorseConfig.Rein
 local HorseReinController = {}
 
 local Stick = Vector2.zero
+local StickSource: Enum.UserInputType?
 
 local function OnInputChanged(Input: InputObject)
 	if Input.KeyCode == Enum.KeyCode.Thumbstick1 then
+		StickSource = Input.UserInputType
 		Stick = Vector2.new(Input.Position.X, Input.Position.Y)
 	end
 end
@@ -82,8 +84,11 @@ end
 
 function HorseReinController.Start()
 	UserInputService.InputChanged:Connect(OnInputChanged)
-	UserInputService.GamepadDisconnected:Connect(function()
-		Stick = Vector2.zero
+	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
+		if StickSource == Gamepad then
+			StickSource = nil
+			Stick = Vector2.zero
+		end
 	end)
 end
 

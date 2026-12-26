@@ -1,8 +1,12 @@
+local GamepadService = game:GetService("GamepadService")
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local MenuTutorialController = Knit.CreateController({ Name = "MenuTutorialController" })
 
 export type Step = {
@@ -11,6 +15,7 @@ export type Step = {
 	Target: (() -> GuiObject?)?,
 	VerticalInset: number?,
 	Advance: (() -> ())?,
+	Controls: (() -> { ControlBindings.Binding }?)?,
 }
 
 local Gui: ScreenGui?
@@ -24,6 +29,10 @@ local Stroke: UIStroke?
 local ActiveId: string?
 local Current: Step?
 local Connection: RBXScriptConnection?
+local PreviousSelection: GuiObject?
+local Controls: { ControlBindings.Binding }?
+local Hints
+local Localization
 
 local function SetRect(Frame: Frame, X: number, Y: number, Width: number, Height: number)
 	Frame.Position = UDim2.fromOffset(X, Y)
@@ -86,15 +95,36 @@ local function Show(Step: Step?)
 	end
 
 	Current = Step
+	local Manual = Step ~= nil and Step.Advance ~= nil
+	local WantFocus = Manual and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+		and not GamepadService.GamepadCursorEnabled and not GuiService.MenuIsOpen
+	if WantFocus and GuiService.SelectedObject ~= NextButton then
+		PreviousSelection = GuiService.SelectedObject
+		NextButton.Visible = true
+		NextButton.Selectable = true
+		Gui.Enabled = true
+		GuiService.SelectedObject = NextButton
+	elseif not WantFocus and GuiService.SelectedObject == NextButton then
+		GuiService.SelectedObject = if PreviousSelection and PreviousSelection.Parent then PreviousSelection else nil
+		PreviousSelection = nil
+	end
+	local NextControls = if Step and Step.Controls then Step.Controls() else nil
+	if Controls ~= NextControls then
+		Controls = NextControls
+		if Controls then
+			Hints:Set("MenuTutorial", Controls, { Priority = 21 })
+		else
+			Hints:Clear("MenuTutorial")
+		end
+	end
 	Gui.Enabled = Step ~= nil
 	if not Step then
 		return
 	end
 
-	local Manual = Step.Advance ~= nil
 	NextButton.Visible = Manual
 	Hint.Size = HintSize - UDim2.fromOffset(if Manual then NextButton.Size.X.Offset + 14 else 0, 0)
-	Hint.Text = if typeof(Step.Text) == "function" then Step.Text() else Step.Text
+	Hint.Text = Localization:Translate(if typeof(Step.Text) == "function" then Step.Text() else Step.Text)
 	Focus(if Step.Target then Step.Target() else nil, Step)
 end
 
@@ -149,6 +179,11 @@ local function BindGui()
 
 	Screen.Enabled = false
 	Gui = Screen
+end
+
+function MenuTutorialController.KnitInit()
+	Hints = Knit.GetController("ControlHintsController")
+	Localization = Knit.GetController("LocalizationController")
 end
 
 function MenuTutorialController.KnitStart()
