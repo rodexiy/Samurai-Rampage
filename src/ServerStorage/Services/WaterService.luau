@@ -237,12 +237,7 @@ local function UpdatePlayer(Player: Player, Character: Model)
 	SetFloating(Character, Root, Body, if Ragdoll then Surface else nil)
 end
 
-local function DisableWaterBarrier(Object: Instance)
-	if Object:IsA("BasePart") and Object.Transparency == 1 then
-		Object.CanCollide = false
-		Object.CanQuery = false
-	end
-end
+
 
 function WaterService.KnitInit()
 	SkillService = Knit.GetService("SkillService")
@@ -252,13 +247,7 @@ function WaterService.KnitInit()
 end
 
 function WaterService.KnitStart()
-	local Barriers = workspace:FindFirstChild("WaterParts")
-	if Barriers then
-		Barriers.DescendantAdded:Connect(DisableWaterBarrier)
-		for _, Part in Barriers:QueryDescendants("BasePart") do
-			DisableWaterBarrier(Part)
-		end
-	end
+
 
 	local StaticNPCs = workspace:FindFirstChild("NPCs")
 	if StaticNPCs then
