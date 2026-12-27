@@ -14,6 +14,8 @@ local Main: ScreenGui?
 local Inventory: Frame?
 local Confirmation: Frame?
 local Description: TextLabel?
+local DeleteButton: ImageButton
+local CancelButton: ImageButton
 local Pending: PendingDeletion?
 
 function InventoryDeleteController:IsOpen(): boolean
@@ -32,6 +34,7 @@ function InventoryDeleteController:Configure(Gui: ScreenGui, Panel: Frame)
 	local Buttons = Confirmation:WaitForChild("Buttons") :: Frame
 	local Delete = Buttons:WaitForChild("Delete") :: ImageButton
 	local Cancel = Buttons:WaitForChild("Cancel") :: ImageButton
+	DeleteButton, CancelButton = Delete, Cancel
 	Delete.Active = true
 	Delete.Interactable = true
 	Cancel.Active = true
@@ -62,7 +65,14 @@ function InventoryDeleteController:Begin(Name: string)
 	Description.Text = "ARE YOU SURE YOU WANT TO DELETE " .. (Item.DisplayName or Item.Name) .. "?"
 	InventoryModalController:Open(Confirmation, function()
 		self:Cancel()
-	end)
+	end, {
+		{ Object = CancelButton, Kind = "Button", Activate = function()
+			self:Cancel()
+		end },
+		{ Object = DeleteButton, Kind = "Button", Activate = function()
+			self:Confirm()
+		end },
+	})
 end
 
 function InventoryDeleteController:Cancel()

@@ -133,7 +133,7 @@ local function GetInventoryStep(ItemId: string): (string?, GuiObject?)
 			end
 		end
 		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-			return "Tap the confirm button on Basic Katana to view its details.", Katana
+			return "Go to the Basic Katana and press Y / Triangle to view its details.", Katana
 		end
 		return "Select the Basic Katana.", Katana
 	end

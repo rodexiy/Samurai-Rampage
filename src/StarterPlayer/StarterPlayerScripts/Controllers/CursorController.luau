@@ -10,6 +10,7 @@ local CursorController = Knit.CreateController({ Name = "CursorController" })
 
 local MenuController
 local Wanted = UserInputService.MouseIconEnabled
+local HiddenByFocus = false
 
 local function IsHiddenByGamepad(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
@@ -18,7 +19,7 @@ local function IsHiddenByGamepad(): boolean
 end
 
 function CursorController:Refresh()
-	local Shown = Wanted and not IsHiddenByGamepad()
+	local Shown = Wanted and not HiddenByFocus and not IsHiddenByGamepad()
 	if UserInputService.MouseIconEnabled ~= Shown then
 		UserInputService.MouseIconEnabled = Shown
 	end
@@ -26,6 +27,12 @@ end
 
 function CursorController:SetEnabled(Enabled: boolean)
 	Wanted = Enabled
+	self:Refresh()
+end
+
+-- For menus that highlight what the gamepad is on instead of using the cursor.
+function CursorController:SetHiddenByFocus(Hidden: boolean)
+	HiddenByFocus = Hidden
 	self:Refresh()
 end
 

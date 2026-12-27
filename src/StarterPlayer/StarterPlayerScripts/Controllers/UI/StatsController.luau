@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local Items = require(ReplicatedStorage.Shared.Index.Items)
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
+local InventoryFocus = require(ReplicatedStorage.Shared.Utils.InventoryFocus)
 local StatService
 
 type Progress = {
@@ -49,6 +50,7 @@ local MainMenu: ScreenGui
 local Panel: Frame
 local Info: TextLabel
 local HoveredQuestion: ImageButton? = nil
+local Questions: { [string]: ImageButton } = {}
 local Visible = false
 local Character: Model? = nil
 local CharacterConnection: RBXScriptConnection? = nil
@@ -226,6 +228,24 @@ function StatsController:ShowInfo(Question: ImageButton, Name: string)
 	Info.Position = UDim2.fromOffset(X, Y)
 end
 
+-- The question marks, which show their help while the gamepad is on them.
+function StatsController:GetTargets(): { InventoryFocus.Target }
+	local Targets: { InventoryFocus.Target } = {}
+	for _, Name in AttributeNames do
+		local Question = Questions[Name]
+		if Question then
+			table.insert(Targets, { Object = Question, Kind = "Info", Focused = function(Active: boolean)
+				if Active then
+					self:ShowInfo(Question, Name)
+				else
+					self:HideInfo()
+				end
+			end })
+		end
+	end
+	return Targets
+end
+
 function StatsController:SetVisible(Enabled: boolean)
 	Visible = Enabled
 	if not Enabled then
@@ -299,6 +319,7 @@ function StatsController.KnitStart()
 	for _, Name in AttributeNames do
 		local Column = Bars:WaitForChild(Name) :: Frame
 		local Question = Column:WaitForChild("Question") :: ImageButton
+		Questions[Name] = Question
 		Question.MouseEnter:Connect(function()
 			StatsController:ShowInfo(Question, Name)
 		end)
