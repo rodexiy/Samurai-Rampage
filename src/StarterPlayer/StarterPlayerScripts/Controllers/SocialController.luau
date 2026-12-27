@@ -13,6 +13,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 -- Talking to village NPCs, as in open world games: unarmed, press or hold the block input (F / L2)
 -- while facing an NPC to focus on it (the Talk Focus setting picks toggle or hold for each device), and
 -- pick what to say from the options in the box at the bottom of the screen (NpcTalkController).
+-- On touch, whoever is in reach shows a button to tap instead (PromptController), and "Leave" ends the talk.
 -- Anyone lying beaten on the ground can be talked to the same way. Someone who waits for the player
 -- (a guard asking for their side) is the one focused, wherever the camera looks.
 -- Letting go (or pressing again, in toggle mode) pauses the conversation: focusing the same NPC again
@@ -79,6 +80,7 @@ local KeybindController
 local LetterController
 local NpcSocialService
 local NpcTalkController
+local PromptController
 
 local Target: Model? = nil
 local Focused: Model? = nil
@@ -191,9 +193,12 @@ local function FindTarget(Character: Model, Preferred: Model?): Model?
 	return Best
 end
 
+local TalkByTap: () -> ()
+
 local function SetTarget(Npc: Model?)
 	if Target ~= Npc then
 		Target = Npc
+		PromptController:SetTapPrompt(Npc and Npc.PrimaryPart, Talk.Label, TalkByTap)
 		ControlHintsController:Refresh()
 	end
 end
@@ -415,6 +420,7 @@ local function StartFocus(Npc: Model, Info: FocusInfo)
 	end
 
 	Focused = Npc
+	SetTarget(nil)
 	Pinned = nil
 	MouseSwipe = 0
 	if Current and Current.Npc == Npc then
@@ -480,6 +486,18 @@ local function TryFocus()
 
 		StartFocus(Npc, Info)
 	end)
+end
+
+-- A tap keeps the talk on by itself, like a press in toggle mode.
+function TalkByTap()
+	local Character = Player.Character
+	if not Target or not Character or Focused or Requesting or not CanTalk(Character, Target) then
+		return
+	end
+
+	Holding = true
+	Toggled = true
+	TryFocus()
 end
 
 local function GetSensitivity(Key: string): number
@@ -707,6 +725,7 @@ function SocialController.KnitInit()
 	LetterController = Knit.GetController("LetterController")
 	NpcSocialService = Knit.GetService("NpcSocialService")
 	NpcTalkController = Knit.GetController("NpcTalkController")
+	PromptController = Knit.GetController("PromptController")
 end
 
 function SocialController.KnitStart()

@@ -19,7 +19,12 @@ local RARITY_COLORS = {
 	Legendary = { Primary = Color3.fromRGB(255, 224, 102), Secondary = Color3.fromRGB(255, 92, 46) },
 }
 
+-- Where the action goes when there is no object name under it.
+local CENTERED_ACTION = UDim2.fromScale(0.35, 0.5)
+
 type PromptColors = { Primary: Color3, Secondary: Color3 }
+-- Something without a ProximityPrompt that touch players can tap, since they have no key for it.
+type TapPrompt = { Target: BasePart, Action: string, Activated: () -> () }
 
 local function GetTarget(Prompt: ProximityPrompt): (BasePart | Attachment)?
 	local Parent = Prompt.Parent
@@ -41,6 +46,8 @@ end
 local Glyphs
 local VisiblePrompt: ProximityPrompt?
 local VisibleBillboard: BillboardGui?
+local OfferedTap: TapPrompt?
+local RefreshPrompt: ((Fade: boolean?) -> ())?
 
 function PromptController:CapturesGamepadKey(Key: Enum.KeyCode): boolean
 	local Prompt = VisiblePrompt
@@ -50,12 +57,36 @@ function PromptController:CapturesGamepadKey(Key: Enum.KeyCode): boolean
 		and LayerUtil.CanLocalPlayerSee(Prompt)
 end
 
-local function GetKeyText(Prompt: ProximityPrompt): string
-	local Device = Glyphs:GetDevice()
-	if Device == "Touch" then
-		return "TAP"
+-- Shows a button over Target that calls Activated when tapped, on touch only. Any proximity prompt in
+-- reach is shown instead of it. Without a Target, the button goes away.
+function PromptController:SetTapPrompt(Target: BasePart?, Action: string?, Activated: (() -> ())?)
+	OfferedTap = if Target and Action and Activated
+		then { Target = Target, Action = Action, Activated = Activated }
+		else nil
+	if RefreshPrompt then
+		RefreshPrompt(true)
 	end
-	return Glyphs:GetKeyText(if Device == "Gamepad" then Prompt.GamepadKeyCode else Prompt.KeyboardKeyCode)
+end
+
+-- Draws what to press: the same key icons as the control hints, the key's name when it has no icon, or a
+-- hand on touch.
+local function DrawInput(Badge: Frame, Prompt: ProximityPrompt?)
+	local Icon = Badge:FindFirstChild("Icon") :: ImageLabel
+	local KeyLabel = Badge:FindFirstChild("Key") :: TextLabel
+	local Tap = Badge:FindFirstChild("Tap") :: ImageLabel
+	local Device = Glyphs:GetDevice()
+	local Touch = Device == "Touch" or not Prompt
+	Tap.Visible = Touch
+	if Touch or not Prompt then
+		Icon.Visible = false
+		KeyLabel.Visible = false
+		return
+	end
+
+	local Key = if Device == "Gamepad" then Prompt.GamepadKeyCode else Prompt.KeyboardKeyCode
+	Icon.Visible = Glyphs:Apply(Icon, Key, "Outline")
+	KeyLabel.Visible = not Icon.Visible
+	KeyLabel.Text = Glyphs:GetKeyText(Key)
 end
 
 local function UseCustomStyle(InstanceToCheck: Instance)
@@ -88,13 +119,14 @@ end
 function PromptController.KnitStart()
 	Glyphs = Knit.GetController("InputGlyphController")
 	local PlayerGui = Player:WaitForChild("PlayerGui")
-	local Template = ReplicatedStorage.Assets.Billboards:WaitForChild("Prompt") :: BillboardGui
+	local Template = ReplicatedStorage.Assets.Billboards:WaitForChild("InteractionPrompt") :: BillboardGui
 	local Billboard = Template:Clone()
 	local Button = Billboard.Button :: ImageButton
-	local KeyLabel = Button.Interaction :: TextLabel
-	local ActionLabel = Billboard.Interaction :: TextLabel
-	local ObjectLabel = Billboard.Object :: TextLabel
+	local Badge = Button.Badge :: Frame
+	local ActionLabel = Button.Interaction :: TextLabel
+	local ObjectLabel = Button.Object :: TextLabel
 	local DefaultObjectColor = ObjectLabel.TextColor3
+	local DefaultActionPosition = ActionLabel.Position
 	Billboard.Enabled = false
 	Billboard.ResetOnSpawn = false
 	Billboard.Parent = PlayerGui
@@ -102,6 +134,7 @@ function PromptController.KnitStart()
 
 	local ShownPrompts: { ProximityPrompt } = {}
 	local CurrentPrompt: ProximityPrompt? = nil
+	local CurrentTap: TapPrompt? = nil
 	local HeldInput: InputObject? = nil
 	local PromptHighlight: Highlight? = nil
 	local ActiveConnections = Collector.new()
@@ -118,6 +151,7 @@ function PromptController.KnitStart()
 		ActiveConnections:DisconnectAll()
 		StopHold()
 		CurrentPrompt = nil
+		CurrentTap = nil
 		VisiblePrompt = nil
 		Billboard.Enabled = false
 		Billboard.Adornee = nil
@@ -133,13 +167,31 @@ function PromptController.KnitStart()
 		end
 	end
 
+	local function SetText(Action: string, Object: string)
+		ActionLabel.Text = string.upper(Action)
+		ActionLabel.Position = if Object ~= "" then DefaultActionPosition else CENTERED_ACTION
+		ObjectLabel.Text = Object
+		ObjectLabel.Visible = Object ~= ""
+	end
+
+	local function ShowTap(Tap: TapPrompt)
+		CurrentTap = Tap
+		SetText(Tap.Action, "")
+		DrawInput(Badge)
+		Billboard.Adornee = Tap.Target
+		Billboard.Enabled = true
+	end
+
 	local function ShowPrompt(Prompt: ProximityPrompt, Target: BasePart | Attachment)
 		local function UpdateText()
 			local DisplayName = Prompt:GetAttribute("DisplayName") or Prompt.ObjectText
 			local FallbackName = Prompt.Parent and Prompt.Parent.Name or ""
-			ActionLabel.Text = string.upper(if Prompt.ActionText ~= "" then Prompt.ActionText else "Interact")
-			ObjectLabel.Text = if typeof(DisplayName) == "string" and DisplayName ~= "" then DisplayName else FallbackName
-			KeyLabel.Text = GetKeyText(Prompt)
+			local ObjectName = if typeof(DisplayName) == "string" and DisplayName ~= "" then DisplayName else FallbackName
+			SetText(
+				if Prompt.ActionText ~= "" then Prompt.ActionText else "Interact",
+				if Prompt:GetAttribute("HideObjectName") == true then "" else ObjectName
+			)
+			DrawInput(Badge, Prompt)
 		end
 
 		CurrentPrompt = Prompt
@@ -155,7 +207,6 @@ function PromptController.KnitStart()
 		local RarityColor = RARITY_COLORS[Rarity]
 		local Colors = RarityColor or RARITY_COLORS.Common
 		ObjectLabel.TextColor3 = if RarityColor then RarityColor.Primary else DefaultObjectColor
-		ObjectLabel.Visible = Prompt:GetAttribute("HideObjectName") ~= true
 		Billboard.Adornee = Target
 		Billboard.Enabled = true
 
@@ -165,7 +216,7 @@ function PromptController.KnitStart()
 		end
 	end
 
-	local function RefreshPrompt(Fade: boolean?)
+	local function Refresh(Fade: boolean?)
 		if ProximityPromptService.Enabled and not Player:GetAttribute("InDialog") then
 			for Index = #ShownPrompts, 1, -1 do
 				local Prompt = ShownPrompts[Index]
@@ -178,10 +229,20 @@ function PromptController.KnitStart()
 					return
 				end
 			end
+
+			local Tap = OfferedTap
+			if Tap and Glyphs:GetDevice() == "Touch" and Tap.Target:IsDescendantOf(workspace) then
+				if Tap ~= CurrentTap then
+					HidePrompt(Fade)
+					ShowTap(Tap)
+				end
+				return
+			end
 		end
 
 		HidePrompt(Fade)
 	end
+	RefreshPrompt = Refresh
 
 	local function RemoveShownPrompt(Prompt: ProximityPrompt)
 		local Index = table.find(ShownPrompts, Prompt)
@@ -201,6 +262,11 @@ function PromptController.KnitStart()
 			Prompt:InputHoldBegin()
 		end
 	end)
+	Button.Activated:Connect(function()
+		if CurrentTap and Billboard.Enabled then
+			CurrentTap.Activated()
+		end
+	end)
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
 		if Input == HeldInput then
 			StopHold()
@@ -210,20 +276,23 @@ function PromptController.KnitStart()
 	ProximityPromptService.PromptShown:Connect(function(Prompt: ProximityPrompt)
 		RemoveShownPrompt(Prompt)
 		table.insert(ShownPrompts, Prompt)
-		RefreshPrompt()
+		Refresh()
 	end)
 	ProximityPromptService.PromptHidden:Connect(function(Prompt: ProximityPrompt)
 		RemoveShownPrompt(Prompt)
-		RefreshPrompt(true)
+		Refresh(true)
 	end)
 	ProximityPromptService:GetPropertyChangedSignal("Enabled"):Connect(function()
 		if not ProximityPromptService.Enabled then
 			table.clear(ShownPrompts)
-			HidePrompt()
 		end
+		Refresh()
 	end)
 	Player:GetAttributeChangedSignal("InDialog"):Connect(function()
-		RefreshPrompt()
+		Refresh()
+	end)
+	Glyphs.Changed:Connect(function()
+		Refresh()
 	end)
 	Player.CharacterRemoving:Connect(function()
 		table.clear(ShownPrompts)

@@ -322,9 +322,9 @@ local Rumors: Rumors = {
 			Hook = "Wood",
 		},
 		{
-			Text = "A letter came for the potter from his son in Kyoto, {Sir}. Nobody has taken it to him.",
-			More = "The peddler left it at the teahouse. The potter cannot walk that far with his leg.",
-			Where = "Ask {Okami}. She keeps it behind the counter.",
+			Text = "A letter came for the potter from his son in Kyoto, {Sir}. He has had it read to him three times.",
+			More = "The peddler took it to his door. The potter cannot walk far with his leg.",
+			Where = "At the potter's house. He keeps it by the kiln.",
 			Who = "{Okami} herself, who reads everyone's letters, I suspect.",
 		},
 		{

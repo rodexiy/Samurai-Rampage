@@ -578,10 +578,10 @@ local Facts: Facts = {
 		{
 			Needs = { "Brother" },
 			Lines = {
-				"I have a letter for my brother {N.Brother}, {Sir}, but the peddler will not carry it for free.",
+				"I sent my brother {N.Brother} a letter with the peddler, {Sir}, and no answer has come.",
 				"It is about our mother's grave. He must know before the equinox visit.",
 			},
-			Recall = "My letter for {N.Brother} still waits, {Sir}. The equinox is coming.",
+			Recall = "Still no answer from {N.Brother}, {Sir}. The equinox is coming.",
 		},
 		{
 			Needs = { "Sister" },

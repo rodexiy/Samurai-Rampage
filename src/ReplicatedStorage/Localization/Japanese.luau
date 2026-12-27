@@ -1170,7 +1170,6 @@ return {
 	["RESET"] = "初期化",
 	["Couldn't load control positions. Rejoin to edit controls."] = "操作ボタンの配置を読み込めませんでした。編集するには参加し直してください。",
 	["Mission"] = "任務",
-	["TAP"] = "タップ",
 	["Free"] = "無料",
 	["ALL"] = "すべて",
 	["Terrain editing is coming later."] = "地形の編集は今後追加予定です。",
