@@ -89,9 +89,7 @@ local function CheckVoid()
 		if Character:GetAttribute("Loaded") and (not Character.Parent or not Root or Root.Position.Y <= VoidHeight) then
 			TrackedCharacters[Player] = nil
 			ScheduleRespawn(Player, Character)
-			if Character.Parent and not Character:GetAttribute("Died") then
-				Character:SetAttribute("Died", true)
-			end
+			CharacterService:KillCharacter(Character)
 		end
 	end
 end
@@ -280,6 +278,22 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 			end
 			if Player then
 				ScheduleRespawn(Player, Character)
+				HorseService:Dismount(Player)
+				CarryService:ReleaseCharacter(Character)
+
+				local CarryPrompt = Character:FindFirstChild("CarryPrompt")
+				if CarryPrompt then
+					CarryPrompt:Destroy()
+				end
+			end
+
+			if not Character:GetAttribute("Ragdoll") then
+				RagdollService:Ragdoll(Character)
+			elseif Character:GetAttribute("RagdollRecoveryId") then
+				RagdollService:Ragdoll(Character, 0)
+			end
+
+			if Player then
 				FirstMission:OnPlayerDefeated(Player, Character)
 			end
 
@@ -451,25 +465,36 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 	Character:GetAttributeChangedSignal("LeftWeapon"):Connect(function()
 		CharacterShared:UpdateWalkspeed(Character)
 	end)
+
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	if Humanoid then
+		-- HealthChanged also covers engine deaths with the Dead state disabled.
+		local function OnHumanoidHealthChanged(Health: number)
+			if Health <= 0 then
+				self:KillCharacter(Character)
+			end
+		end
+
+		Humanoid.HealthChanged:Connect(OnHumanoidHealthChanged)
+		OnHumanoidHealthChanged(Humanoid.Health)
+	end
 end
 
-function CharacterService:ResetCharacter(Player: Player, Character: Model)
-	if not Character or Player.Character ~= Character or not Character:IsDescendantOf(workspace)
-		or not Character:GetAttribute("Loaded") or Character:GetAttribute("Died") then
+function CharacterService:KillCharacter(Character: Model)
+	if Character:GetAttribute("Died") or not Character:IsDescendantOf(workspace) then
 		return
 	end
 
 	Character:SetAttribute("Health", 0)
 	Character:SetAttribute("Died", true)
+end
 
-	HorseService:Dismount(Player)
-	CarryService:ReleaseCharacter(Character)
-	local CarryPrompt = Character:FindFirstChild("CarryPrompt")
-	if CarryPrompt then
-		CarryPrompt:Destroy()
+function CharacterService:ResetCharacter(Player: Player, Character: Model)
+	if not Character or Player.Character ~= Character or not Character:GetAttribute("Loaded") then
+		return
 	end
 
-	RagdollService:Ragdoll(Character)
+	self:KillCharacter(Character)
 end
 
 function CharacterService:SetStates(Character: Model)
@@ -478,6 +503,7 @@ function CharacterService:SetStates(Character: Model)
 		return
 	end
 
+	Humanoid.BreakJointsOnDeath = false
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -634,6 +660,7 @@ function CharacterService:LoadCharacter(Player: Player)
 	local RootPart = Character.PrimaryPart
 	assert(RootPart, "Player character requires a PrimaryPart")
 	RootPart.Anchored = true
+	self:SetStates(Character)
 	self:SetCollisionGroup(Character)
 
 	Character.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
@@ -663,7 +690,6 @@ function CharacterService:LoadCharacter(Player: Player)
 	CharacterService:LoadHairByUserId(Character, Player.UserId)
 
 	CharacterService:SetAttributes(Character, Player)
-	CharacterService:SetStates(Character)
 	CharacterService:BindEvents(Character, Player)
 	CharacterService:BindRegeneration(Character)
 
