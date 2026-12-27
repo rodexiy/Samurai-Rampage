@@ -1170,7 +1170,6 @@ return {
 	["RESET"] = "REDEFINIR",
 	["Couldn't load control positions. Rejoin to edit controls."] = "Não foi possível carregar a posição dos controles. Entre de novo para editá-los.",
 	["Mission"] = "Missão",
-	["TAP"] = "TOQUE",
 	["Free"] = "Grátis",
 	["ALL"] = "TUDO",
 	["Terrain editing is coming later."] = "A edição de terreno chega mais tarde.",
