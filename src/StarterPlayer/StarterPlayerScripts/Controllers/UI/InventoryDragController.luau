@@ -1,5 +1,4 @@
 local Players = game:GetService("Players")
-local GamepadService = game:GetService("GamepadService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -7,6 +6,7 @@ local GuiService = game:GetService("GuiService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
+local InventoryFocus = require(ReplicatedStorage.Shared.Utils.InventoryFocus)
 local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
 local ItemDefinitions = require(ReplicatedStorage.Shared.Index.Items)
 
@@ -15,9 +15,8 @@ type StrokeHighlight = { Stroke: UIStroke, Color: Color3, Enabled: boolean }
 type DragState = {
 	Button: ImageButton,
 	Item: ItemData,
-	Input: InputObject,
-	Gamepad: Enum.UserInputType?,
-	Latched: boolean?,
+	-- Nil for the gamepad, which holds the item over the focus point instead of dragging it.
+	Input: InputObject?,
 	Start: Vector2,
 	Pointer: Vector2,
 	Fraction: Vector2,
@@ -56,17 +55,9 @@ local InventoryEntries: { ItemData } = {}
 local Equipped: { [string]: ItemData } = {}
 local Buttons: { [string]: ImageButton } = {}
 local State: DragState?
-type GamepadSelection = {
-	Button: ImageButton,
-	Item: ItemData,
-	Input: InputObject,
-	SourceHotbarSlot: number?,
-	FromStorage: boolean?,
-	Drag: DragState?,
-	Details: boolean?,
-}
-local Selection: GamepadSelection?
-local RotationButton: ImageButton?
+-- Where the gamepad focus is, and whether that is a cell of a grid.
+local FocusPoint: Vector2? = nil
+local FocusInGrid = false
 local Suppressed: { [ImageButton]: number } = setmetatable({}, { __mode = "k" })
 local RequestId = 0
 local PendingId: number?
@@ -81,16 +72,10 @@ local Red = Color3.fromRGB(240, 65, 65)
 local function RotationHint(): string
 	local Glyphs = Knit.GetController("InputGlyphController")
 	local Device = Glyphs:GetDevice()
-	if Device == "Touch" then
+	if Device ~= "Keyboard" then
 		return "ROTATE"
 	end
-	local Key = if Device == "Gamepad" then Enum.KeyCode.ButtonX else Enum.KeyCode.R
-	return Glyphs:GetKeyText(Key) .. "  /  ROTATE"
-end
-
-local function CursorPosition(): Vector3
-	local Point = UserInputService:GetMouseLocation()
-	return Vector3.new(Point.X, Point.Y, 0)
+	return Glyphs:GetKeyText(Enum.KeyCode.R) .. "  /  ROTATE"
 end
 
 local function Contains(Object: GuiObject, Point: Vector2): boolean
@@ -104,21 +89,6 @@ end
 local function Pointer(Position: Vector3): Vector2
 	local Inset = if Context and not Context.Main.IgnoreGuiInset then GuiService:GetGuiInset() else Vector2.zero
 	return Vector2.new(Position.X, Position.Y) - Inset
-end
-
-local function IsVisible(Object: GuiObject): boolean
-	local Ancestor: Instance? = Object
-	while Ancestor do
-		if Ancestor:IsA("GuiObject") and not Ancestor.Visible then
-			return false
-		end
-		if Ancestor:IsA("ScreenGui") then
-			return Ancestor.Enabled
-		end
-		Ancestor = Ancestor.Parent
-	end
-
-	return false
 end
 
 local function RestoreHighlight(Button: GuiObject)
@@ -289,13 +259,9 @@ function InventoryDragController:GetKataPreview(): (ItemData?, number?)
 end
 
 function InventoryDragController:CancelForInputMode(GamepadActive: boolean)
-	if State and (State.Gamepad ~= nil) ~= GamepadActive then
+	if State and (State.Input == nil) ~= GamepadActive then
 		self:Cancel()
 	end
-end
-
-function InventoryDragController:HasGamepadDrag(Gamepad: Enum.UserInputType?): boolean
-	return State ~= nil and State.Gamepad ~= nil and (not Gamepad or State.Gamepad == Gamepad)
 end
 
 function InventoryDragController:SetSlotStrokeColor(Button: ImageButton, Color: Color3)
@@ -331,6 +297,16 @@ function InventoryDragController:BindItem(Button: ImageButton, Item: ItemData)
 	end)
 end
 
+local function CanBegin(SourceHotbarSlot: number?): boolean
+	return Context ~= nil
+		and not State
+		and not PendingId
+		and not RealmStorageController:IsTransferring()
+		and not InventoryModalController:IsOpen()
+		and InventoryController:IsOpen()
+		and (SourceHotbarSlot ~= nil or (Layout ~= nil and InventoryController:CanDragItems()))
+end
+
 function InventoryDragController:BeginDrag(
 	Button: ImageButton,
 	Item: ItemData,
@@ -338,33 +314,17 @@ function InventoryDragController:BeginDrag(
 	SourceHotbarSlot: number?,
 	FromStorage: boolean?
 )
-	local GamepadInput = (Input.KeyCode == Enum.KeyCode.ButtonR2 or Input.KeyCode == Enum.KeyCode.ButtonA)
-		and Input.UserInputType.Name:match("^Gamepad") ~= nil
-	if Input.UserInputType == Enum.UserInputType.MouseButton1 and GamepadService.GamepadCursorEnabled
-		and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+	if not CanBegin(SourceHotbarSlot)
+		or (Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch) then
 		return
 	end
 
-	if
-		not Context
-		or State
-		or PendingId
-		or RealmStorageController:IsTransferring()
-		or InventoryModalController:IsOpen()
-		or not InventoryController:IsOpen()
-		or (SourceHotbarSlot == nil and (not Layout or not InventoryController:CanDragItems()))
-		or (not GamepadInput and Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch)
-	then
-		return
-	end
-
-	local Point = Pointer(if GamepadInput then CursorPosition() else Input.Position)
+	local Point = Pointer(Input.Position)
 	local Size = Button.AbsoluteSize
 	State = {
 		Button = Button,
 		Item = Item,
 		Input = Input,
-		Gamepad = if GamepadInput then Input.UserInputType else nil,
 		Start = Point,
 		Pointer = Point,
 		Fraction = Vector2.new(
@@ -378,34 +338,59 @@ function InventoryDragController:BeginDrag(
 		FromStorage = FromStorage,
 		SourceSize = Size,
 	}
-	if GamepadInput then
-		Suppressed[Button] = math.huge
+end
+
+function InventoryDragController:GetHeldSize(): (number, number)
+	local Drag = State
+	if not Drag or not Drag.Started or Drag.SourceHotbarSlot ~= nil then
+		return 1, 1
+	end
+
+	local Placement = InventoryGrid.Placement(Drag.Item, 1, 1, Drag.Rotated)
+	return Placement.Width, Placement.Height
+end
+
+-- Over a grid the focus is on the first cell of the held item; anywhere else, on its center.
+local function GetFocusFraction(): Vector2
+	if not FocusInGrid then
+		return Vector2.one / 2
+	end
+	local Width, Height = InventoryDragController:GetHeldSize()
+	return Vector2.new(0.5 / Width, 0.5 / Height)
+end
+
+function InventoryDragController:SetFocusPoint(Point: Vector2, InGrid: boolean)
+	FocusPoint, FocusInGrid = Point, InGrid
+
+	local Drag = State
+	if not Drag or Drag.Input or not Drag.Started then
+		return
+	end
+	local Fraction = GetFocusFraction()
+	if Drag.Pointer ~= Point or Drag.Fraction ~= Fraction then
+		Drag.Pointer, Drag.Fraction = Point, Fraction
+		self:UpdatePreview()
 	end
 end
 
-local function GetGamepadTarget(): (ImageButton?, ItemData?, number?, boolean?)
-	if not Context or not InventoryController:IsOpen() then
-		return nil, nil, nil
+-- What the gamepad focus is on: the button, its item, its hotbar slot and whether it is in the chest.
+function InventoryDragController:GetFocusedItem(): (ImageButton?, ItemData?, number?, boolean?)
+	local Point = FocusPoint
+	if not Context or not Point or not InventoryController:IsOpen() or InventoryModalController:IsOpen() then
+		return nil, nil, nil, nil
 	end
 
-	local Point = Pointer(CursorPosition())
-	local Target: ImageButton? = nil
-	local Item: ItemData? = nil
 	if Contains(Context.Scroll, Point) then
 		for Id, Button in Buttons do
-			if Items[Id] and IsVisible(Button) and Contains(Button, Point) and (not Target or Button.ZIndex > Target.ZIndex) then
-				Target, Item = Button, Items[Id]
+			if Items[Id] and Contains(Button, Point) and InventoryFocus.IsVisible(Button) then
+				return Button, Items[Id], nil, nil
 			end
 		end
-	end
-
-	if Target and Item then
-		return Target, Item, nil
 	end
 	local Storage = RealmStorageController:GetGrid()
 	if Storage and Contains(Storage.Scroll, Point) then
 		for _, Entry in Storage.Entries do
-			if IsVisible(Entry.Button) and Contains(Entry.Button, Point) then
+			if Contains(Entry.Button, Point) and InventoryFocus.IsVisible(Entry.Button) then
 				return Entry.Button, Entry.Item, nil, true
 			end
 		end
@@ -416,144 +401,121 @@ local function GetGamepadTarget(): (ImageButton?, ItemData?, number?, boolean?)
 	if Index and Button and Tool then
 		local Data = Tool:GetAttributes()
 		Data.Name = Tool.Name
-		return Button, Data, Index
+		return Button, Data, Index, nil
 	end
-	return nil, nil, nil
+	return nil, nil, nil, nil
 end
 
-function InventoryDragController:BeginGamepadDrag(Input: InputObject): boolean
-	if State or Selection then
-		return false
-	end
-
-	local Button, Item, Index, FromStorage = GetGamepadTarget()
-	if Button and Item then
-		self:BeginDrag(Button, Item, Input, Index, FromStorage)
-	end
-	return State ~= nil and State.Input == Input
+local function CoversCell(Button: ImageButton, Column: number, Row: number): boolean
+	local Left, Top = Button:GetAttribute("Column"), Button:GetAttribute("Row")
+	return Button.Visible and Left ~= nil and Top ~= nil
+		and Column >= Left and Column < Left + Button:GetAttribute("Width")
+		and Row >= Top and Row < Top + Button:GetAttribute("Height")
 end
 
-function InventoryDragController:CancelGamepadSelection()
-	if Selection then
-		Suppressed[Selection.Button] = os.clock() + 0.25
-		Selection = nil
-	end
-end
-
-function InventoryDragController:BeginGamepadSelection(Input: InputObject): boolean
-	if Selection or InventoryModalController:IsOpen() then
-		return false
-	end
-	if State then
-		if State.Gamepad ~= Input.UserInputType then
-			return false
-		end
-		Selection = { Button = State.Button, Item = State.Item, Input = Input, Drag = State,
-			SourceHotbarSlot = State.SourceHotbarSlot, FromStorage = State.FromStorage }
-	else
-		local Button, Item, Index, FromStorage = GetGamepadTarget()
-		if not Button or not Item then
-			return false
-		end
-		Selection = { Button = Button, Item = Item, Input = Input, SourceHotbarSlot = Index, FromStorage = FromStorage }
-	end
-	Suppressed[Selection.Button] = math.huge
-	return true
-end
-
-local function GetSelection(Input: InputObject): GamepadSelection?
-	if not Selection or Selection.Input.UserInputType ~= Input.UserInputType
-		or not Selection.Button.Parent or not InventoryController:IsOpen() or InventoryModalController:IsOpen() then
-		return nil
-	end
-	if not Selection.FromStorage and Selection.SourceHotbarSlot == nil and not Items[Selection.Button.Name] then
-		return nil
-	end
-	return Selection
-end
-
-function InventoryDragController:ShowGamepadDetails(Input: InputObject): boolean
-	local Current = GetSelection(Input)
-	if not Current or Current.Details then
-		return false
-	end
-
-	self:Cancel()
-	if Current.FromStorage then
-		RealmStorageController:SelectItem(Current.Button, Current.Item, true)
-	else
-		InventoryController:Select(Current.Button, Items[Current.Button.Name] or Current.Item)
-	end
-	Current.Details = true
-	Selection = Current
-	Suppressed[Current.Button] = math.huge
-	return true
-end
-
-function InventoryDragController:ConfirmGamepadSelection(Input: InputObject)
-	local Current = GetSelection(Input)
-	self:CancelGamepadSelection()
-	if not Current or Current.Details then
-		return
-	end
-
-	if Current.Drag then
-		if State == Current.Drag then
-			self:UpdateGamepadPointer()
-			self:Drop()
-		end
-		return
-	end
-	local Item = if Current.FromStorage then Current.Item else Items[Current.Button.Name] or Current.Item
-	self:BeginDrag(Current.Button, Item, Input, Current.SourceHotbarSlot, Current.FromStorage)
-	if State then
-		State.Latched = true
-		self:StartDrag()
-		self:UpdateGamepadPointer()
-	elseif Current.SourceHotbarSlot == nil and not InventoryController:CanDragItems() then
-		InventoryController:Select(Current.Button, Current.Item)
-	end
-end
-
-function InventoryDragController:UpdateGamepadPointer()
-	local Drag = State
-	if not Drag or not Drag.Gamepad then
-		return
-	end
-
-	Drag.Pointer = Pointer(CursorPosition())
-	if not Drag.Started and not Selection and (Drag.Pointer - Drag.Start).Magnitude >= 6 then
-		self:StartDrag()
-	end
-	self:UpdatePreview()
-end
-
-function InventoryDragController:EndGamepadDrag(Input: InputObject, InputState: Enum.UserInputState): boolean
-	local Drag = State
-	if not Drag or Drag.Latched or Drag.Gamepad ~= Input.UserInputType or Input.KeyCode ~= Enum.KeyCode.ButtonR2
-		or Drag.Input.KeyCode ~= Enum.KeyCode.ButtonR2 then
-		return false
-	end
-	if InputState == Enum.UserInputState.Cancel or not table.find(UserInputService:GetConnectedGamepads(), Input.UserInputType) then
-		self:Cancel()
-	elseif Drag.Input ~= Input then
-		return false
-	elseif InputState == Enum.UserInputState.End then
-		self:UpdateGamepadPointer()
-		if Drag.Started then
-			self:Drop()
-		else
-			self:Cancel()
-			if Drag.SourceHotbarSlot == nil then
-				if InventoryController:GetSelected() == Drag.Button then
-					InventoryController:Unselect()
-				else
-					InventoryController:Select(Drag.Button, Drag.Item)
-				end
+function InventoryDragController:GetItemAtCell(InStorage: boolean, Column: number, Row: number): ImageButton?
+	if InStorage then
+		local Storage = RealmStorageController:GetGrid()
+		for _, Entry in if Storage then Storage.Entries else {} do
+			if CoversCell(Entry.Button, Column, Row) then
+				return Entry.Button
 			end
 		end
+		return nil
 	end
+
+	for Id, Button in Buttons do
+		if Items[Id] and CoversCell(Button, Column, Row) then
+			return Button
+		end
+	end
+	return nil
+end
+
+-- Holds the focused item with the gamepad, until Drop or Cancel.
+function InventoryDragController:PickUp(): boolean
+	local Button, Item, Index, FromStorage = self:GetFocusedItem()
+	if not Button or not Item or not FocusPoint or not CanBegin(Index) then
+		return false
+	end
+
+	State = {
+		Button = Button,
+		Item = Item,
+		Start = FocusPoint,
+		Pointer = FocusPoint,
+		Fraction = Vector2.one / 2,
+		Rotated = Button:GetAttribute("Rotated") == true,
+		Started = false,
+		Valid = false,
+		SourceHotbarSlot = Index,
+		FromStorage = FromStorage,
+		SourceSize = Button.AbsoluteSize,
+	}
+	self:StartDrag()
 	return true
+end
+
+function InventoryDragController:CanPlace(): boolean
+	local Drag = State
+	return Drag ~= nil and Drag.Started and Drag.Valid
+		and (Drag.SourceHotbarSlot == nil or Drag.SourceHotbarSlot ~= Drag.HotbarSlot)
+end
+
+function InventoryDragController:CanRotate(): boolean
+	return State ~= nil and State.Started and State.SourceHotbarSlot == nil and State.Item.Class ~= "Skill"
+end
+
+-- Whether the held item has anything to do over a grid. Skills only go in the hotbar, and back out of it.
+function InventoryDragController:FitsInGrid(): boolean
+	local Drag = State
+	if not Drag or not Drag.Started then
+		return true
+	elseif Drag.SourceHotbarSlot ~= nil then
+		return Drag.Item.Class == "Skill" and InventoryController:GetCurrentTab() == "Skills"
+	end
+	return Drag.Item.Class ~= "Skill"
+end
+
+-- Whether the held item can go in this equipment or hotbar slot.
+function InventoryDragController:AcceptsHeld(Button: GuiObject): boolean
+	return CompatibleButtons[Button] == true
+end
+
+-- The first empty hotbar slot that takes the held item, or the first one that does.
+function InventoryDragController:GetFreeHotbarButton(): ImageButton?
+	local First: ImageButton? = nil
+	local Slots = HotbarController:GetSlotButtons()
+	for Number = 1, 10 do
+		local Index = Number % 10
+		local Button = Slots[Index]
+		if not Button or not CompatibleButtons[Button] then
+			continue
+		end
+		if not HotbarController:GetToolInHotbarIndex(Index) then
+			return Button
+		end
+		First = First or Button
+	end
+	return First
+end
+
+-- The delete and drop zones that take the held item.
+function InventoryDragController:GetDropZones(): { GuiObject }
+	local Drag = State
+	local Zones: { GuiObject } = {}
+	if not Context or not Drag or not Drag.Started or Drag.FromStorage then
+		return Zones
+	end
+
+	local Id = InventoryStacks.Key(Drag.Item)
+	if InventoryDropController:CanDrop(Id) then
+		table.insert(Zones, Context.DropTarget)
+	end
+	if InventoryDeleteController:CanDelete(Id) then
+		table.insert(Zones, Context.DeleteTarget)
+	end
+	return Zones
 end
 
 function InventoryDragController:BeginHotbarDrag(Button: ImageButton, Index: number, Tool: Tool, Input: InputObject)
@@ -585,14 +547,16 @@ function InventoryDragController:StartDrag()
 	if Drag.SourceHotbarSlot == nil then
 		Drag.Button.Visible = false
 	end
-	Context.Scroll.ScrollingEnabled = Drag.Input.UserInputType ~= Enum.UserInputType.Touch
+	Context.Scroll.ScrollingEnabled = not Drag.Input or Drag.Input.UserInputType ~= Enum.UserInputType.Touch
 	local Storage = RealmStorageController:GetGrid()
 	if Storage then
 		Storage.Scroll.ScrollingEnabled = Context.Scroll.ScrollingEnabled
 	end
-	Context.RotateButton.Visible = Drag.SourceHotbarSlot == nil
+	-- The gamepad has the control hints for this.
+	local ShowRotation = Drag.SourceHotbarSlot == nil and Drag.Input ~= nil
+	Context.RotateButton.Visible = ShowRotation
 	Context.RotateHint.Text = RotationHint()
-	Context.RotateHint.Visible = Drag.SourceHotbarSlot == nil
+	Context.RotateHint.Visible = ShowRotation
 	self:RenderGhost()
 	self:RefreshDropHighlights()
 end
@@ -614,26 +578,13 @@ function InventoryDragController:RenderGhost()
 end
 
 function InventoryDragController:Rotate()
-	if not State or State.SourceHotbarSlot ~= nil then
+	if not State or not State.Started or State.SourceHotbarSlot ~= nil then
 		return
-	end
-	if not State.Started then
-		if not State.Gamepad then
-			return
-		end
-		self:StartDrag()
 	end
 
 	State.Rotated = not State.Rotated
 	State.Fraction = Vector2.new(1 - State.Fraction.Y, State.Fraction.X)
 	self:RenderGhost()
-end
-
-function InventoryDragController:EndGamepadRotation()
-	if RotationButton then
-		Suppressed[RotationButton] = os.clock() + 0.25
-		RotationButton = nil
-	end
 end
 
 function InventoryDragController:RotateSelected(): boolean
@@ -651,8 +602,6 @@ function InventoryDragController:RotateSelected(): boolean
 		return false
 	end
 
-	RotationButton = Button
-	Suppressed[Button] = math.huge
 	if PendingId then
 		return true
 	end
@@ -713,12 +662,12 @@ function InventoryDragController:RefreshDropHighlights()
 	local Targets: { [GuiObject]: boolean } = {}
 	if Drag.SourceHotbarSlot == nil then
 		for Slot, Button in Context.EquipmentButtons do
-			if IsVisible(Button) and self:CanEquipSlot(Drag.Item, Slot) then
+			if InventoryFocus.IsVisible(Button) and self:CanEquipSlot(Drag.Item, Slot) then
 				Targets[Button] = true
 			end
 		end
 		for Id, Button in Buttons do
-			if IsVisible(Button) and self:CanMerge(Drag.Item, Id) then
+			if InventoryFocus.IsVisible(Button) and self:CanMerge(Drag.Item, Id) then
 				Targets[Button] = true
 			end
 		end
@@ -731,13 +680,13 @@ function InventoryDragController:RefreshDropHighlights()
 				InventoryStacks.Key(Drag.Item)
 			)
 			else HotbarController:CanAssignItem(Drag.Item, Index)
-		if Allowed and IsVisible(Button) then
+		if Allowed and InventoryFocus.IsVisible(Button) then
 			Targets[Button] = true
 		end
 	end
 
 	CompatibleButtons = Targets
-	if HoveredButton and not IsVisible(HoveredButton) then
+	if HoveredButton and not InventoryFocus.IsVisible(HoveredButton) then
 		HoveredButton = nil
 	end
 	for Button in DropHighlights do
@@ -759,7 +708,7 @@ function InventoryDragController:PreviewEquipment(Drag: DragState): boolean
 	end
 
 	for Slot, Button in Context.EquipmentButtons do
-		if not IsVisible(Button) or not Contains(Button, Drag.Pointer) then
+		if not InventoryFocus.IsVisible(Button) or not Contains(Button, Drag.Pointer) then
 			continue
 		end
 
@@ -795,7 +744,7 @@ end
 
 function InventoryDragController:PreviewDelete(Drag: DragState): boolean
 	local Target = Context and Context.DeleteTarget :: ImageLabel?
-	if not Target or not IsVisible(Target) or not Contains(Target, Drag.Pointer) then
+	if not Target or not InventoryFocus.IsVisible(Target) or not Contains(Target, Drag.Pointer) then
 		return false
 	end
 
@@ -807,7 +756,7 @@ end
 
 function InventoryDragController:PreviewDrop(Drag: DragState): boolean
 	local Target = Context and Context.DropTarget :: ImageLabel?
-	if not Target or not IsVisible(Target) or not Contains(Target, Drag.Pointer) then
+	if not Target or not InventoryFocus.IsVisible(Target) or not Contains(Target, Drag.Pointer) then
 		return false
 	end
 
@@ -844,7 +793,7 @@ function InventoryDragController:PreviewMerge(Drag: DragState): boolean
 			Id ~= InventoryStacks.Key(Drag.Item)
 			and Target
 			and Target.Name == Drag.Item.Name
-			and IsVisible(Button)
+			and InventoryFocus.IsVisible(Button)
 			and Contains(Button, Drag.Pointer)
 		then
 			Drag.MergeTarget = Id
@@ -860,7 +809,7 @@ end
 local function PreviewStorageMerge(Drag: DragState, Storage: ItemData?, IntoStorage: boolean): boolean
 	local AcrossContainers = (Drag.FromStorage == true) ~= IntoStorage
 	local function TryMerge(Button: ImageButton, Item: ItemData?): boolean
-		if not Item or Item.Name ~= Drag.Item.Name or not IsVisible(Button) or not Contains(Button, Drag.Pointer) then
+		if not Item or Item.Name ~= Drag.Item.Name or not InventoryFocus.IsVisible(Button) or not Contains(Button, Drag.Pointer) then
 			return false
 		end
 		if not AcrossContainers and InventoryStacks.Key(Drag.Item) == InventoryStacks.Key(Item) then
@@ -1015,8 +964,6 @@ function InventoryDragController:UpdatePreview()
 end
 
 function InventoryDragController:Cancel(KeepSourceHidden: boolean?)
-	self:CancelGamepadSelection()
-	self:EndGamepadRotation()
 	local Drag = State
 	State = nil
 	if Drag and Drag.Started and Drag.Item.Class == "Skill" then
@@ -1026,7 +973,7 @@ function InventoryDragController:Cancel(KeepSourceHidden: boolean?)
 	ClearOverlays()
 	ClearDropHighlights()
 	if Drag then
-		if Drag.Started or Drag.Gamepad then
+		if Drag.Started then
 			Suppressed[Drag.Button] = os.clock() + 0.25
 		end
 		if Drag.Button.Parent and not KeepSourceHidden then
@@ -1213,18 +1160,9 @@ function InventoryDragController.KnitInit()
 end
 
 function InventoryDragController.KnitStart()
-	Players.LocalPlayer:GetMouse().Move:Connect(function()
-		InventoryDragController:UpdateGamepadPointer()
-	end)
 	UserInputService.InputChanged:Connect(function(Input: InputObject)
 		local Drag = State
-		if Drag and Drag.Gamepad then
-			if Input.UserInputType == Enum.UserInputType.MouseMovement then
-				InventoryDragController:UpdateGamepadPointer()
-			end
-			return
-		end
-		if not Drag or (Input ~= Drag.Input and not (Input.UserInputType == Enum.UserInputType.MouseMovement
+		if not Drag or not Drag.Input or (Input ~= Drag.Input and not (Input.UserInputType == Enum.UserInputType.MouseMovement
 			and Drag.Input.UserInputType == Enum.UserInputType.MouseButton1)) then
 			return
 		end
@@ -1238,7 +1176,7 @@ function InventoryDragController.KnitStart()
 	UserInputService.InputEnded:Connect(function(Input: InputObject)
 		if
 			State
-			and not State.Gamepad
+			and State.Input
 			and (
 				Input == State.Input
 				or (

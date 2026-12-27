@@ -4,6 +4,7 @@ local GuiService = game:GetService("GuiService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local InventoryDropping = require(ReplicatedStorage.Shared.Utils.InventoryDropping)
+local InventoryFocus = require(ReplicatedStorage.Shared.Utils.InventoryFocus)
 local InventoryDropController = Knit.CreateController({ Name = "InventoryDropController" })
 local InventoryController
 local InventoryDragController
@@ -179,6 +180,25 @@ function InventoryDropController:Configure(Panel: Frame)
 	self:BindTextBox()
 end
 
+function InventoryDropController:GetFocusTargets(): { InventoryFocus.Target }
+	local function Confirm()
+		self:Confirm()
+	end
+
+	local Targets: { InventoryFocus.Target } = {
+		{ Object = Buttons:FindFirstChild("Drop") :: ImageButton, Kind = "Button", Activate = Confirm },
+		{ Object = Buttons:FindFirstChild("Cancel") :: ImageButton, Kind = "Button", Activate = function()
+			self:Cancel()
+		end },
+	}
+	if Pending and Pending.Stack > 1 then
+		table.insert(Targets, 1, { Object = TypeAmount, Kind = "Amount", Activate = Confirm, Adjust = function(Amount: number)
+			self:SetAmount(Selected + Amount)
+		end })
+	end
+	return Targets
+end
+
 function InventoryDropController:Begin(Name: string)
 	if not Confirmation or not InventoryController:IsOpen() then
 		return
@@ -206,7 +226,7 @@ function InventoryDropController:Begin(Name: string)
 	self:SetAmount(1)
 	InventoryModalController:Open(Confirmation, function()
 		self:Cancel()
-	end)
+	end, self:GetFocusTargets())
 end
 
 function InventoryDropController:Cancel()

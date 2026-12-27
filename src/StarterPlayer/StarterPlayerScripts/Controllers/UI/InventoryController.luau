@@ -330,6 +330,27 @@ function InventoryController:GetTutorialTarget(Name: string): GuiObject?
 	return Entry and Entry.Button
 end
 
+-- The grid of the open tab. DisplayRows also counts the items that don't fit in the backpack.
+function InventoryController:GetGrid(): { Scroll: ScrollingFrame, Canvas: Frame, Columns: number, Rows: number, DisplayRows: number }
+	return {
+		Scroll = ContentScroll, Canvas = GridCanvas, Columns = GridColumns,
+		Rows = if CurrentTab == "Items" and InventoryLayout then InventoryLayout.Rows else GridRows,
+		DisplayRows = GridRows,
+	}
+end
+
+function InventoryController:GetEquipmentButtons(): { [string]: ImageButton }
+	return EquipmentButtons
+end
+
+function InventoryController:GetEquipButtons(): (ImageButton, ImageButton)
+	return EquipButton, EquipLeftButton
+end
+
+function InventoryController:HasTabs(): boolean
+	return not StorageMode
+end
+
 function InventoryController:GetInventoryItem(Name: string): ItemData?
 	for _, Item in CachedEntries or {} do
 		if InventoryStacks.Key(Item) == Name then
@@ -917,6 +938,15 @@ function InventoryController:GetSelected(): ImageButton?
 	return SelectedItem
 end
 
+-- Whether "Equip" on the selected item means choosing a hotbar slot for it.
+function InventoryController:NeedsHotbarSlot(): boolean
+	local Item = SelectedItemData
+	return Item ~= nil
+		and Item.Class ~= "Stance" and Item.Class ~= "Equipable" and Item.Class ~= "Weapon"
+		and not (Item.Class == "Skill" and Item.HotbarIndex ~= nil)
+		and self:CanAssignToHotbar()
+end
+
 function InventoryController:EquipItem()
 	local Item = SelectedItemData
 	if not Item then
@@ -937,7 +967,7 @@ function InventoryController:EquipItem()
 			Name = InventoryStacks.Key(Item),
 			SourceIndex = Item.HotbarIndex,
 		})
-	elseif self:CanAssignToHotbar() then
+	elseif self:NeedsHotbarSlot() then
 		HotbarController:BeginSlotSelection(InventoryStacks.Key(Item))
 	end
 end
