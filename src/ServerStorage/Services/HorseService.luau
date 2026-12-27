@@ -46,6 +46,7 @@ type HorseState = {
 	LastLook: number,
 	Grounding: HorseGrounding.State,
 	CoastingVelocity: Vector3?,
+	LastJump: number?,
 }
 
 local Horses: { [Player]: HorseState } = {}
@@ -250,6 +251,34 @@ local function PlaceDistant(Model: Model, Size: Vector3, Character: Model): { Ve
 	end
 
 	return nil
+end
+
+-- Scripts can't change a SurfaceAppearance's maps at runtime, so the whole instance is replaced.
+local function ApplyCoat(Model: Model, ModelName: string): boolean
+	local Source = ReplicatedStorage.Assets.Models.Horses:FindFirstChild(ModelName)
+	if not Source then
+		return false
+	end
+
+	local Surfaces: { [Instance]: SurfaceAppearance } = {}
+	for _, Name in HorseConfig.CoatParts do
+		local Part = Model:FindFirstChild(Name)
+		local SourcePart = Source:FindFirstChild(Name)
+		local Surface = SourcePart and SourcePart:FindFirstChildWhichIsA("SurfaceAppearance")
+		if not Part or not Surface then
+			return false
+		end
+		Surfaces[Part] = Surface
+	end
+
+	for Part, Surface in Surfaces do
+		local Current = Part:FindFirstChildWhichIsA("SurfaceAppearance")
+		Surface:Clone().Parent = Part
+		if Current then
+			Current:Destroy()
+		end
+	end
+	return true
 end
 
 local function UpdateMountPrompt(State: HorseState)
@@ -532,6 +561,40 @@ function HorseService:SetTier(Player: Player, Tier: any): (boolean, string?)
 	return true
 end
 
+function HorseService:GetCoat(Player: Player): string
+	local Data = DataService:GetData(Player)
+	local Coat = Data and Data.HorseCoat
+
+	return if typeof(Coat) == "string" and HorseConfig.GetCoat(Coat) then Coat else HorseConfig.DefaultCoat
+end
+
+-- The model that lends its surfaces to the player's horse of the given tier.
+local function GetCoatModelName(Player: Player, Stats: HorseConfig.HorseStats): string
+	local Coat = HorseConfig.GetCoat(HorseService:GetCoat(Player))
+	return if Coat then Coat.ModelName else Stats.ModelName
+end
+
+function HorseService:SetCoat(Player: Player, CoatName: any): (boolean, string?)
+	if typeof(CoatName) ~= "string" or (CoatName ~= HorseConfig.DefaultCoat and not HorseConfig.GetCoat(CoatName)) then
+		return false, "Invalid horse coat."
+	end
+
+	local Data = DataService:GetData(Player)
+	if not Data then
+		return false, "Player data is not ready."
+	end
+	Data.HorseCoat = CoatName
+
+	-- A horse that is already out changes right away, even while someone rides it.
+	local State = Horses[Player]
+	local Stats = State and HorseConfig.GetTier(State.Tier)
+	if State and Stats and not ApplyCoat(State.Model, GetCoatModelName(Player, Stats)) then
+		return false, "The coat was saved, but its model is missing surfaces."
+	end
+
+	return true
+end
+
 -- The owner whistles for the horse; every client that can see the owner plays it from their character.
 -- Each whistle picks a different variation from the last one.
 local LastWhistles: { [Player]: number } = {}
@@ -612,6 +675,11 @@ function HorseService:Spawn(Player: Player, Tier: number?)
 	end
 
 	local Model = Template:Clone()
+	local CoatModelName = GetCoatModelName(Player, Stats)
+	if CoatModelName ~= Stats.ModelName then
+		ApplyCoat(Model, CoatModelName)
+	end
+
 	local Root, Velocity, Orientation, Size = CreatePhysics(Model)
 	local Waypoints = PlaceDistant(Model, Size, Character)
 	if not Waypoints and not PlaceInFront(Model, Size, Character) then
@@ -759,6 +827,22 @@ local function ValidateOccupants(Player: Player, State: HorseState, Now: number)
 	State.LastCheck = Now
 end
 
+-- The driver's client moves the horse; this only tells the other players to animate the jump.
+function HorseService:Jump(Player: Player, Duration: any)
+	local State = Horses[Player]
+	if not State or not State.Rider or typeof(Duration) ~= "number" or not (Duration > 0 and Duration <= HorseConfig.Jump.MaximumDuration) then
+		return
+	end
+
+	local Now = os.clock()
+	if State.LastJump and Now - State.LastJump < HorseConfig.Jump.ReportInterval then
+		return
+	end
+	State.LastJump = Now
+	State.Model:SetAttribute("JumpDuration", Duration)
+	State.Model:SetAttribute("JumpId", (State.Model:GetAttribute("JumpId") or 0) + 1)
+end
+
 function HorseService:UpdateRiderLook(Player: Player, Direction: any)
 	local State = Horses[Player]
 	if not State or not State.Rider or State.Rider.Character ~= Player.Character or typeof(Direction) ~= "Vector3" then
@@ -825,6 +909,8 @@ function HorseService.KnitStart()
 			HorseService:Spawn(Player)
 		elseif Action == "Dismount" then
 			HorseService:Dismount(Player)
+		elseif Action == "Jump" then
+			HorseService:Jump(Player, Model)
 		elseif typeof(Model) == "Instance" and Model:IsA("Model") then
 			if Action == "Approach" then
 				HorseService:Approach(Player, Model)

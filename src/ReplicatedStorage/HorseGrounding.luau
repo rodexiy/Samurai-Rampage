@@ -45,11 +45,19 @@ export type State = {
 	LastProbePosition: Vector3,
 	LastMovementFrame: CFrame,
 	BodyFloorHeight: number,
+	-- How far a slope raises the level body above the height of its legs.
+	BodyLift: number,
 	HistoryPoint: Vector3?,
 	HistoryNormal: Vector3?,
 	HistoryTime: number,
 	Elapsed: number,
 	Grounded: boolean,
+	-- The support is the slope that joins the steps of a staircase.
+	OnStairs: boolean,
+	-- Vertical speed of the current jump, and how it changes; nil outside of a jump.
+	JumpVelocity: number?,
+	JumpGravity: number,
+	JumpElapsed: number,
 }
 
 function HorseGrounding.HorizontalDirection(Direction: Vector3): Vector3
@@ -118,8 +126,9 @@ function HorseGrounding.Create(Model: Model): State?
 		Normal = Vector3.yAxis, VisualNormal = Vector3.yAxis, SurfaceVelocity = Vector3.zero, Elapsed = Settings.ProbeInterval,
 		LastProbePosition = Root.Position - GetBodyUp(Root) * Clearance, HistoryTime = -math.huge,
 		LastMovementFrame = Root.CFrame,
-		BodyFloorHeight = -math.huge,
-		Grounded = false,
+		BodyFloorHeight = -math.huge, BodyLift = 0,
+		Grounded = false, OnStairs = false,
+		JumpGravity = 0, JumpElapsed = 0,
 	}
 end
 
@@ -127,6 +136,7 @@ function HorseGrounding.Reset(State: State)
 	State.Heading = HorseGrounding.HorizontalDirection(State.Root.CFrame.LookVector)
 	State.Elapsed = Settings.ProbeInterval
 	State.Grounded = false
+	State.JumpVelocity = nil
 	State.Support = nil
 	State.SupportPoint = nil
 	State.SupportNormal = nil
@@ -134,6 +144,7 @@ function HorseGrounding.Reset(State: State)
 	State.LastProbePosition = State.Root.Position - GetBodyUp(State.Root) * State.Clearance
 	State.LastMovementFrame = State.Root.CFrame
 	State.BodyFloorHeight = -math.huge
+	State.BodyLift = 0
 end
 
 local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: number, Recovery: boolean): (RaycastResult?, boolean?)
@@ -178,6 +189,13 @@ local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: num
 	end
 
 	return Best
+end
+
+-- The surface that can hold the horse around a point, and whether there is water there instead.
+function HorseGrounding.CastGround(State: State, Point: Vector3, Rise: number, Drop: number): (RaycastResult?, boolean)
+	local Surface, IsWater = CastSurface(State, Point, Rise, Drop, false)
+
+	return Surface, IsWater == true
 end
 
 local function FindGapSupport(State: State, Feet: Vector3, CatchDistance: number): RaycastResult?
@@ -244,6 +262,77 @@ local function GetBaseSurface(State: State, Point: Vector3, Hit: RaycastResult, 
 	return Hit
 end
 
+-- Heights of the parallel treads around a surface along Heading, by sample index, and whether they climb
+-- in a single direction like a staircase.
+local function SampleTreads(State: State, Heading: Vector3, Surface: RaycastResult): ({ [number]: number }, boolean)
+	local Slope = -Heading:Dot(Surface.Normal) / Surface.Normal.Y
+	local Heights = { [0] = Surface.Position.Y }
+	local Direction, Steps = 0, 0
+	for _, Side in { 1, -1 } do
+		local Height = Surface.Position.Y
+		for Index = 1, Settings.StairSamples do
+			local Offset = Heading * Settings.StairSpacing * Index * Side
+			local Expected = Height + Slope * Settings.StairSpacing * Side
+			local Point = Vector3.new(Surface.Position.X + Offset.X, Expected, Surface.Position.Z + Offset.Z)
+			local Tread = CastSurface(State, Point, Settings.StepHeight + 0.01, Settings.StepHeight + 0.01, false)
+			if not Tread or Tread.Normal:Dot(Surface.Normal) < 0.985 then
+				break
+			end
+
+			Height = Tread.Position.Y
+			Heights[Index * Side] = Height
+			local Rise = (Height - Expected) * Side
+			if math.abs(Rise) > Settings.StairMinimumRise then
+				if Rise * Direction < 0 then
+					return Heights, false
+				end
+				Direction = math.sign(Rise)
+				Steps += 1
+			end
+		end
+	end
+
+	return Heights, Steps >= Settings.StairMinimumSteps
+end
+
+-- The treads of a staircase are level, but the body must climb the slope that joins them; otherwise it
+-- stays level and hits the steps ahead. Returns a point under the horse and the normal of that slope.
+local function GetStairPlane(State: State, Heading: Vector3, Surface: RaycastResult): (Vector3?, Vector3?)
+	if not HorseGrounding.IsWalkable(Surface.Normal) then
+		return nil, nil
+	end
+	local Heights, IsStaircase = SampleTreads(State, Heading, Surface)
+	if not IsStaircase then
+		return nil, nil
+	end
+
+	local Count, SumX, SumY, SumXX, SumXY = 0, 0, 0, 0, 0
+	for Index, Height in Heights do
+		local X = Index * Settings.StairSpacing
+		Count += 1
+		SumX += X
+		SumY += Height
+		SumXX += X * X
+		SumXY += X * Height
+	end
+	local Slope = (Count * SumXY - SumX * SumY) / (Count * SumXX - SumX * SumX)
+	if math.abs(Slope) > math.tan(Settings.MaximumSlope) then
+		return nil, nil
+	end
+
+	-- Only the closest treads set the height, so the horse does not rise long before the first step.
+	local Total, Near = 0, 0
+	for Index = -Settings.StairHeightSamples, Settings.StairHeightSamples do
+		local Height = Heights[Index]
+		if Height then
+			Total += Height - Slope * Index * Settings.StairSpacing
+			Near += 1
+		end
+	end
+
+	return Vector3.new(Surface.Position.X, Total / Near, Surface.Position.Z), (Vector3.yAxis - Heading * Slope).Unit
+end
+
 local function GetBodyFloorHeight(State: State): number
 	local Root = State.Root
 	local Height = -math.huge
@@ -295,7 +384,8 @@ local function Probe(State: State)
 	local Feet = Root.Position - GetBodyUp(Root) * State.Clearance
 	State.LastProbePosition = Feet
 	local Falling = math.max(0, -Root.AssemblyLinearVelocity.Y)
-	local CatchDistance = Settings.DropDistance + Falling * Settings.ProbeInterval * 2
+	local CatchDistance = Settings.DropDistance + Falling * Settings.ProbeInterval * 2 + State.BodyLift
+	State.BodyLift = 0
 	local Center = CastSurface(State, Feet, Settings.StepHeight, CatchDistance, false)
 	if not Center then
 		Center = FindGapSupport(State, Feet, CatchDistance)
@@ -315,6 +405,7 @@ local function Probe(State: State)
 	State.SupportNormal = nil
 	State.SupportVisualNormal = nil
 	State.Grounded = Center ~= nil
+	State.OnStairs = false
 	if not Center then
 		State.Normal = Vector3.yAxis
 		State.VisualNormal = Vector3.yAxis
@@ -326,6 +417,11 @@ local function Probe(State: State)
 	State.PlanePoint = Center.Position
 	State.Normal = Center.Normal
 	State.VisualNormal = Center.Normal
+	local StairPoint, StairNormal = GetStairPlane(State, State.Heading, Center)
+	if StairPoint and StairNormal then
+		State.PlanePoint, State.Normal, State.VisualNormal = StairPoint, StairNormal, StairNormal
+		State.OnStairs = true
+	end
 	local Points: { Vector3 } = {}
 	local Coherent = true
 	for Index, Offset in {
@@ -345,7 +441,7 @@ local function Probe(State: State)
 		end
 	end
 
-	if Coherent then
+	if Coherent and not State.OnStairs then
 		local Across = Points[2] + Points[4] - Points[1] - Points[3]
 		local Along = Points[3] + Points[4] - Points[1] - Points[2]
 		local Fitted = Along:Cross(Across)
@@ -355,26 +451,28 @@ local function Probe(State: State)
 			State.VisualNormal = Fitted.Unit
 		end
 	end
-	if not Coherent or GetBodyUp(Root):Dot(Center.Normal) < 0.98 then
+	if not Coherent or GetBodyUp(Root):Dot(State.Normal) < 0.98 then
 		-- A ramp and its landing can support different parts of the body at the same time.
 		State.BodyFloorHeight = GetBodyFloorHeight(State)
 	end
 
-	local Height = GetBodySupport(State, Root.Position, Center.Position, Center.Normal)
+	local Height = GetBodySupport(State, Root.Position, State.PlanePoint, State.Normal)
 	State.Grounded = Height - Root.Position.Y >= -CatchDistance
 	if not State.Grounded then
 		return
 	end
 
-	State.HistoryPoint = Center.Position
-	State.HistoryNormal = Center.Normal
+	State.BodyLift = math.max(0, Height - HorseGrounding.GetHeight(Root.Position, State.PlanePoint, State.Normal,
+		State.Clearance, GetBodyUp(Root)))
+	State.HistoryPoint = State.PlanePoint
+	State.HistoryNormal = State.Normal
 	State.HistoryTime = os.clock()
 	local Part = if Center.Instance:IsA("BasePart") and not Center.Instance:IsA("Terrain") then Center.Instance else nil
-	State.SurfaceVelocity = if Part then Part:GetVelocityAtPosition(Center.Position) else Vector3.zero
+	State.SurfaceVelocity = if Part then Part:GetVelocityAtPosition(State.PlanePoint) else Vector3.zero
 	if Part then
 		State.Support = Part
-		State.SupportPoint = Part.CFrame:PointToObjectSpace(Center.Position)
-		State.SupportNormal = Part.CFrame:VectorToObjectSpace(Center.Normal)
+		State.SupportPoint = Part.CFrame:PointToObjectSpace(State.PlanePoint)
+		State.SupportNormal = Part.CFrame:VectorToObjectSpace(State.Normal)
 		State.SupportVisualNormal = Part.CFrame:VectorToObjectSpace(State.VisualNormal)
 	end
 end
@@ -394,20 +492,40 @@ local function SlideSurface(Velocity: Vector3, Normal: Vector3): Vector3
 	return Velocity - Normal * math.min(0, Velocity:Dot(Normal))
 end
 
+-- A riser is a step when its top is close to the ground right before it, however high the staircase goes.
+local function IsStep(State: State, Feet: Vector3, Hit: RaycastResult, Direction: Vector3): boolean
+	local Skin = Direction * Settings.ObstacleSkin
+	local Rise = Vector3.yAxis * (Settings.StepHeight + Settings.ObstacleSkin)
+	local Top = workspace:Raycast(Hit.Position + Skin + Rise, -Rise * 2, State.ObstacleParams)
+	local Base = workspace:Raycast(Hit.Position - Skin + Vector3.yAxis * 0.05, -Rise * 2, State.ObstacleParams)
+	if not Top or not Base or not HorseGrounding.IsWalkable(Top.Normal) or not HorseGrounding.IsWalkable(Base.Normal)
+		or Top.Position.Y - Base.Position.Y > Settings.StepHeight + 0.001 then
+		return false
+	end
+
+	-- Steps steeper than the steepest slope are a wall.
+	local Reach = math.max(0, (Hit.Position - Feet):Dot(Direction))
+
+	return Top.Position.Y - Feet.Y <= Settings.StepHeight + Reach * math.tan(Settings.MaximumSlope)
+end
+
 local function CanCrossGroundEdge(State: State, Frame: CFrame, Hit: RaycastResult, Travel: Vector3): boolean
 	local Horizontal = Travel * Vector3.new(1, 0, 1)
 	if not State.Grounded or Horizontal.Magnitude < 0.001 or math.abs(Travel.Y) > Horizontal.Magnitude * 2 then
 		return false
 	end
 
-	local FeetY = Frame.Position.Y - Frame.UpVector.Y * State.Clearance
+	local Feet = Frame.Position - Frame.UpVector * State.Clearance
 	local SamplePoint = Hit.Position + Horizontal.Unit * Settings.ObstacleSkin
-	local Origin = Vector3.new(SamplePoint.X, FeetY + Settings.StepHeight + Settings.ObstacleSkin, SamplePoint.Z)
+	local Origin = Vector3.new(SamplePoint.X, Feet.Y + Settings.StepHeight + Settings.ObstacleSkin, SamplePoint.Z)
 	local Top = workspace:Raycast(Origin,
 		-Vector3.yAxis * (Settings.StepHeight + Settings.DropDistance + Settings.ObstacleSkin), State.ObstacleParams)
+	if Top and Top.Instance == Hit.Instance and HorseGrounding.IsWalkable(Top.Normal)
+		and Top.Position.Y - Feet.Y <= Settings.StepHeight + 0.001 then
+		return true
+	end
 
-	return Top ~= nil and Top.Instance == Hit.Instance and HorseGrounding.IsWalkable(Top.Normal)
-		and Top.Position.Y - FeetY <= Settings.StepHeight + 0.001
+	return IsStep(State, Feet, Hit, Horizontal.Unit)
 end
 
 local function CastObstacle(State: State, Frame: CFrame, Travel: Vector3, MinimumY: number?): RaycastResult?
@@ -507,9 +625,15 @@ function HorseGrounding.ScanMovement(State: State, Direction: Vector3, Distance:
 		end
 
 		local NextFrame = CFrame.new(Position.X, Frame.Position.Y, Position.Z) * Frame.Rotation
+		local SurfacePoint, SurfaceNormal = Feet, Normal
 		if Walkable and Surface then
-			local Rotation = HorseGrounding.GetRotation(Heading, Surface.Normal, not HorseGrounding.IsWalkable(Surface.Normal))
-			local Height = HorseGrounding.GetHeight(Position, Surface.Position, Surface.Normal, State.Clearance, Rotation.UpVector)
+			SurfacePoint, SurfaceNormal = Surface.Position, Surface.Normal
+			if math.abs(SurfacePoint.Y - ExpectedY) > Settings.StairMinimumRise or SurfaceNormal:Dot(Normal) < 0.985 then
+				local StairPoint, StairNormal = GetStairPlane(State, Heading, Surface)
+				SurfacePoint, SurfaceNormal = StairPoint or SurfacePoint, StairNormal or SurfaceNormal
+			end
+			local Rotation = HorseGrounding.GetRotation(Heading, SurfaceNormal, not HorseGrounding.IsWalkable(SurfaceNormal))
+			local Height = HorseGrounding.GetHeight(Position, SurfacePoint, SurfaceNormal, State.Clearance, Rotation.UpVector)
 			NextFrame = CFrame.new(Position.X, Height, Position.Z) * Rotation
 		end
 		local Travel = NextFrame.Position - Frame.Position
@@ -524,8 +648,8 @@ function HorseGrounding.ScanMovement(State: State, Direction: Vector3, Distance:
 			local Reach = (math.abs(Local.X) * State.Root.Size.X + math.abs(Local.Z) * State.Root.Size.Z) * 0.5
 			return math.max(0, Traveled + Step - Reach), Surface.Normal, Supported
 		end
-		if Walkable and Surface then
-			Point, Normal = Surface.Position, Surface.Normal
+		if Walkable then
+			Point, Normal = SurfacePoint, SurfaceNormal
 		end
 		Frame = NextFrame
 		Traveled += Step
@@ -622,6 +746,95 @@ function HorseGrounding.ConstrainMovement(State: State, Velocity: Vector3, Delta
 	return Velocity
 end
 
+local function SetVerticalMotor(State: State, Enabled: boolean)
+	local Mass = State.Root.AssemblyMass
+	if Mass == math.huge then
+		Mass = State.Root.Mass
+	end
+	State.Vertical.ForceLimitsEnabled = true
+	State.Vertical.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+	State.Vertical.MaxForce = Mass * (workspace.Gravity + Settings.SupportAcceleration)
+	State.Vertical.Enabled = Enabled
+end
+
+local function UpdateOrientation(State: State, DeltaTime: number, Bank: number?)
+	local Normal = if State.Grounded then State.VisualNormal else Vector3.yAxis
+	local Lean = if State.Grounded then math.clamp(Bank or 0, -HorseConfig.Steering.MaximumBank, HorseConfig.Steering.MaximumBank) else 0
+	local Target = HorseGrounding.GetRotation(State.Heading, Normal, State.Grounded and not HorseGrounding.IsWalkable(Normal), Lean)
+	State.Orientation.CFrame = State.Orientation.CFrame:Lerp(Target, 1 - math.exp(-Settings.TiltResponse * DeltaTime))
+	State.LastMovementFrame = State.Root.CFrame
+end
+
+function HorseGrounding.IsJumping(State: State): boolean
+	return State.JumpVelocity ~= nil
+end
+
+-- Leaves the ground with a vertical speed. The jump follows its own gravity until the hooves touch the ground.
+function HorseGrounding.Jump(State: State, Speed: number, Gravity: number)
+	State.JumpVelocity, State.JumpGravity, State.JumpElapsed = Speed, Gravity, 0
+	State.Grounded = false
+	State.Support = nil
+	local Velocity = State.Root.AssemblyLinearVelocity
+	State.Root.AssemblyLinearVelocity = Vector3.new(Velocity.X, Speed, Velocity.Z)
+end
+
+-- A fence passing under the belly holds neither end of the horse, unlike the ground it lands on.
+local function HasFooting(State: State): boolean
+	local Feet = State.Root.Position - GetBodyUp(State.Root) * State.Clearance
+	for _, Side in { -1, 1 } do
+		local Point = Feet + State.Heading * State.HalfLength * Side
+		Point = Vector3.new(Point.X, HorseGrounding.GetHeight(Point, State.PlanePoint, State.Normal, 0), Point.Z)
+		if not CastSurface(State, Point, HorseConfig.Jump.FootingTolerance, HorseConfig.Jump.FootingTolerance, false) then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function HasLanded(State: State, FallSpeed: number): boolean
+	Probe(State)
+	if State.Grounded and HorseGrounding.IsSupportable(State.Normal) then
+		local Height = HorseGrounding.GetHeight(State.Root.Position, State.PlanePoint, State.Normal, State.Clearance, GetBodyUp(State.Root))
+		local Gap = State.Root.Position.Y - Height
+		if Gap <= HorseConfig.Jump.LandingTolerance + FallSpeed * Settings.ProbeInterval * 0.5
+			and (HasFooting(State) or Gap < -HorseConfig.Jump.FootingTolerance) then
+			return true
+		end
+	end
+	State.Grounded = false
+	State.Support = nil
+
+	return false
+end
+
+-- Returns whether the horse is still in the air.
+local function UpdateJump(State: State, DeltaTime: number): boolean
+	local Speed = State.JumpVelocity
+	if not Speed then
+		return false
+	end
+
+	State.JumpElapsed += DeltaTime
+	if DeltaTime == 0 and Speed > 0 then
+		-- A ceiling ends the climb.
+		local Actual = State.Root.AssemblyLinearVelocity.Y
+		Speed = if Actual < Speed * 0.5 then math.max(0, Actual) else Speed
+	end
+	Speed = math.max(Speed - State.JumpGravity * DeltaTime, -Settings.MaximumVerticalSpeed)
+	if State.JumpElapsed > HorseConfig.Jump.Timeout or (Speed <= 0 and HasLanded(State, -Speed)) then
+		State.JumpVelocity = nil
+		State.Elapsed = Settings.ProbeInterval
+		return false
+	end
+
+	State.JumpVelocity = Speed
+	SetVerticalMotor(State, true)
+	State.Vertical.LineVelocity = Speed
+
+	return true
+end
+
 function HorseGrounding.Update(State: State, DeltaTime: number, Direction: Vector3?, TurnSpeed: number?, Bank: number?)
 	local Integrated = State.LastMovementFrame:ToObjectSpace(State.Root.CFrame)
 	local _, RotationStep = Integrated:ToAxisAngle()
@@ -633,6 +846,11 @@ function HorseGrounding.Update(State: State, DeltaTime: number, Direction: Vecto
 		local Heading = HorseGrounding.HorizontalDirection(Direction)
 		local Rotation = CFrame.lookAt(Vector3.zero, State.Heading):Lerp(CFrame.lookAt(Vector3.zero, Heading), 1 - math.exp(-(TurnSpeed or 6) * DeltaTime))
 		State.Heading = HorseGrounding.HorizontalDirection(Rotation.LookVector)
+	end
+
+	if UpdateJump(State, DeltaTime) then
+		UpdateOrientation(State, DeltaTime)
+		return
 	end
 
 	State.Elapsed += DeltaTime
@@ -657,14 +875,7 @@ function HorseGrounding.Update(State: State, DeltaTime: number, Direction: Vecto
 	if not HorseGrounding.IsSupportable(State.Normal) then
 		State.Grounded = false
 	end
-	local Mass = State.Root.AssemblyMass
-	if Mass == math.huge then
-		Mass = State.Root.Mass
-	end
-	State.Vertical.ForceLimitsEnabled = true
-	State.Vertical.ForceLimitMode = Enum.ForceLimitMode.Magnitude
-	State.Vertical.MaxForce = Mass * (workspace.Gravity + Settings.SupportAcceleration)
-	State.Vertical.Enabled = State.Grounded
+	SetVerticalMotor(State, State.Grounded)
 	if State.Grounded then
 		local Height = GetBodySupport(State, State.Root.Position, State.PlanePoint, State.Normal)
 		local Error = Height - State.Root.Position.Y
@@ -681,12 +892,14 @@ function HorseGrounding.Update(State: State, DeltaTime: number, Direction: Vecto
 		local Correction = math.clamp(Error * Settings.HeightResponse, -Settings.MaximumCorrectionSpeed, Settings.MaximumCorrectionSpeed)
 		local HorizontalTravel = RelativeVelocity * Vector3.new(1, 0, 1) * DeltaTime
 		local ClimbVelocity = SlopeVelocity + Correction
-		if DeltaTime > 0.001 and HorizontalTravel.Magnitude > 0.001 then
+		-- The slope of a staircase already leads to the next step.
+		if DeltaTime > 0.001 and HorizontalTravel.Magnitude > 0.001 and not State.OnStairs then
 			local FuturePosition = State.Root.Position + HorizontalTravel
 			local FutureFeet = FuturePosition - GetBodyUp(State.Root) * State.Clearance
-			local FutureGround = CastSurface(State, FutureFeet, Settings.StepHeight, Settings.DropDistance, false)
+			local Drop = Settings.DropDistance + State.BodyLift
+			local FutureGround = CastSurface(State, FutureFeet, Settings.StepHeight, Drop, false)
 			if FutureGround then
-				FutureGround = GetBaseSurface(State, FutureFeet, FutureGround, Settings.DropDistance)
+				FutureGround = GetBaseSurface(State, FutureFeet, FutureGround, Drop)
 				local FutureHeight = GetBodySupport(State, FuturePosition, FutureGround.Position, FutureGround.Normal)
 				-- Start the vertical climb in the same physics step as entering the ramp.
 				ClimbVelocity = math.max(ClimbVelocity, (FutureHeight - State.Root.Position.Y) / DeltaTime)
@@ -704,11 +917,7 @@ function HorseGrounding.Update(State: State, DeltaTime: number, Direction: Vecto
 		end
 	end
 
-	local Normal = if State.Grounded then State.VisualNormal else Vector3.yAxis
-	local Lean = if State.Grounded then math.clamp(Bank or 0, -HorseConfig.Steering.MaximumBank, HorseConfig.Steering.MaximumBank) else 0
-	local Target = HorseGrounding.GetRotation(State.Heading, Normal, State.Grounded and not HorseGrounding.IsWalkable(Normal), Lean)
-	State.Orientation.CFrame = State.Orientation.CFrame:Lerp(Target, 1 - math.exp(-Settings.TiltResponse * DeltaTime))
-	State.LastMovementFrame = State.Root.CFrame
+	UpdateOrientation(State, DeltaTime, Bank)
 end
 
 return HorseGrounding

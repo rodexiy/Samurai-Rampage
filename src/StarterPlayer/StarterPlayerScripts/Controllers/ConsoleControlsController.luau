@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local ConsoleControlsController = Knit.CreateController({ Name = "ConsoleControlsController" })
@@ -17,6 +18,9 @@ local INTRO_ACTIONS = { KickClimb = "Kick" }
 local ACTIONS = {
 	"Block", "Attack", "StrongAttack", "Roll", "Jump", "KickClimb", "EquipWeapon", "ShiftLock", "LockOn", "Ranged", "Run",
 }
+
+-- Buttons that control the horse while riding, instead of the combat actions they share.
+local HORSE_BINDINGS = { ControlBindings.Movement.Gallop, ControlBindings.Movement.HorseJump, ControlBindings.Movement.Dismount }
 
 local Keys: { [Enum.KeyCode]: string } = {}
 
@@ -190,6 +194,16 @@ local function BeginAction(Action: string, Input: InputObject, Character: Model)
 	return Action
 end
 
+local function IsHorseKey(Key: Enum.KeyCode): boolean
+	for _, Binding in HORSE_BINDINGS do
+		if table.find(Binding.Gamepad, Key) then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
 	local Key = Input.KeyCode
 	local Action = Keys[Key]
@@ -223,8 +237,8 @@ local function GameplayInput(_Name: string, State: Enum.UserInputState, Input: I
 	if not Validate:CanPerformIntroAction(Character, INTRO_ACTIONS[Action] or Action) then
 		return Enum.ContextActionResult.Pass
 	end
-	if (Action == "Jump" or Action == "Roll" or Action == "Run")
-		and (Character:GetAttribute("Mounted") or Character:GetAttribute("InHorse")) then
+	if HorseConfig.IsMounted(Character)
+		and (Action == "Jump" or Action == "Roll" or Action == "Run" or IsHorseKey(Key)) then
 		return Enum.ContextActionResult.Pass
 	end
 	-- A nearby prompt on the same button wins, so the button opens the door instead of kicking it.

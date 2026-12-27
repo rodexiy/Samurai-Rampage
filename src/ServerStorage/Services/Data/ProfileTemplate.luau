@@ -77,6 +77,7 @@ return {
 	},
 
 	HorseTier = HorseConfig.DefaultTier,
+	HorseCoat = HorseConfig.DefaultCoat,
 
 	SelectedStance = nil,
 	Stances = {

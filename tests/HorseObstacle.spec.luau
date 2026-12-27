@@ -114,7 +114,7 @@ return function(Grounding: any): string
 			local State = Grounding.Create(Model)
 			Grounding.Update(State, 0)
 			local Travel = Grounding.ConstrainMovement(State, Vector3.new(0, 0, -80), 0.1)
-			if Angle <= 45 then
+			if Angle <= 55 then
 				Check(Travel.Z < -79, "Keep legal " .. Angle .. " degree hills climbable")
 			else
 				Check(math.abs(Travel.Z) < 0.001, "Block uphill entry into a " .. Angle .. " degree slope")

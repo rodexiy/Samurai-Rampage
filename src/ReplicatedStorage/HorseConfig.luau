@@ -11,15 +11,25 @@ export type HorseStats = {
 	TurnSpeed: number,
 }
 
+-- A coat borrows the surfaces of a model in Assets.Models.Horses, so every tier can wear any coat.
+export type HorseCoat = {
+	Name: string,
+	ModelName: string,
+}
+
 local HorseConfig = {
 	DefaultTier = 1,
-	DismountKey = Enum.KeyCode.Space,
+	-- Keeps the look of the horse's own tier model.
+	DefaultCoat = "Default",
+	DismountKey = Enum.KeyCode.F,
+	JumpKey = Enum.KeyCode.Space,
+	JumpButton = Enum.KeyCode.ButtonY,
 	SpawnDistance = 14,
 	SpawnCooldown = 2,
 	MountDistance = 12,
 	GroundProbeHeight = 12,
 	GroundProbeDepth = 64,
-	MinimumGroundNormal = 0.55,
+	MinimumGroundNormal = 0.5,
 	Braking = 65,
 	HitDismount = {
 		KnockbackSpeed = 25,
@@ -66,6 +76,42 @@ local HorseConfig = {
 			SidePreference = 0.17,
 			MinimumSpeedMultiplier = 0.35,
 		},
+	},
+	-- Jumping: the player asks for it, or the horse does it alone over an obstacle ahead at high speed.
+	Jump = {
+		-- How high the hooves rise. The lowest one that clears the obstacle is used.
+		Heights = { 3.6, 4.8, 6, 6.8 },
+		-- Lower than the world's gravity, so the jump hangs a little longer.
+		Gravity = 130,
+		MaximumDuration = 1.4,
+		-- A trotting horse never jumps on its own.
+		AutomaticSpeed = 24,
+		-- A slow horse still leaps forward this fast.
+		MinimumSpeed = 14,
+		-- How far the horse may be turned away from the obstacle, and the stick from the horse.
+		MaximumApproachAngle = math.rad(50),
+		MaximumInputAngle = math.rad(35),
+		-- Takeoff distance, as a fraction of the way to the top of the jump.
+		TakeoffLeads = { 1, 0.75 },
+		TakeoffProbe = 4,
+		SampleTime = 0.05,
+		-- The tucked legs hang this far below the body.
+		LegClearance = 1.1,
+		FloorTolerance = 1,
+		-- Landing: how much higher or lower than the takeoff, and the free way needed after it.
+		MaximumRise = 3,
+		MaximumDrop = 8,
+		MinimumRunOut = 4,
+		RunOutTime = 0.2,
+		-- A press this early still counts, and waits for the right spot before the obstacle.
+		InputBuffer = 0.35,
+		Cooldown = 0.25,
+		-- A fall this long after a jump is no longer a jump.
+		Timeout = 3,
+		LandingTolerance = 0.3,
+		FootingTolerance = 1.5,
+		-- Limits for what the driver reports to the server.
+		ReportInterval = 0.3,
 	},
 	ValidationInterval = 0.5,
 	PositionTolerance = 12,
@@ -187,7 +233,9 @@ local HorseConfig = {
 	},
 	Grounding = {
 		CollisionGroup = "HorseMount",
-		MaximumSlope = math.rad(50),
+		-- Avoidance only steers around slopes above its MinimumObstacleSlope; keep both equal, or the horse
+		-- stops in front of the slopes in between.
+		MaximumSlope = math.rad(60),
 		MaximumSupportSlope = math.rad(70),
 		ObstacleSkin = 0.2,
 		ObstacleQueryGroup = "Entity",
@@ -195,6 +243,12 @@ local HorseConfig = {
 		CharacterGroups = { "Entity", "BigEntity", "ForceField", "Carried" },
 		ProbeInterval = 1 / 30,
 		StepHeight = 3,
+		-- Staircases: how far around the horse the treads are sampled, and how much of it sets the height.
+		StairSpacing = 1,
+		StairSamples = 5,
+		StairHeightSamples = 2,
+		StairMinimumRise = 0.1,
+		StairMinimumSteps = 2,
 		StepOverHeight = 1.25,
 		StepOverLength = 3.5,
 		DropDistance = 1.5,
@@ -209,7 +263,7 @@ local HorseConfig = {
 		MaximumVerticalSpeed = 80,
 		SupportAcceleration = 1000,
 		MaximumReleaseSpeed = 4,
-		MaximumPitch = math.rad(50),
+		MaximumPitch = math.rad(60),
 		MaximumRoll = math.rad(8),
 		RollInfluence = 0.25,
 		TiltResponse = 10,
@@ -247,6 +301,46 @@ local HorseConfig = {
 			MaximumLegBend = math.rad(85),
 		},
 		PoseSeedResponse = 0.6,
+		-- Hooves during a jump: { time, up, forward } from where they stand, from takeoff (0) to landing (1).
+		Jump = {
+			Front = {
+				{ 0, 0.5, 0.2 }, { 0.2, 2.6, 0.6 }, { 0.5, 2.9, 1 }, { 0.78, 1.1, 2.2 }, { 1, 0.1, 1.2 },
+			},
+			Back = {
+				{ 0, 0, -1.4 }, { 0.2, 0.3, -2.6 }, { 0.5, 1.6, -2.4 }, { 0.78, 2.1, -1 }, { 1, 0.8, 0.5 },
+			},
+			-- One side leads the other a little.
+			SideDelay = 0.05,
+			FootResponse = 20,
+			FrontFold = 0.95,
+			TakeoffPitch = math.rad(15),
+			LandingPitch = math.rad(-12),
+			NeckPitch = math.rad(-12),
+			PitchResponse = 14,
+			-- The ground is only looked for in the last part of the jump.
+			LandingStart = 0.55,
+			LandingHeight = 0.7,
+			LandingDip = 0.6,
+			LandingDuration = 0.32,
+			FrontStepDuration = 0.16,
+			BackStepDuration = 0.24,
+			-- A horse that stopped falling is on something, even if there is no ground under both of its ends.
+			RestStart = 0.8,
+			RestSpeed = 4,
+			MaximumFall = 3,
+			-- Animations.Horse: the push, a loop for as long as the fall lasts, and the landing.
+			Clips = {
+				Horse = { Rise = "HorseJumpRise", Fall = "HorseJumpFall", Land = "HorseJumpLand" },
+				Rider = { Rise = "HorseMountedJumpRise", Fall = "HorseMountedJumpFall", Land = "HorseMountedJumpLand" },
+				FadeTimes = { Rise = 0.09, Fall = 0.2, Land = 0.07 },
+				-- The fall starts this far into the way to the top.
+				RiseEnd = 0.9,
+				LandTime = 0.2,
+				FadeInTime = 0.09,
+				FadeOutTime = 0.22,
+				LegFadeOutTime = 0.12,
+			},
+		},
 		NeckTurn = {
 			MaximumAngle = math.rad(22),
 			LookAhead = 0.25,
@@ -482,10 +576,28 @@ local HorseConfig = {
 		{ ModelName = "Horse4", Speed = 70, Acceleration = 36, TurnSpeed = 6.5 },
 		{ ModelName = "Horse5", Speed = 80, Acceleration = 40, TurnSpeed = 7 },
 	} :: { HorseStats },
+	Coats = {
+		{ Name = "Gray", ModelName = "Horse1" },
+		{ Name = "Brown", ModelName = "Horse2" },
+		{ Name = "Black", ModelName = "Horse3" },
+		{ Name = "White", ModelName = "Horse4" },
+		{ Name = "Chestnut", ModelName = "Horse5" },
+	} :: { HorseCoat },
+	-- Parts of the horse whose SurfaceAppearance changes with the coat.
+	CoatParts = { "Body", "Hair" },
 }
 
 function HorseConfig.GetTier(Tier: number): HorseStats?
 	return HorseConfig.Tiers[Tier]
+end
+
+function HorseConfig.GetCoat(Name: string): HorseCoat?
+	for _, Coat in HorseConfig.Coats do
+		if Coat.Name == Name then
+			return Coat
+		end
+	end
+	return nil
 end
 
 function HorseConfig.IsMounted(Character: Model?): boolean

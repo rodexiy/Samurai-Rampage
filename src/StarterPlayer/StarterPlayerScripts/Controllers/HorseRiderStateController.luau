@@ -10,6 +10,21 @@ local MountAnimations: { [string]: Animation } = {
 	Right = Animations.HorseMountRight,
 }
 
+-- Jumps lean the torso about as much as the gallop they start from.
+local function IsRunningPose(AnimationId: string): boolean
+	if AnimationId == HorseConfig.RiderAnimations.Running then
+		return true
+	end
+
+	for _, Name in HorseConfig.Animation.Jump.Clips.Rider do
+		local Animation = Animations:FindFirstChild(Name) :: Animation?
+		if Animation and Animation.AnimationId == AnimationId then
+			return true
+		end
+	end
+	return false
+end
+
 function HorseRiderStateController.GetMountAnimation(Side: string?): Animation?
 	return if Side then MountAnimations[Side] else nil
 end
@@ -54,7 +69,7 @@ function HorseRiderStateController.GetTorsoTransform(Animator: Animator): CFrame
 		local Animation = Track.Animation
 		if Animation and Animation.AnimationId == Settings.Idle then
 			IdleWeight += Track.WeightCurrent
-		elseif Animation and Animation.AnimationId == Settings.Running then
+		elseif Animation and IsRunningPose(Animation.AnimationId) then
 			RunningWeight += Track.WeightCurrent
 		end
 	end

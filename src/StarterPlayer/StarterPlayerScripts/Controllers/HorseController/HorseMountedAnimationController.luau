@@ -6,6 +6,7 @@ local HorseRiderStateController = require(Players.LocalPlayer.PlayerScripts.Clie
 
 local HorseMountedAnimationController = {}
 local Settings = HorseConfig.RiderAnimations
+local JumpSettings = HorseConfig.Animation.Jump.Clips
 local Animations = ReplicatedStorage.Assets.Animations.Horse
 
 export type State = {
@@ -13,6 +14,7 @@ export type State = {
 	Idle: AnimationTrack?,
 	Running: AnimationTrack?,
 	Mount: AnimationTrack?,
+	Jumps: { [string]: AnimationTrack }?,
 	Active: AnimationTrack?,
 }
 
@@ -23,6 +25,52 @@ local function LoadTrack(Animator: Animator, Animation: Animation): AnimationTra
 	Track.Priority = Enum.AnimationPriority.Movement
 
 	return Track
+end
+
+local function StopActive(State: State, Fade: number)
+	local Active = State.Active
+	if not Active then
+		return
+	end
+
+	if not Active.Looped then
+		-- Held on its last pose, or it could end in the middle of the fade.
+		Active:AdjustSpeed(0)
+	end
+	Active:Stop(Fade)
+end
+
+local function LoadJumps(Animator: Animator): { [string]: AnimationTrack }?
+	local Tracks: { [string]: AnimationTrack } = {}
+	for Phase, Name in JumpSettings.Rider do
+		local Animation = Animations:FindFirstChild(Name) :: Animation?
+		if not Animation then
+			return nil
+		end
+
+		Tracks[Phase] = LoadTrack(Animator, Animation)
+		Tracks[Phase].Looped = Phase == "Fall"
+	end
+
+	return Tracks
+end
+
+-- Shows the rider's part of the jump. Returns false while there is none to show.
+local function UpdateJump(State: State, Phase: string?, RiseTime: number): boolean
+	local Track = if Phase and State.Jumps then State.Jumps[Phase] else nil
+	if not Track or Track.Length <= 0 then
+		return false
+	end
+	if State.Active == Track then
+		return true
+	end
+
+	local Fade = JumpSettings.FadeTimes[Phase]
+	StopActive(State, Fade)
+	Track:Play(Fade, 1, if Phase == "Rise" then Track.Length / math.max(RiseTime, 0.05) else 1)
+	State.Active = Track
+
+	return true
 end
 
 -- How long the player's pose takes to become the one the animation starts in.
@@ -45,14 +93,21 @@ function HorseMountedAnimationController.Reset(State: State)
 		Track:Destroy()
 	end
 
+	for _, Track in State.Jumps or {} do
+		Track:Stop(0)
+		Track:Destroy()
+	end
+
 	State.Animator = nil
+	State.Jumps = nil
 	State.Idle = nil
 	State.Running = nil
 	State.Mount = nil
 	State.Active = nil
 end
 
-function HorseMountedAnimationController.Update(State: State, Character: Model?, Horse: Model?): boolean
+function HorseMountedAnimationController.Update(State: State, Character: Model?, Horse: Model?, JumpPhase: string?,
+	RiseTime: number): boolean
 	local Running = Character ~= nil and HorseRiderStateController.IsRunning(Character)
 	local Root = Horse and Horse.PrimaryPart
 	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
@@ -69,6 +124,7 @@ function HorseMountedAnimationController.Update(State: State, Character: Model?,
 		State.Animator = Animator
 		State.Idle = LoadTrack(Animator, Animations.HorseMountedIdle)
 		State.Running = LoadTrack(Animator, Animations.HorseMountedRunning)
+		State.Jumps = LoadJumps(Animator)
 	end
 
 	if not State.Mount then
@@ -92,12 +148,13 @@ function HorseMountedAnimationController.Update(State: State, Character: Model?,
 		State.Mount:AdjustSpeed(1)
 	end
 
+	if not Mounting and UpdateJump(State, JumpPhase, RiseTime) then
+		return false
+	end
+
 	local Track = if Running and not Mounting then State.Running else State.Idle
 	if State.Active ~= Track then
-		if State.Active then
-			State.Active:Stop(Settings.FadeTime)
-		end
-
+		StopActive(State, Settings.FadeTime)
 		State.Active = Track
 	end
 

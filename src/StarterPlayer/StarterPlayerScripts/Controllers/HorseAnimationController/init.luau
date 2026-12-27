@@ -164,6 +164,24 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 	end
 end
 
+-- The local driver's jump, shown at once instead of waiting for the server.
+function HorseAnimationController:PlayJump(Model: Model, Duration: number)
+	local Rig = Rigs[Model]
+	if Rig then
+		HorseRigController.Jump(Rig, Duration)
+	end
+end
+
+-- The part of the jump the horse is in, so its rider moves along with it.
+function HorseAnimationController:GetJump(Model: Model?): (HorseRigController.JumpPhase?, number)
+	local Rig = Model and Rigs[Model]
+	if not Rig or Rig.Quality ~= 2 then
+		return nil, 0
+	end
+
+	return HorseRigController.GetJump(Rig)
+end
+
 function HorseAnimationController:GetRiderGaitBounce(RiderRoot: BasePart): number?
 	local Rig = LocalMountedRig
 	if not Rig or Rig.Quality <= 0 then

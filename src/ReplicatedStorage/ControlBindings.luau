@@ -102,7 +102,8 @@ local Movement: { [string]: Binding } = {
 	LetGo = { Label = "Let go", Keyboard = { Enum.KeyCode.G }, Gamepad = { Enum.KeyCode.ButtonX } },
 	StopMeditating = { Label = "Stop meditating", Keyboard = { Enum.KeyCode.M } },
 	Gallop = { Label = "Gallop", Keyboard = { Enum.KeyCode.LeftShift }, Gamepad = { Enum.KeyCode.ButtonA }, Hold = true },
-	Dismount = { Label = "Dismount", Keyboard = { Enum.KeyCode.Space }, Gamepad = { Enum.KeyCode.ButtonB } },
+	HorseJump = { Label = "Jump", Keyboard = { Enum.KeyCode.Space }, Gamepad = { Enum.KeyCode.ButtonY } },
+	Dismount = { Label = "Dismount", Keyboard = { Enum.KeyCode.F }, Gamepad = { Enum.KeyCode.ButtonB } },
 	Shapeshift = { Label = "Transform", Keyboard = { Enum.KeyCode.LeftShift } },
 }
 

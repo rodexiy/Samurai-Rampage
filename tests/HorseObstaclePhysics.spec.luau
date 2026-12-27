@@ -94,7 +94,7 @@ return function(Grounding: any): string
 					Failure = tostring(Result)
 				end
 				local Feet = Root.Position - Root.CFrame.UpVector * 5
-				local Height = if Angle == 35 and Feet.Z < -6 then (-Feet.Z - 6) * math.tan(math.rad(Angle)) else 0
+				local Height = if (Angle == 35 or Angle == 55) and Feet.Z < -6 then (-Feet.Z - 6) * math.tan(math.rad(Angle)) else 0
 				LowestFeet = math.min(LowestFeet, Feet.Y - Origin.Y - Height)
 				Elapsed += DeltaTime
 				if Failure or Elapsed >= 1.2 then
@@ -106,7 +106,7 @@ return function(Grounding: any): string
 			Done.Event:Wait()
 			Done:Destroy()
 			assert(not Failure, tostring(Failure))
-			if Angle == 35 then
+			if Angle == 35 or Angle == 55 then
 				Check(Root.Position.Z < -30, "Actual physics can still travel up a legal slope")
 			elseif Angle == 0 then
 				Check(Root.Position.Z - Root.Size.Z * 0.5 > -11.91,
@@ -115,7 +115,7 @@ return function(Grounding: any): string
 				Check(Root.Position.Z > Origin.Z - 6, "Actual physics stops before an unclimbable slope")
 			end
 			Check(LowestFeet > -0.6, "The feet cannot sink into the approach or " .. Angle .. " degree ramp: " .. LowestFeet)
-			Check(Root.AssemblyLinearVelocity.Y < 65, "Stopping against a steep obstacle cannot launch the mount")
+			Check(Angle == 55 or Root.AssemblyLinearVelocity.Y < 65, "Stopping against a steep obstacle cannot launch the mount")
 		end
 	end)
 

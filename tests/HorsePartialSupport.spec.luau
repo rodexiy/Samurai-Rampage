@@ -50,7 +50,7 @@ return function(Grounding: any): string
 			Check(State.Normal:Dot(Normal) > 0.999, "Partial support must retain the actual rock's normal")
 			local Feet = Root.Position - Root.CFrame.UpVector * 5
 			Check((Feet - Origin):Dot(Normal) > -0.1, "Detaching the center must not bury the foot plane")
-			if math.abs(Angle) > 50 then
+			if math.abs(Angle) > 60 then
 				Check(not Grounding.IsWalkable(Normal) and Grounding.IsSupportable(Normal), "Bracing on a rock does not permit climbing it")
 			end
 			for _, Patch in Patches do

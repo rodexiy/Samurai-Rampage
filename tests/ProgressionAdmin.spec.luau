@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.InventoryConfig)
+local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local Grid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
 
@@ -76,6 +77,19 @@ return function(Inventory: any, GridService: any, Horses: any, Commands: any, Co
 		Check(Context.Data.HorseTier == 5 and Context.Despawns == Despawns, "Invalid levels must not change or despawn the horse")
 	end
 	Check(not Horses:SetTier(Player, nil), "Missing horse levels must fail")
+
+	Check(Horses:GetCoat(Player) == HorseConfig.DefaultCoat, "Missing horse coats must default to the look of the level")
+	for _, Coat in HorseConfig.Coats do
+		Check(Horses:SetCoat(Player, Coat.Name), "Every configured horse coat must be selectable")
+		Context.Data = DeepCopy(Context.Data)
+		Check(Horses:GetCoat(Player) == Coat.Name, "Horse coat must persist and survive profile serialization")
+	end
+	local LastCoat = Horses:GetCoat(Player)
+	for _, Invalid in {"", "Unknown", 1, {}} do
+		Check(not Horses:SetCoat(Player, Invalid) and Horses:GetCoat(Player) == LastCoat, "Invalid horse coats must fail without changing the coat")
+	end
+	Check(not Horses:SetCoat(Player, nil), "Missing horse coats must fail")
+	Check(Horses:SetCoat(Player, HorseConfig.DefaultCoat) and Horses:GetCoat(Player) == HorseConfig.DefaultCoat, "The default coat must be restorable")
 
 	Check(Commands.BackpackDefinition.Group == "Admin" and Commands.HorseDefinition.Group == "Admin", "Both commands must use existing admin permissions")
 	local Result = Commands.Backpack({Executor = Player}, 2)

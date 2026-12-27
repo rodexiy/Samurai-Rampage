@@ -14,6 +14,8 @@ local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local HorseSteeringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseSteeringController)
 local HorseGaitController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseGaitController)
 local HorseAvoidanceController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseAvoidanceController)
+local HorseJumpController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseJumpController)
+local HorseJumpArcController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseJumpArcController)
 local HorseApproachController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseApproachController)
 local HorseMountedAnimationController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseMountedAnimationController)
 local HorseReinController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseController.HorseReinController)
@@ -23,15 +25,19 @@ local LocalPlayer = Players.LocalPlayer
 local HorseService
 local DeviceController
 local ControlHintsController
+local HorseAnimationController
 local Steering: HorseSteeringController.State? = nil
 local Gait: HorseGaitController.State? = nil
 local Avoidance: HorseAvoidanceController.State? = nil
+local Jump: HorseJumpController.State? = nil
+local ShownPrompts: { [ProximityPrompt]: boolean } = {}
 local ShiftKeys: { [InputObject]: boolean } = {}
 local MountedHorse: Model? = nil
 local ControlledHorse: Model? = nil
 local Grounding: HorseGrounding.State? = nil
 local HorseConnections: { [Model]: { RBXScriptConnection } } = {}
 local MountedAnimation = HorseMountedAnimationController.Create()
+local IsMounting = false
 
 local function UpdatePrompt(Model: Model)
 	local Root = Model.PrimaryPart
@@ -78,11 +84,40 @@ local function OnPromptTriggered(Prompt: ProximityPrompt)
 	end
 end
 
-local function DismountAction(_Name: string, State: Enum.UserInputState, _Input: InputObject?): Enum.ContextActionResult
+-- Doors, items and people use the same key as dismounting, and the prompt on screen wins.
+local function IsKeyPrompted(Key: Enum.KeyCode): boolean
+	for Prompt in ShownPrompts do
+		if Prompt.Enabled and Prompt.KeyboardKeyCode == Key then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function DismountAction(_Name: string, State: Enum.UserInputState, Input: InputObject?): Enum.ContextActionResult
+	local IsKey = Input ~= nil and Input.KeyCode == HorseConfig.DismountKey
+	if IsKey and IsKeyPrompted(HorseConfig.DismountKey) then
+		return Enum.ContextActionResult.Pass
+	end
+	-- The key that mounts also dismounts; pressing it twice must not throw the rider off again.
+	if IsKey and IsMounting then
+		return Enum.ContextActionResult.Sink
+	end
+
 	if State == Enum.UserInputState.Begin then
 		HorseService.Request:Fire("Dismount")
 	end
 
+	return Enum.ContextActionResult.Sink
+end
+
+local function JumpAction(_Name: string, State: Enum.UserInputState, _Input: InputObject?): Enum.ContextActionResult
+	if State == Enum.UserInputState.Begin and Jump and not IsMounting and not LocalPlayer:GetAttribute("InDialog") then
+		HorseJumpController.Request(Jump)
+	end
+
+	-- A passenger's key does nothing, instead of making the seated character jump.
 	return Enum.ContextActionResult.Sink
 end
 
@@ -130,7 +165,7 @@ local function ShowHints(Model: Model?, DriverHorse: Model?)
 	end
 
 	local Movement = ControlBindings.Movement
-	local Entries = if DriverHorse then { Movement.Gallop, Movement.Dismount } else { Movement.Dismount }
+	local Entries = if DriverHorse then { Movement.Gallop, Movement.HorseJump, Movement.Dismount } else { Movement.Dismount }
 	ControlHintsController:Set("Horse", Entries, { Priority = 2 })
 end
 
@@ -151,12 +186,15 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 	local Stats = if DriverHorse then HorseConfig.GetTier(DriverHorse:GetAttribute("HorseTier")) else nil
 	Gait = if Stats then HorseGaitController.Create(Stats.Speed) else nil
 	Avoidance = if DriverHorse then HorseAvoidanceController.Create() else nil
+	Jump = if DriverHorse then HorseJumpController.Create() else nil
 	table.clear(ShiftKeys)
 	local Root = DriverHorse and DriverHorse.PrimaryPart
 	Steering = if Root then HorseSteeringController.Create(Root.CFrame, Root.AssemblyLinearVelocity) else nil
 	ContextActionService:UnbindAction("DismountHorse")
 	ContextActionService:UnbindAction("HorseGait")
+	ContextActionService:UnbindAction("HorseJump")
 	DeviceController:UnbindAction("DismountHorse")
+	DeviceController:UnbindAction("HorseJump")
 	DeviceController:UnbindAction("HorseGait")
 	ShowHints(Model, DriverHorse)
 
@@ -168,6 +206,8 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 		DeviceController:BindAction("DismountHorse", function(State: Enum.UserInputState)
 			DismountAction("DismountHorse", State)
 		end, "Dismount", UDim2.fromScale(0.925, 0.9), true)
+		ContextActionService:BindActionAtPriority("HorseJump", JumpAction, false,
+			Enum.ContextActionPriority.High.Value + 1, HorseConfig.JumpKey, HorseConfig.JumpButton)
 	end
 	if DriverHorse then
 		ContextActionService:BindActionAtPriority("HorseGait", GaitAction, false,
@@ -175,6 +215,9 @@ local function SetMountedHorse(Model: Model?, IsDriver: boolean?)
 		DeviceController:BindAction("HorseGait", function(State: Enum.UserInputState, Input: InputObject?)
 			GaitAction("HorseGait", State, Input)
 		end, "Gallop", UDim2.fromScale(0.625, 0.9), true)
+		DeviceController:BindAction("HorseJump", function(State: Enum.UserInputState)
+			JumpAction("HorseJump", State)
+		end, "Jump", UDim2.fromScale(0.775, 0.9), true)
 	end
 
 	UpdatePrompts()
@@ -230,10 +273,39 @@ local function ApplyReins(Root: BasePart, Direction: Vector3): (Vector3, number)
 	return HorseReinController.GetDirection(Heading, if Steering then Steering.Speed else 0), Pull
 end
 
+-- Keeps the horse on its line until it lands. Returns the horizontal velocity while it is in the air.
+local function UpdateJump(Model: Model, Ground: HorseGrounding.State, Steer: HorseSteeringController.State, Direction: Vector3,
+	DeltaTime: number): Vector3?
+	if not Jump then
+		return nil
+	end
+
+	local Launch = HorseJumpController.Update(Jump, Ground, Steer.Speed, Direction, DeltaTime)
+	if Launch then
+		local Duration = HorseJumpArcController.GetDuration(Launch.Height)
+		HorseJumpController.Start(Jump, Ground, Launch)
+		Steer.Speed = Launch.Speed
+		HorseAnimationController:PlayJump(Model, Duration)
+		HorseService.Request:Fire("Jump", Duration)
+	end
+
+	local Speed = HorseJumpController.GetFlightSpeed(Jump, Ground)
+	if not Speed then
+		return nil
+	end
+	local Heading = HorseGrounding.HorizontalDirection(Ground.Root.CFrame.LookVector)
+	Steer.Heading, Steer.BodyHeading = Heading, Heading
+	Steer.TurnRate, Steer.Bank = 0, 0
+
+	return Heading * Speed
+end
+
 local function Simulate(DeltaTime: number)
 	local Model = ControlledHorse
 	local Character = LocalPlayer.Character
-	local Mounting = HorseMountedAnimationController.Update(MountedAnimation, Character, MountedHorse)
+	local JumpPhase, RiseTime = HorseAnimationController:GetJump(MountedHorse)
+	local Mounting = HorseMountedAnimationController.Update(MountedAnimation, Character, MountedHorse, JumpPhase, RiseTime)
+	IsMounting = Mounting
 
 	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
 	local Root = Model and Model.PrimaryPart
@@ -277,13 +349,16 @@ local function Simulate(DeltaTime: number)
 		end
 		local SpeedMultiplier = if Gait then HorseGaitController.Update(Gait, DeltaTime, os.clock(), Direction.Magnitude > 0.01)
 			else HorseConfig.Gaits.TrotSpeed / Stats.Speed
+		local Movement = UpdateJump(Model, Grounding, Steering, if Reverse > 0 then Vector3.zero else Direction, DeltaTime)
 		local AvoidanceMultiplier = 1
 		-- Avoidance looks ahead of the horse, which is the wrong way while backing up.
-		if Avoidance and Reverse <= 0 then
+		if Avoidance and (Movement or (Jump and Jump.Target)) then
+			HorseAvoidanceController.Reset(Avoidance)
+		elseif Avoidance and Reverse <= 0 then
 			Direction, AvoidanceMultiplier = HorseAvoidanceController.Update(Avoidance, Grounding, Direction,
 				math.max(Steering.Speed, Stats.Speed * SpeedMultiplier), DeltaTime)
 		end
-		local Movement = HorseSteeringController.Update(Steering, Root.CFrame, Root.AssemblyLinearVelocity,
+		Movement = Movement or HorseSteeringController.Update(Steering, Root.CFrame, Root.AssemblyLinearVelocity,
 			Direction, Stats, DeltaTime, Grounding.Grounded, Root.AssemblyAngularVelocity, SpeedMultiplier * AvoidanceMultiplier,
 			Reverse)
 		local Travel = HorseGrounding.ConstrainMovement(Grounding, Movement, DeltaTime)
@@ -298,12 +373,14 @@ end
 function HorseController.KnitInit()
 	DeviceController = Knit.GetController("DeviceController")
 	ControlHintsController = Knit.GetController("ControlHintsController")
+	HorseAnimationController = Knit.GetController("HorseAnimationController")
 end
 
 function HorseController.KnitStart()
 	HorseService = Knit.GetService("HorseService")
 	DeviceController:RegisterAction("DismountHorse", "Dismount", UDim2.fromScale(0.925, 0.9))
 	DeviceController:RegisterAction("HorseGait", "Gallop", UDim2.fromScale(0.625, 0.9))
+	DeviceController:RegisterAction("HorseJump", "Jump", UDim2.fromScale(0.775, 0.9))
 	HorseReinController.Start()
 
 	CollectionService:GetInstanceAddedSignal(HorseConfig.Tag):Connect(TrackHorse)
@@ -330,6 +407,12 @@ function HorseController.KnitStart()
 	end
 
 	ProximityPromptService.PromptTriggered:Connect(OnPromptTriggered)
+	ProximityPromptService.PromptShown:Connect(function(Prompt: ProximityPrompt)
+		ShownPrompts[Prompt] = true
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(Prompt: ProximityPrompt)
+		ShownPrompts[Prompt] = nil
+	end)
 	LocalPlayer.CharacterRemoving:Connect(function()
 		HorseApproachController.Cancel()
 		SetMountedHorse(nil)

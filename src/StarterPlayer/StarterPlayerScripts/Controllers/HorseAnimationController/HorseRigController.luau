@@ -7,6 +7,8 @@ local HorseBalanceController = require(Players.LocalPlayer.PlayerScripts.Client.
 local HorseTerrainPredictionController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseTerrainPredictionController)
 local HorseRiderController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseRiderController)
 local HorseTailController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseTailController)
+local HorseJumpPoseController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseJumpPoseController)
+local HorseJumpClipController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseJumpClipController)
 local HorseMotionController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseMotionController)
 local HorseExpressionController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseExpressionController)
 local HorseSpringController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseSpringController)
@@ -35,6 +37,7 @@ local function Ease(Value: number): number
 end
 
 type Pose = { Bone: Bone, Transform: CFrame }
+export type JumpPhase = HorseJumpPoseController.Phase
 export type Joint = {
 	Bone: Bone,
 	Rest: CFrame,
@@ -148,6 +151,9 @@ export type Rig = {
 	PredictionElapsed: number,
 	IdleWeight: number,
 	Resting: boolean,
+	Jump: HorseJumpPoseController.State,
+	JumpClips: HorseJumpClipController.State,
+	Airborne: boolean,
 }
 
 local function GetBoneFrame(Bone: Bone, Cache: { [Instance]: CFrame }): CFrame
@@ -236,6 +242,7 @@ function HorseRigController.SetQuality(Rig: Rig, Quality: number)
 	end
 
 	Rig.Quality = Quality
+	HorseJumpClipController.Stop(Rig.JumpClips)
 	if Quality == 0 then
 		HorseClipController.Stop(Rig.Clips)
 		if Rig.UsingClip then
@@ -395,9 +402,14 @@ function HorseRigController.Create(Model: Model, TargetFolder: Folder): Rig?
 		Smooth = false,
 		Prediction = HorseTerrainPredictionController.Create(), PredictionContacts = {}, PredictionElapsed = 0,
 		IdleWeight = 1, Resting = true,
+		Jump = HorseJumpPoseController.Create(), JumpClips = HorseJumpClipController.Create(Model, Original), Airborne = false,
 	}
 	for _, Definition in Settings.Legs do
-		table.insert(Rig.Feet, CreateFoot(Rig, Bones, Definition))
+		local Foot = CreateFoot(Rig, Bones, Definition)
+		table.insert(Rig.Feet, Foot)
+		for _, Joint in Foot.Joints do
+			Rig.JumpClips.LegBones[Joint.Bone] = true
+		end
 	end
 
 	HorseRigController.SetQuality(Rig, 0)
@@ -438,7 +450,7 @@ local function GetBalanceWeight(Rig: Rig): number
 end
 
 local function PoseBody(Rig: Rig, DeltaTime: number, Now: number, LookDirection: Vector3?)
-	local Weight = math.clamp(Rig.Speed / 12, 0, 1)
+	local Weight = math.clamp(Rig.Speed / 12, 0, 1) * (1 - Rig.Jump.Weight)
 	local TrotPulse = math.sin(Rig.Phase * math.pi * 4)
 	local RunPulse = math.sin(Rig.Phase * math.pi * 2 - 0.3)
 	-- Anticipate the body filter so the visual rise peaks during gathered suspension.
@@ -478,8 +490,8 @@ local function PoseBody(Rig: Rig, DeltaTime: number, Now: number, LookDirection:
 	local BodyPitch = math.cos(Rig.Phase * math.pi * 2) * Rig.Motion.BodyPitch * Weight
 	Rig.BodyPitch, Rig.BodyPitchVelocity = HorseSpringController.Step(Rig.BodyPitch, Rig.BodyPitchVelocity,
 		BodyPitch, DeltaTime, Settings.Spine.Frequency, Settings.Spine.Damping)
-	Rig.BodyMotion = CFrame.new(0, Rig.BodyOffset, 0)
-		* CFrame.Angles(Pitch + Rig.BodyPitch, 0,
+	Rig.BodyMotion = CFrame.new(0, Rig.BodyOffset + Rig.Jump.Offset, 0)
+		* CFrame.Angles(Pitch + Rig.BodyPitch + Rig.Jump.Pitch, 0,
 			Roll + math.sin(Time * 0.7) * Settings.Idle.WeightShift * Rig.IdleWeight)
 	local Desired = Rig.Root.CFrame * Rig.BodyMotion * Rig.BodyRest
 	Rig.Body.Transform = Rig.BodyTransform * Rest:ToObjectSpace(Desired)
@@ -505,7 +517,7 @@ local function PoseBody(Rig: Rig, DeltaTime: number, Now: number, LookDirection:
 		Rig.Neck.Transform = Rig.Original[Rig.Neck] * CFrame.fromAxisAngle(Rig.NeckYawAxis, Rig.NeckYaw)
 			* CFrame.fromAxisAngle(Rig.NeckAxis,
 			Rig.NeckPitch
-				+ Rig.Prediction.BodyPitch * 0.4 + Rig.LookPitch)
+				+ Rig.Prediction.BodyPitch * 0.4 + Rig.LookPitch + Rig.Jump.NeckPitch)
 	end
 	HorseExpressionController.Update(Rig.Expression, Time, Rig.Phase, Weight, Rig.Gallop, Rig.Sprint, DeltaTime)
 	HorseTailController.Update(Rig.TailMotion, Rig.Root.CFrame, Rig.Velocity, Rig.Prediction.YawRate,
@@ -783,6 +795,50 @@ local function UpdateFoot(Rig: Rig, Foot: Foot, DeltaTime: number, Frequency: nu
 	Foot.Target.WorldCFrame = CFrame.new(Position) * Rig.Root.CFrame.Rotation * Foot.Rest.Rotation
 end
 
+local function PoseJumpFoot(Rig: Rig, Foot: Foot, Displacement: Vector3, DeltaTime: number)
+	local Previous = Rig.Root.CFrame:PointToObjectSpace(Foot.LastTarget + Displacement)
+	local Goal = HorseJumpPoseController.GetFootPosition(Rig.Jump, Foot.Rest.Position, Foot.Front, Rig.Scale)
+	local Position = Rig.Root.CFrame * Previous:Lerp(Goal, 1 - math.exp(-Settings.Jump.FootResponse * DeltaTime))
+
+	Foot.Plant = nil
+	Foot.Support = nil
+	Foot.SupportPoint = nil
+	Foot.GroundHit = nil
+	Foot.Grounded = false
+	Foot.InSwing = false
+	Foot.ForcedSwing = false
+	Foot.Normal = Rig.Root.CFrame.UpVector
+	Foot.LastTarget = Position
+	Foot.Target.WorldCFrame = CFrame.new(Position) * Rig.Root.CFrame.Rotation * Foot.Rest.Rotation
+end
+
+-- Each hoof steps down from its place in the air: the forelegs touch first, then the hind legs.
+local function LandFeet(Rig: Rig, Displacement: Vector3)
+	for _, Foot in Rig.Feet do
+		Foot.LastTarget += Displacement
+		BeginSwing(Rig, Foot, Rig.Root.CFrame:PointToWorldSpace(Foot.Rest.Position), true,
+			if Foot.Front then Settings.Jump.FrontStepDuration else Settings.Jump.BackStepDuration)
+	end
+end
+
+-- Lays the jump clips over the body. The legs are solved from the resulting pose.
+local function BlendJumpBody(Rig: Rig)
+	if HorseJumpClipController.BlendBody(Rig.JumpClips) then
+		Rig.BodyMotion = Rig.Root.CFrame:ToObjectSpace(GetBoneFrame(Rig.Body, {})) * Rig.BodyRest:Inverse()
+	end
+end
+
+local function BlendJumpLegs(Rig: Rig)
+	if not HorseJumpClipController.BlendLegs(Rig.JumpClips) or not Rig.Airborne then
+		return
+	end
+
+	-- The landing steps start from where the clip left the hooves.
+	for _, Foot in Rig.Feet do
+		Foot.LastTarget = Foot.Hoof.TransformedWorldCFrame.Position
+	end
+end
+
 local function GetContactStance(Rig: Rig, Frequency: number): number
 	local Travel = math.min(Rig.Motion.PlantDistance * 2, Settings.MaximumForwardReach + Settings.MaximumBackwardReach)
 
@@ -790,6 +846,9 @@ local function GetContactStance(Rig: Rig, Frequency: number): number
 end
 
 local function GetFrontFlexion(Rig: Rig, Foot: Foot): number
+	if Rig.Airborne then
+		return HorseJumpPoseController.GetFrontFold(Rig.Jump)
+	end
 	if Rig.Resting then
 		return 0
 	end
@@ -1139,11 +1198,28 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 		end
 	end
 
+	local WasAirborne = Rig.Airborne
+	Rig.Airborne = HorseJumpPoseController.Update(Rig.Jump, Rig.Model, Rig.Root, Rig.Scale, Rig.Params, DeltaTime)
+		and Quality == 2 and not UsingClip
+	if WasAirborne and not Rig.Airborne and Quality == 2 and not UsingClip then
+		LandFeet(Rig, Displacement)
+		Rig.ProbeElapsed = Settings.FullInterval
+	end
+
+	local JumpPhase = if Quality == 2 and not UsingClip then HorseJumpPoseController.GetPhase(Rig.Jump) else nil
+	HorseJumpClipController.Update(Rig.JumpClips, JumpPhase, HorseJumpPoseController.GetRiseTime(Rig.Jump), DeltaTime)
+
 	Rig.ProbeElapsed += DeltaTime
 	Rig.PredictionElapsed += DeltaTime
 	local Probe = Rig.ProbeElapsed >= Settings.FullInterval
 	local Predict = Settings.Prediction.Enabled and Rig.PredictionElapsed >= Settings.Prediction.Interval
-	if not UsingClip and Quality == 2 and (Rig.Smooth or Probe) then
+	if Rig.Airborne then
+		for _, Foot in Rig.Feet do
+			PoseJumpFoot(Rig, Foot, Displacement, DeltaTime)
+		end
+		HorseTerrainPredictionController.UpdateBody(Rig.Prediction, Rig.PredictionContacts, Rig.Scale, DeltaTime, false)
+		Rig.Normal = Vector3.yAxis
+	elseif not UsingClip and Quality == 2 and (Rig.Smooth or Probe) then
 		local Stance = GetContactStance(Rig, Frequency)
 		local Normal = Vector3.zero
 		local Contacts = 0
@@ -1169,7 +1245,9 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 	end
 
 	if not UsingClip then
+		HorseJumpClipController.Capture(Rig.JumpClips)
 		PoseBody(Rig, DeltaTime, Now, LookDirection)
+		BlendJumpBody(Rig)
 	end
 	local Cache: { [Instance]: CFrame } = {}
 	local SaddleFrame = GetBoneFrame(Rig.SaddleBone, Cache)
@@ -1210,10 +1288,21 @@ function HorseRigController.Update(Rig: Rig, DeltaTime: number, Now: number, Qua
 			HorseMovementEffectsController.EmitShoe(Foot.ShoeEffect, Position, Normal, Frame.LookVector)
 		end
 	end
+	BlendJumpLegs(Rig)
+end
+
+function HorseRigController.Jump(Rig: Rig, Duration: number)
+	HorseJumpPoseController.Start(Rig.Jump, Duration)
+end
+
+-- The part of the jump being shown, and how long its way up takes.
+function HorseRigController.GetJump(Rig: Rig): (JumpPhase?, number)
+	return HorseJumpPoseController.GetPhase(Rig.Jump), HorseJumpPoseController.GetRiseTime(Rig.Jump)
 end
 
 function HorseRigController.Destroy(Rig: Rig)
 	HorseClipController.Destroy(Rig.Clips)
+	HorseJumpClipController.Destroy(Rig.JumpClips)
 	HorseRiderController.Reset(Rig.Rider)
 	HorseRiderController.Reset(Rig.Passenger)
 	for _, Foot in Rig.Feet do

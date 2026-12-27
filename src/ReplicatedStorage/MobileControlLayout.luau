@@ -34,6 +34,7 @@ local ShortcutPositions: { [string]: number } = {
 	Ranged = 206,
 	HorseGait = 262,
 	DismountHorse = 318,
+	HorseJump = 374,
 }
 
 function MobileControlLayout.GetSafeArea(ContainerSize: Vector2): Rect

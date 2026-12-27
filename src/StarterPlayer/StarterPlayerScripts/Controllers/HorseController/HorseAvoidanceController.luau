@@ -24,6 +24,12 @@ function HorseAvoidanceController.Create(): State
 	}
 end
 
+-- Forgets the current detour, so the horse keeps straight.
+function HorseAvoidanceController.Reset(State: State)
+	State.Elapsed = Settings.ScanInterval
+	State.Weight, State.SpeedMultiplier = 0, 1
+end
+
 local function Scan(State: State, Ground: HorseGrounding.State, Desired: Vector3, Speed: number)
 	local Distance = math.clamp(Speed * Settings.LookAheadTime, Settings.MinimumDistance, Settings.MaximumDistance)
 	local SupportDistance = math.min(Distance, math.max(4, Speed * 0.3))
@@ -75,8 +81,7 @@ function HorseAvoidanceController.Update(State: State, Ground: HorseGrounding.St
 	Speed: number, DeltaTime: number): (Vector3, number)
 	local Flat = Input * Vector3.new(1, 0, 1)
 	if Flat.Magnitude < 0.01 or not Ground.Grounded then
-		State.Elapsed = Settings.ScanInterval
-		State.Weight, State.SpeedMultiplier = 0, 1
+		HorseAvoidanceController.Reset(State)
 		return Flat, 1
 	end
 
