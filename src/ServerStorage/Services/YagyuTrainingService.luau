@@ -1,43 +1,24 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local Config = require(ServerStorage.Services.Services.AIService.Configs.YagyuTraining)
 
 local Tuition = 1200
-local Lessons = {
-	{ Item = "Barrage", Name = "Barrage", Reward = "You learned Barrage." },
-	{ Item = "ShinkageCounter", Name = "Shinkage Counter", Reward = "You learned Shinkage Counter." },
-	{ Item = "FloatingPassage", Name = "Floating Passage", Reward = "You learned Floating Passage." },
-}
+local Lessons = Config.Lessons
+local Duel = Config.Duel
+local Combat = Config.Combat
+local Preparation = Config.Preparation
 
 local YagyuTrainingService = Knit.CreateService({ Name = "YagyuTrainingService", Client = {} })
 
 local PublicLayer = LayerUtil.PublicLayerId
-local SwordStyle = "Shinkage-ryu"
-local YieldHealth = 0.1
-local HealthMultiplier = 1.5
-local ReferenceHealth = 100
-local AttackRange = 4.5
-local KickRange = 3.75
-local ReadyRange = 12
-local LeaveRange = 300
-local MarkerTolerance = 4
-local SkillInterval = 5.5
-local WeaponAttackInterval = 1.35
-local DuelTimeout = 180
-local ResultDuration = 2.5
-local StandDuration = 1.17
-local DrawDuration = 0.65
 local StandAnimation = ReplicatedStorage.Assets.Animations.Emotes.Sitting.Start :: Animation
 local DrawAnimation = ReplicatedStorage.Assets.Animations.Combat.Default.EquipDraw :: Animation
-local Defense = { Parry = NumberRange.new(27, 32), BlockMargin = NumberRange.new(3, 5) }
-local KickReaction = { ActionChance = 55, DeflectChance = 35, RollChance = 45, Actions = { "Roll" } }
-local HitStunSeconds = 0.24
-local RecoveryGuardDuration = 1.1
-local RecoveryParryCooldown = 3
 local Rolls = Random.new()
 
 type Progress = { Paid: boolean, Completed: number, RewardPending: boolean }
@@ -141,8 +122,8 @@ local function GrantLesson(Player: Player, Progress: Progress)
 		SkillTreeService:LearnOtherSkill(Player, Lesson.Name)
 	end
 	local Data = DataService:GetData(Player)
-	Data.SwordStyle = SwordStyle
-	Player:SetAttribute("SwordStyle", SwordStyle)
+	Data.SwordStyle = Config.SwordStyle
+	Player:SetAttribute("SwordStyle", Config.SwordStyle)
 	Progress.RewardPending = false
 	DataService:Checkpoint(Player)
 	AlertService:AlertPlayer(Player, Lesson.Reward, "Success")
@@ -222,7 +203,7 @@ local function PresentOutcome(Fight: Fight)
 		NpcSpeechService:Say(Fighter, "That is enough for today. Come back when you're ready to try again.", nil, true)
 	end
 
-	task.delay(ResultDuration, function()
+	task.delay(Duel.ResultDuration, function()
 		if Fights[Player] ~= Fight then
 			return
 		end
@@ -282,7 +263,7 @@ function YagyuTrainingService:AdjustDamage(Victim: Model, Amount: number): numbe
 		Amount *= Fight.PlayerDamageScale
 	end
 	local Health = Victim:GetAttribute("Health") :: number
-	local Floor = if IsFighter then (Victim:GetAttribute("MaxHealth") :: number) * YieldHealth else 1
+	local Floor = if IsFighter then (Victim:GetAttribute("MaxHealth") :: number) * Duel.YieldHealthFraction else 1
 	if Health - Amount <= Floor then
 		SetOutcome(Fight, if IsFighter then "Won" else "Lost")
 		return math.max(0, Health - Floor)
@@ -298,7 +279,7 @@ end
 
 local function BindDefense(Fight: Fight, Fighter: Model)
 	local Detection = Fighter:FindFirstChild("HitboxDetected") :: BindableEvent
-	EnemyReactionService:DrawDefense(Fighter, Defense)
+	EnemyReactionService:DrawDefense(Fighter, Combat.Defense)
 	local NextRecoveryParry = 0
 	Fighter:GetAttributeChangedSignal("BeenHitted"):Connect(function()
 		if Fight.Phase ~= "Fighting" or Fight.Outcome or not Fighter:GetAttribute("BeenHitted") then
@@ -306,8 +287,8 @@ local function BindDefense(Fight: Fight, Fighter: Model)
 		end
 		local Now = workspace:GetServerTimeNow()
 		if Now >= NextRecoveryParry then
-			Fight.RecoveryGuardUntil = Now + RecoveryGuardDuration
-			NextRecoveryParry = Now + RecoveryParryCooldown
+			Fight.RecoveryGuardUntil = Now + Combat.RecoveryGuardDuration
+			NextRecoveryParry = Now + Combat.RecoveryParryCooldown
 		end
 	end)
 
@@ -320,7 +301,7 @@ local function BindDefense(Fight: Fight, Fighter: Model)
 		end
 
 		if Data.Action == "Kick" then
-			EnemyReactionService:ReactToKick(Fighter, Attacker, KickReaction, Data.TimeUntilHit or 0)
+			EnemyReactionService:ReactToKick(Fighter, Attacker, Combat.KickReaction, Data.TimeUntilHit or 0)
 			return
 		end
 
@@ -332,7 +313,7 @@ local function BindDefense(Fight: Fight, Fighter: Model)
 			Fight.RecoveryGuardUntil = 0
 			return
 		end
-		if Rolls:NextNumber() < 0.18 then
+		if Rolls:NextNumber(0, 100) < Combat.DodgeChance then
 			EnemyReactionService:Dodge(Fighter)
 			if Fighter:GetAttribute("Rolling") then
 				return
@@ -346,12 +327,13 @@ end
 
 local function TryWeaponAction(Fighter: Model, Opponent: Model, Distance: number): boolean
 	local Guarding = Opponent:GetAttribute("Blocking")
-	if Distance <= KickRange and (Guarding or Rolls:NextNumber() < 0.23) and Validate:CanKick(Fighter) then
+	if Distance <= Combat.KickDistance and (Guarding or Rolls:NextNumber(0, 100) < Combat.KickChance)
+		and Validate:CanKick(Fighter) then
 		KickService:Kick(Fighter)
 		return true
 	end
 
-	if (Guarding or Rolls:NextNumber() < 0.18) and Validate:CanStrongAttack(Fighter) then
+	if (Guarding or Rolls:NextNumber(0, 100) < Combat.StrongAttackChance) and Validate:CanStrongAttack(Fighter) then
 		WeaponService:WeaponInput(Fighter, "StrongAttack", { RootCFrame = Fighter:GetPivot() })
 		return true
 	end
@@ -367,7 +349,7 @@ local function HasDrawnSword(Character: Model): boolean
 end
 
 local function CanBeginDuel(Fighter: Model, PlayerCharacter: Model, FighterRoot: BasePart, PlayerRoot: BasePart): boolean
-	if not HasDrawnSword(PlayerCharacter) or (PlayerRoot.Position - FighterRoot.Position).Magnitude > ReadyRange then
+	if not HasDrawnSword(PlayerCharacter) or (PlayerRoot.Position - FighterRoot.Position).Magnitude > Duel.ReadyDistance then
 		return false
 	end
 	local Params = RaycastParams.new()
@@ -405,7 +387,7 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 		local Now = workspace:GetServerTimeNow()
 		local Offset = PlayerRoot.Position - FighterRoot.Position
 		local Distance = Offset.Magnitude
-		if Distance >= LeaveRange then
+		if Distance >= Duel.LeaveDistance then
 			Cleanup(Fight)
 			AlertService:AlertPlayer(Fight.Player, "You went too far from Yagyu. The duel was canceled.", "Warn")
 			return
@@ -420,9 +402,9 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			Fighter:AddTag("Boss")
 			ValuesService:RestoreCombatResources(Character)
 			InCombatService:SetInCombat(Character, true, Fighter)
-			NextAttack = Now + 1
-			NextTechnique = Now + 3
-			Deadline = Now + DuelTimeout
+			NextAttack = Now + Combat.FirstAttackDelay
+			NextTechnique = Now + Combat.FirstSkillDelay
+			Deadline = Now + Duel.Timeout
 		end
 		if Fight.Phase ~= "Fighting" then
 			return
@@ -437,7 +419,7 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			or Fighter:GetAttribute("PostureBreak") or Fighter:GetAttribute("HeavyDeflect") then
 			return
 		end
-		if Distance > AttackRange then
+		if Distance > Combat.AttackDistance then
 			Humanoid:MoveTo(PlayerRoot.Position)
 			return
 		end
@@ -452,10 +434,10 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 		if Now < Fight.RecoveryGuardUntil then
 			return
 		end
-		local CounterStarted = CombatTurnService:TryParryCounter(Fighter, Character, AttackRange)
+		local CounterStarted = CombatTurnService:TryParryCounter(Fighter, Character, Combat.AttackDistance)
 		if CounterStarted ~= nil then
 			if CounterStarted then
-				NextAttack = Now + WeaponAttackInterval
+				NextAttack = Now + Combat.AttackInterval
 			end
 			return
 		end
@@ -468,13 +450,13 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			DebounceService:RemoveDebounce(Fighter, Skill .. "Debounce")
 			if SkillService:UseSkill(Fighter, Skill, { InputState = Enum.UserInputState.Begin, MousePosition = PlayerRoot.Position }) then
 				NextSkill = NextSkill % Fight.Lesson + 1
-				NextTechnique = Now + SkillInterval
-				NextAttack = Now + 1.2
+				NextTechnique = Now + Combat.SkillInterval
+				NextAttack = Now + Combat.SkillRecovery
 				return
 			end
 		end
 		if TryWeaponAction(Fighter, Character, Distance) then
-			NextAttack = Now + WeaponAttackInterval
+			NextAttack = Now + Combat.AttackInterval
 		end
 	end)
 end
@@ -498,7 +480,7 @@ local function PrepareFighter(Fight: Fight, StartFrame: CFrame): Model
 	Fighter:SetAttribute("AssignedTargetAI", true)
 	Fighter:SetAttribute("DisableNpcRoutine", true)
 	Fighter:SetAttribute("YagyuTrainingFighter", true)
-	Fighter:SetAttribute("HitStunSeconds", HitStunSeconds)
+	Fighter:SetAttribute("HitStunSeconds", Combat.HitStunSeconds)
 	Fighter:SetAttribute("Lifes", 1)
 	Fighter:SetAttribute("TotalLifes", 1)
 	Fighter:SetAttribute("HideName", false)
@@ -525,13 +507,13 @@ local function PrepareDuel(Fight: Fight, Fighter: Model, Humanoid: Humanoid, Med
 	end
 
 	local Offset = (Root.Position - MeditationStop.Position) * Vector3.new(1, 0, 1)
-	local NeedsWalk = Offset.Magnitude > MarkerTolerance
+	local NeedsWalk = Offset.Magnitude > Preparation.MarkerTolerance
 	Root.Anchored = true
 	NpcRoutineService:SetAnimation(Fighter, "StandingUp", StandAnimation.AnimationId, false, -1)
 	if NeedsWalk then
 		NpcSpeechService:Say(Fighter, "Follow me. We'll spar where I meditate.", nil, true)
 	end
-	task.wait(StandDuration)
+	task.wait(Preparation.StandDuration)
 	if not IsPreparing() then
 		return
 	end
@@ -558,7 +540,7 @@ local function PrepareDuel(Fight: Fight, Fighter: Model, Humanoid: Humanoid, Med
 	local Forward = MeditationStop.LookVector * Vector3.new(1, 0, 1)
 	Fighter:PivotTo(CFrame.lookAlong(Root.Position, Forward) * Root.CFrame:ToObjectSpace(Fighter:GetPivot()))
 	NpcRoutineService:SetAnimation(Fighter, "DrawingSword", DrawAnimation.AnimationId, false)
-	task.wait(DrawDuration)
+	task.wait(Preparation.DrawDuration)
 	if not IsPreparing() then
 		return
 	end
@@ -568,7 +550,7 @@ local function PrepareDuel(Fight: Fight, Fighter: Model, Humanoid: Humanoid, Med
 	NpcRoutineService:SetAnimation(Fighter, "WaitingForDuel")
 	local Line = if HasDrawnSword(Fight.Character) then "Come closer when you're ready."
 		else "Draw your sword when you're ready."
-	NpcSpeechService:Say(Fighter, Line, LeaveRange, true)
+	NpcSpeechService:Say(Fighter, Line, Duel.LeaveDistance, true)
 	Fight.Phase = "Waiting"
 end
 
@@ -609,12 +591,13 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		end
 
 		local PlayerMaxHealth = Character:GetAttribute("MaxHealth") :: number
-		local FighterMaxHealth = PlayerMaxHealth * HealthMultiplier
-		local BaseDamage = StanceService:GetStance("Beginner").BaseDamage
+		local FighterMaxHealth = PlayerMaxHealth * Duel.HealthMultiplier
+		local BaseDamage = StanceService:GetStance(Duel.ReferenceStance).BaseDamage
 		local WeaponDamage = ValuesService:GetWeaponDamage(Character, "Right")
 		local Strength = DamageService:GetMultiplierTotalFromEquipments(Character, "WeaponStrength") / 100
-		Fight.PlayerDamageScale = PlayerMaxHealth / ReferenceHealth * BaseDamage / math.max(BaseDamage, WeaponDamage * (1 + Strength))
-		Fighter:SetAttribute("OutgoingDamageMultiplier", PlayerMaxHealth / ReferenceHealth)
+		local HealthScale = PlayerMaxHealth / Duel.ReferenceHealth
+		Fight.PlayerDamageScale = HealthScale * BaseDamage / math.max(BaseDamage, WeaponDamage * (1 + Strength))
+		Fighter:SetAttribute("OutgoingDamageMultiplier", HealthScale)
 		Fighter:SetAttribute("MaxHealth", FighterMaxHealth)
 		Fighter:SetAttribute("Health", FighterMaxHealth)
 

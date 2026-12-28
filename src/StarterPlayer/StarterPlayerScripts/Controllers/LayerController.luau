@@ -40,6 +40,8 @@ local LocalPlayer = Players.LocalPlayer
 local AudioController
 local BUBBLE_ANCHOR_NAME = "LayerBubbleAnchor"
 local HIDDEN_BUBBLE_OFFSET = Vector3.new(0, -10000, 0)
+local HEAD_BUBBLE_CLEARANCE = 0.25
+local ROOT_BUBBLE_CLEARANCE = 1
 
 local Rules: { Rule } = {
 	{ Class = "BasePart", Property = "LocalTransparencyModifier", Value = 1 },
@@ -193,6 +195,15 @@ local function GetRoots(State: EntityState): { Instance }
 	return Roots
 end
 
+local function GetBubbleOffset(Part: BasePart, Hidden: boolean): Vector3
+	if Hidden then
+		return HIDDEN_BUBBLE_OFFSET
+	end
+
+	local Clearance = if Part.Name == "Head" then HEAD_BUBBLE_CLEARANCE else ROOT_BUBBLE_CLEARANCE
+	return Vector3.yAxis * (Part.Size.Y / 2 + Clearance)
+end
+
 local function SetHidden(State: EntityState, Hidden: boolean)
 	if State.Hidden == Hidden then
 		return
@@ -200,8 +211,9 @@ local function SetHidden(State: EntityState, Hidden: boolean)
 	State.Hidden = Hidden
 
 	local BubbleAnchor = BubbleAnchors[State.Entity]
-	if BubbleAnchor then
-		BubbleAnchor.Position = if Hidden then HIDDEN_BUBBLE_OFFSET else Vector3.zero
+	local BubblePart = BubbleAnchor and BubbleAnchor.Parent
+	if BubbleAnchor and BubblePart and BubblePart:IsA("BasePart") then
+		BubbleAnchor.Position = GetBubbleOffset(BubblePart, Hidden)
 	end
 
 	if Hidden then
@@ -327,27 +339,35 @@ local function WatchPlayer(Player: Player)
 		Track(Character)
 
 		local function UpdateBubbleAnchor()
-			local PreviousAnchor = BubbleAnchors[Character]
-			if PreviousAnchor then
-				PreviousAnchor:Destroy()
+			local Head = Character:FindFirstChild("Head")
+			local Part = if Head and Head:IsA("BasePart") then Head else Character.PrimaryPart
+			local Anchor = BubbleAnchors[Character]
+			if Anchor and (not Part or Anchor.Parent ~= Part) then
+				Anchor:Destroy()
 				BubbleAnchors[Character] = nil
+				Anchor = nil
 			end
-
-			local Root = Character.PrimaryPart
-			if not Root then
+			if not Part or Anchor then
 				return
 			end
 
-			local Anchor = Instance.new("Attachment")
+			local Hidden = Character ~= LocalPlayer.Character and not LayerUtil.CanLayerSee(LocalLayer, Character)
+			Anchor = Instance.new("Attachment")
 			Anchor.Name = BUBBLE_ANCHOR_NAME
-			if Character ~= LocalPlayer.Character and not LayerUtil.CanLayerSee(LocalLayer, Character) then
-				Anchor.Position = HIDDEN_BUBBLE_OFFSET
-			end
-			Anchor.Parent = Root
+			Anchor.Position = GetBubbleOffset(Part, Hidden)
+			Anchor.Parent = Part
 			BubbleAnchors[Character] = Anchor
 		end
 
+		local function OnCharacterPartChanged(Child: Instance)
+			if Child.Name == "Head" and Child:IsA("BasePart") then
+				UpdateBubbleAnchor()
+			end
+		end
+
 		Character:GetPropertyChangedSignal("PrimaryPart"):Connect(UpdateBubbleAnchor)
+		Character.ChildAdded:Connect(OnCharacterPartChanged)
+		Character.ChildRemoved:Connect(OnCharacterPartChanged)
 		UpdateBubbleAnchor()
 		Character.Destroying:Connect(function()
 			BubbleAnchors[Character] = nil

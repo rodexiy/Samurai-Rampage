@@ -215,7 +215,7 @@ end
 function MovementService.KnitStart()
 	-- Use the same reliable signal for both inputs so the click follows its roll on the server.
 	MovementService.Client.RollInput:Connect(function(
-		Player: Player, Action: string, Character: Model, Id: number, Direction: string?, StartCFrame: CFrame?
+		Player: Player, Action: string, Character: Model, Id: number, DirectionOrStartedAt: (string | number)?, StartCFrame: CFrame?
 	)
 		if not Player.Character or Character ~= Player.Character or typeof(Id) ~= "number"
 			or Id ~= Id or math.abs(Id) == math.huge then
@@ -224,10 +224,11 @@ function MovementService.KnitStart()
 
 		local Accepted
 		if Action == "Roll" then
-			Accepted = typeof(Direction) == "string" and typeof(StartCFrame) == "CFrame"
-				and MovementService:Roll(Character, Direction, StartCFrame, Id)
+			Accepted = typeof(DirectionOrStartedAt) == "string" and typeof(StartCFrame) == "CFrame"
+				and MovementService:Roll(Character, DirectionOrStartedAt, StartCFrame, Id)
 		elseif Action == "DashSlash" then
-			Accepted = DashSlashService:TryStart(Player, Character, Id)
+			local PredictedAt = if typeof(DirectionOrStartedAt) == "number" then DirectionOrStartedAt else nil
+			Accepted = DashSlashService:TryStart(Player, Character, Id, PredictedAt)
 		else
 			return
 		end

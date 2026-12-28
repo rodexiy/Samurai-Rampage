@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local DashSlashConfig = require(ReplicatedStorage.Shared.DashSlashConfig)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local TeleportCharacter = require(ReplicatedStorage.Shared.Utils.TeleportCharacter)
@@ -15,10 +16,12 @@ local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local LayerQuery = require(ReplicatedStorage.Shared.Utils.LayerQuery)
 
 local ROLL_MOVEMENT_DURATION = 0.15
-local DASH_SLASH_MOVEMENT_DURATION = 0.3
 local DASH_SLASH_BUTTON_POSITION = UDim2.fromScale(0.63, 0.55)
+local DASH_SLASH_SPEED_MULTIPLIER = 1.35
+local DASH_SLASH_MAX_ACCELERATION = 2000
+local DASH_SLASH_TURN_SPEED = math.rad(720)
 
-local MovementService, CameraController, DeviceController, SkillTreeController
+local MovementService, DashSlashService, CameraController, DeviceController, SkillTreeController
 local Player = Players.LocalPlayer
 local Character = Player.Character :: Model
 local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
@@ -34,10 +37,13 @@ local RollDirectionsAnimations = {
 }
 type RollState = {
 	Id: number,
+	Direction: Vector3,
 	CanConvert: boolean,
-	MovementDuration: number,
+	RollRejected: boolean?,
+	DashSlashRequested: boolean?,
 	Animation: AnimationTrack?,
-	ResumeMovement: (() -> ())?,
+	StopRollMovement: ((boolean?) -> ())?,
+	StopDashMovement: (() -> ())?,
 }
 
 local ActiveRoll: RollState?
@@ -62,6 +68,101 @@ local function GetMovement(): Vector3
 	return Vector3.zero
 end
 
+local function GetWallParams(): RaycastParams
+	local Params = RaycastParams.new()
+	Params.RespectCanCollide = true
+	Params.FilterDescendantsInstances = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
+	Params:AddToFilter(Character)
+	Params.FilterType = Enum.RaycastFilterType.Exclude
+	return Params
+end
+
+local function CreateMovementForce(Attachment: Attachment, Target: Vector3, MaxForce: number): LinearVelocity
+	local Force = Instance.new("LinearVelocity")
+	Force.Attachment0 = Attachment
+	Force.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+	Force.MaxAxesForce = Vector3.new(1, 0, 1) * MaxForce
+	Force.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	Force.VectorVelocity = Target
+	return Force
+end
+
+local function SetHorizontalVelocity(Velocity: Vector3)
+	RootPart.AssemblyLinearVelocity = Vector3.new(Velocity.X, RootPart.AssemblyLinearVelocity.Y, Velocity.Z)
+end
+
+local function TurnToward(Direction: Vector3, DesiredDirection: Vector3, MaxTurn: number): Vector3
+	local Angle = math.atan2(Direction:Cross(DesiredDirection).Y, Direction:Dot(DesiredDirection))
+	if math.abs(Angle) <= MaxTurn then
+		return DesiredDirection
+	end
+
+	return CFrame.fromAxisAngle(Vector3.yAxis, math.clamp(Angle, -MaxTurn, MaxTurn)):VectorToWorldSpace(Direction)
+end
+
+local function MoveDashSlash(State: RollState, EndsAt: number)
+	if State.StopRollMovement then
+		State.StopRollMovement(true)
+	end
+	if not RootPart.Parent or RootPart.Anchored then
+		return
+	end
+
+	local Movement = GetMovement() * Vector3.new(1, 0, 1)
+	local Direction = if Movement.Magnitude >= 0.1 then Movement.Unit else State.Direction
+	local Params = GetWallParams()
+	local Speed = CharacterShared:GetRunSpeed(Character) * DASH_SLASH_SPEED_MULTIPLIER
+	local WasAutoRotate = Humanoid.AutoRotate
+	Humanoid.AutoRotate = false
+
+	local Attachment = Instance.new("Attachment")
+	Attachment.Name = "DashSlashApproach"
+	local Force = CreateMovementForce(Attachment, Direction * Speed, RootPart.AssemblyMass * DASH_SLASH_MAX_ACCELERATION)
+	Force.Parent = Attachment
+	local Orientation = Instance.new("AlignOrientation")
+	Orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	Orientation.Attachment0 = Attachment
+	Orientation.RigidityEnabled = true
+	Orientation.CFrame = CFrame.lookAlong(Vector3.zero, Direction)
+	Orientation.Parent = Attachment
+	Attachment.Parent = RootPart
+	SetHorizontalVelocity(Direction * Speed)
+
+	local Connection: RBXScriptConnection
+	local function Stop()
+		State.StopDashMovement = nil
+		Connection:Disconnect()
+		Attachment:Destroy()
+		if RootPart.Parent then
+			SetHorizontalVelocity(Vector3.zero)
+			if WasAutoRotate then
+				SetAutoRotate(Character, true)
+			end
+		end
+	end
+
+	State.StopDashMovement = Stop
+	Connection = RunService.PreSimulation:Connect(function(DeltaTime: number)
+		if workspace:GetServerTimeNow() >= EndsAt or ActiveRoll ~= State or Player.Character ~= Character
+			or not RootPart.Parent or RootPart.Anchored or Humanoid.Health <= 0 or Character:GetAttribute("Ragdoll") then
+			Stop()
+			return
+		end
+
+		local Input = GetMovement() * Vector3.new(1, 0, 1)
+		if Input.Magnitude >= 0.1 then
+			Direction = TurnToward(Direction, Input.Unit, DASH_SLASH_TURN_SPEED * DeltaTime)
+		end
+		if workspace:Raycast(RootPart.Position, Direction * DashSlashConfig.WallStopDistance, Params) then
+			Stop()
+			return
+		end
+
+		Force.VectorVelocity = Direction * Speed
+		Orientation.CFrame = CFrame.lookAlong(Vector3.zero, Direction)
+	end)
+end
+
 local function AnimateCamera()
 	local Elapsed = 0
 	local Connection: RBXScriptConnection
@@ -83,54 +184,42 @@ end
 
 local function MoveRoll(State: RollState, Movement: Vector3, DistanceMultiplier: number, Params: RaycastParams)
 	local RootAttachment = RootPart:WaitForChild("RootAttachment") :: Attachment
+	if State.RollRejected or State.DashSlashRequested then
+		return
+	end
+
 	local TargetVelocity = Movement * GetModelMass(Character) * 0.35 * DistanceMultiplier
 	local MovementStarted = os.clock()
+	local WasAutoRotate = Humanoid.AutoRotate
+	Humanoid.AutoRotate = false
 
-	local function HitWall(): boolean
-		return workspace:Raycast(RootPart.Position, Movement * 3, Params) ~= nil
-	end
+	local Velocity = CreateMovementForce(RootAttachment, TargetVelocity, 25000)
+	SetHorizontalVelocity(TargetVelocity)
+	Velocity.Parent = RootPart
 
-	local function StartMovement()
-		local WasAutoRotate = Humanoid.AutoRotate
-		Humanoid.AutoRotate = false
-		local Velocity = Instance.new("LinearVelocity")
-		Velocity.Attachment0 = RootAttachment
-		Velocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		Velocity.MaxAxesForce = Vector3.new(1, 0, 1) * 25000
-		Velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-		Velocity.VectorVelocity = TargetVelocity
-		RootPart.AssemblyLinearVelocity = Vector3.new(TargetVelocity.X, RootPart.AssemblyLinearVelocity.Y, TargetVelocity.Z)
-		Velocity.Parent = RootPart
-
-		local Connection: RBXScriptConnection
-		local function Stop()
-			Connection:Disconnect()
-			Velocity:Destroy()
-			if RootPart.Parent then
-				RootPart.AssemblyLinearVelocity = Vector3.new(0, RootPart.AssemblyLinearVelocity.Y, 0)
-				if WasAutoRotate then
-					SetAutoRotate(Character, true)
-				end
+	local Connection: RBXScriptConnection
+	local function Stop(PreserveVelocity: boolean?)
+		State.StopRollMovement = nil
+		Connection:Disconnect()
+		Velocity:Destroy()
+		if RootPart.Parent then
+			if not PreserveVelocity then
+				SetHorizontalVelocity(Vector3.zero)
+			end
+			if WasAutoRotate then
+				SetAutoRotate(Character, true)
 			end
 		end
-
-		Connection = RunService.PreSimulation:Connect(function()
-			if Player.Character ~= Character or not RootPart.Parent or not Character:GetAttribute("Rolling") or HitWall() then
-				Stop()
-			elseif os.clock() - MovementStarted >= State.MovementDuration then
-				Stop()
-				if State.CanConvert then
-					State.ResumeMovement = function()
-						if RootPart.Parent and not HitWall() then
-							StartMovement()
-						end
-					end
-				end
-			end
-		end)
 	end
 
-	StartMovement()
+	State.StopRollMovement = Stop
+	Connection = RunService.PreSimulation:Connect(function()
+		if State.RollRejected or Player.Character ~= Character or not RootPart.Parent
+			or not Character:GetAttribute("Rolling") or os.clock() - MovementStarted >= ROLL_MOVEMENT_DURATION
+			or workspace:Raycast(RootPart.Position, Movement * 3, Params) then
+			Stop()
+		end
+	end)
 end
 
 local Roll = {
@@ -146,12 +235,10 @@ function Roll.TryDashSlash(): boolean
 	end
 
 	State.CanConvert = false
-	State.MovementDuration = DASH_SLASH_MOVEMENT_DURATION
-	MovementService.RollInput:Fire("DashSlash", Character, State.Id)
-	if State.ResumeMovement then
-		State.ResumeMovement()
-		State.ResumeMovement = nil
-	end
+	State.DashSlashRequested = true
+	local StartedAt = workspace:GetServerTimeNow()
+	MovementService.RollInput:Fire("DashSlash", Character, State.Id, StartedAt)
+	MoveDashSlash(State, StartedAt + DashSlashConfig.ApproachDuration)
 	return true
 end
 
@@ -180,8 +267,8 @@ local function StartRoll(WithDashSlash: boolean?)
 
 	local State: RollState = {
 		Id = workspace:GetServerTimeNow(),
+		Direction = Movement,
 		CanConvert = CanConvert,
-		MovementDuration = ROLL_MOVEMENT_DURATION,
 	}
 	ActiveRoll = State
 
@@ -214,21 +301,15 @@ local function StartRoll(WithDashSlash: boolean?)
 		Animation:AdjustSpeed(0.5 / RollDuration)
 	end
 
-	local Params = RaycastParams.new()
-	Params.RespectCanCollide = true
-	Params.FilterDescendantsInstances = LayerQuery.AppendHidden(CollectionService:GetTagged("Entity"))
-	Params:AddToFilter(Character)
-	Params.FilterType = Enum.RaycastFilterType.Exclude
-
 	if HasLightningDash then
-		local Hit = workspace:Raycast(RootPart.Position, Movement * 8, Params)
+		local Hit = workspace:Raycast(RootPart.Position, Movement * 8, GetWallParams())
 		local Distance = if Hit then math.max(0, Hit.Distance - 0.5) else 8
 		TeleportCharacter(Character, Character:GetPivot() + Movement * Distance)
 		return
 	end
 
 	AnimateCamera()
-	MoveRoll(State, Movement, DistanceMultiplier, Params)
+	MoveRoll(State, Movement, DistanceMultiplier, GetWallParams())
 end
 
 function Roll.callback(InputState: Enum.UserInputState, _InputObject: InputObject?)
@@ -264,10 +345,10 @@ end
 
 function Roll.Start(_Services: any)
 	MovementService = Knit.GetService("MovementService")
+	DashSlashService = Knit.GetService("DashSlashService")
 	CameraController = Knit.GetController("CameraController")
 	DeviceController = Knit.GetController("DeviceController")
 	SkillTreeController = Knit.GetController("SkillTreeController")
-	local DashSlashService = Knit.GetService("DashSlashService")
 
 	local RollRejection = MovementService.RollInput:Connect(function(Action: string, Attacker: Model, Id: number)
 		local State = ActiveRoll
@@ -277,13 +358,14 @@ function Roll.Start(_Services: any)
 
 		if Action == "Roll" then
 			State.CanConvert = false
-			State.MovementDuration = 0
+			State.RollRejected = true
 			Character:SetAttribute("Rolling", false)
 			if State.Animation then
 				State.Animation:Stop(0.05)
 			end
-		elseif Action == "DashSlash" then
-			State.MovementDuration = ROLL_MOVEMENT_DURATION
+		end
+		if State.StopDashMovement then
+			State.StopDashMovement()
 		end
 	end)
 	local DashSlashConnection = DashSlashService.Started:Connect(function(Attacker: Model, Id: number)
@@ -296,9 +378,16 @@ function Roll.Start(_Services: any)
 			State.Animation:Stop(0.05)
 		end
 	end)
+	local ApproachStopped = DashSlashService.ApproachStopped:Connect(function(Attacker: Model, Id: number)
+		local State = ActiveRoll
+		if State and Attacker == Character and State.Id == Id and State.StopDashMovement then
+			State.StopDashMovement()
+		end
+	end)
 	Character.Destroying:Once(function()
 		RollRejection:Disconnect()
 		DashSlashConnection:Disconnect()
+		ApproachStopped:Disconnect()
 	end)
 
 	DeviceController:BindAction("Roll", Roll.callback, "Roll", UDim2.fromScale(0.925, 0.65))

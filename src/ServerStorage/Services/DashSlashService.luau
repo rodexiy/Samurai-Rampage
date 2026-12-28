@@ -1,3 +1,5 @@
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -7,7 +9,7 @@ local Validate = require(ReplicatedStorage.Shared.Validate)
 
 local DashSlashService = Knit.CreateService({
 	Name = "DashSlashService",
-	Client = { Started = Knit.CreateSignal() },
+	Client = { Started = Knit.CreateSignal(), ApproachStopped = Knit.CreateSignal() },
 })
 
 local DebounceService
@@ -20,19 +22,21 @@ local KnockbackService
 local AnimationService
 local WeaponService
 local LayerService
+local PartyService
 
 local DashSlashAnimation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
 
 local COOLDOWN = 5
-local HITBOX_DURATION = 0.18
+local HITBOX_DURATION = 0.12
 local DURATION = 0.8
 local ANIMATION_TIMEOUT = 2.0
--- The Dash Slash clip starts its blade sweep at this keyframe.
-local SWING_TIME = 0.5
-local NPC_ATTACK_REACH = 7
+local SWING_TIME = 0.65
+local ANIMATION_END_TIME = 1.17
+local APPROACH_SIZE = Vector3.new(5, 6, 4)
+local APPROACH_MAX_ACCELERATION = 2000
+local NPC_MINIMUM_APPROACH_DISTANCE = 3.5
 local NPC_MAX_HEIGHT_DIFFERENCE = 2.5
 local NPC_ROLL_MOVEMENT_DURATION = 0.15
-local NPC_DASH_MOVEMENT_DURATION = 0.3
 local NPC_DASH_SPEED = 25
 local NPC_FOLLOWUP_DELAY = Config.InputWindow / 2
 local CancelAttributes = {
@@ -45,11 +49,6 @@ type RollWindow = {
 	ExpiresAt: number,
 	Weapon: string,
 	RollCost: number,
-}
-
-type NpcLunge = {
-	Velocity: Vector3,
-	EndsAt: number,
 }
 
 local RollWindows: { [Model]: RollWindow } = {}
@@ -95,6 +94,42 @@ local function HitTarget(Attacker: Model, Target: Model, Result: RaycastResult)
 	})
 end
 
+local function CreateApproachForce(Root: BasePart, Velocity: Vector3): Attachment
+	local Attachment = Instance.new("Attachment")
+	Attachment.Name = "DashSlashApproach"
+
+	local Force = Instance.new("LinearVelocity")
+	Force.Attachment0 = Attachment
+	Force.RelativeTo = Enum.ActuatorRelativeTo.World
+	Force.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	Force.VectorVelocity = Velocity
+	Force.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+	Force.MaxAxesForce = Vector3.new(1, 0, 1) * (Root.AssemblyMass * APPROACH_MAX_ACCELERATION)
+	Force.Parent = Attachment
+	Attachment.Parent = Root
+	return Attachment
+end
+
+local function HasEnemyAhead(
+	Character: Model, Player: Player?, Frame: CFrame, EnemyParams: OverlapParams, WallParams: RaycastParams
+): boolean
+	local Box = Frame * CFrame.new(0, 0, -APPROACH_SIZE.Z / 2)
+	for _, Target in HitboxService:GetCharactersInBoxArea(Box, APPROACH_SIZE, EnemyParams, Character) do
+		local TargetRoot = Target.PrimaryPart
+		if not TargetRoot or Target == Character or Target.Parent == workspace.NPCs or Target:GetAttribute("Downed")
+			or not DamageService:CanDamage(Target, Character)
+			or PartyService:ArePartyMembers(Player, Players:GetPlayerFromCharacter(Target)) then
+			continue
+		end
+
+		local Offset = TargetRoot.Position - Frame.Position
+		if Frame.LookVector:Dot(Offset) > 0 and not HitboxService:LayerRaycast(Character, Frame.Position, Offset, WallParams) then
+			return true
+		end
+	end
+	return false
+end
+
 function DashSlashService:OpenRollWindow(Player: Player?, Character: Model, Id: number, RollCost: number)
 	local Weapon = GetEligibleWeapon(Player, Character)
 	if not Weapon then
@@ -119,9 +154,13 @@ function DashSlashService:CancelConversion(Character: Model)
 	RollWindows[Character] = nil
 end
 
-function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number, Motion: NpcLunge?): boolean
+function DashSlashService:TryStart(
+	Player: Player?, Character: Model, Id: number, PredictedAt: number?, RollPush: Attachment?
+): boolean
 	local Window = RollWindows[Character]
-	if not Window or Window.Id ~= Id or not self:HasRollWindow(Character) or not Character:GetAttribute("Rolling") then
+	local Root = Character.PrimaryPart
+	if not Window or Window.Id ~= Id or not self:HasRollWindow(Character) or not Character:GetAttribute("Rolling")
+		or not Root or Root.Anchored then
 		return false
 	end
 
@@ -129,6 +168,12 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 	if GetEligibleWeapon(Player, Character, Window.RollCost) ~= Window.Weapon then
 		return false
 	end
+
+	local Direction = Root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if Direction.Magnitude < 0.001 then
+		return false
+	end
+	Direction = Direction.Unit
 
 	-- Play on the server so damage follows the animated blade for players and NPCs.
 	local Track = AnimationService:PlayAnimation(Character, DashSlashAnimation)
@@ -138,19 +183,63 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 	Track.Priority = Enum.AnimationPriority.Action2
 	Track.Looped = false
 
-	local Started = workspace:GetServerTimeNow()
+	local Started = os.clock()
+	local AttackUnlockAt = Started + DURATION
 	local Layer = LayerService:GetLayer(Character)
 	DebounceService:RemoveDebounce(Character, "RollIFrame")
 	DebounceService:AddDebounce(Character, "DashSlashDebounce", COOLDOWN)
 	local ClearAttackDebounce = DebounceService:AddDebounce(Character, "AttackDebounce", ANIMATION_TIMEOUT)
 	local ClearAttacking = DebounceService:AddDebounce(Character, "Attacking", ANIMATION_TIMEOUT)
+	local UnlockMovement = DebounceService:AddDebounce(Character, "SkillLockMovement", ANIMATION_TIMEOUT)
 	Character:SetAttribute("DashSlashing", true)
 
+	if RollPush and RollPush.Parent then
+		RollPush:Destroy()
+	end
+
+	local NpcApproach = if Player then nil else CreateApproachForce(Root, Direction * NPC_DASH_SPEED)
+	local Approaching = true
+	local ServerNow = workspace:GetServerTimeNow()
+	local ApproachStartedAt = ServerNow
+	if Player and PredictedAt and math.abs(PredictedAt) < math.huge then
+		ApproachStartedAt = math.clamp(PredictedAt, ServerNow - Config.ApproachDuration, ServerNow)
+	end
+	local ApproachEndsAt = ApproachStartedAt + Config.ApproachDuration
+	local PausedAt: number?
+	local EnemyParams = OverlapParams.new()
+	EnemyParams.FilterType = Enum.RaycastFilterType.Include
+	EnemyParams.FilterDescendantsInstances = CollectionService:GetTagged("HitboxDetectable")
+	local WallParams = RaycastParams.new()
+	WallParams.FilterType = Enum.RaycastFilterType.Exclude
+	WallParams.FilterDescendantsInstances = CollectionService:GetTagged("Entity")
+	WallParams:AddToFilter(Character)
+	WallParams.RespectCanCollide = true
+
+	local function StopApproach()
+		if not Approaching then
+			return
+		end
+
+		Approaching = false
+		if NpcApproach then
+			NpcApproach:Destroy()
+			if Root:IsDescendantOf(workspace) then
+				Root.AssemblyLinearVelocity = Vector3.new(0, Root.AssemblyLinearVelocity.Y, 0)
+			end
+		elseif Player and Player.Parent == Players then
+			self.Client.ApproachStopped:Fire(Player, Character, Id)
+		end
+		if PausedAt then
+			AttackUnlockAt += os.clock() - PausedAt
+			PausedAt = nil
+		end
+	end
+
 	local Active = true
+	local SwingStarted = false
 	local StopHitbox: (() -> ())?
-	local Lunge: Attachment?
 	local Connection: RBXScriptConnection
-	local SwingConnection: RBXScriptConnection?
+	local TimelineConnection: RBXScriptConnection?
 	local AnimationStopped: RBXScriptConnection?
 	local function Stop()
 		if not Active then
@@ -159,8 +248,8 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 
 		Active = false
 		Connection:Disconnect()
-		if SwingConnection then
-			SwingConnection:Disconnect()
+		if TimelineConnection then
+			TimelineConnection:Disconnect()
 		end
 		if AnimationStopped then
 			AnimationStopped:Disconnect()
@@ -168,16 +257,15 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 		if StopHitbox then
 			StopHitbox()
 		end
+		StopApproach()
 		if Track.IsPlaying then
 			Track:Stop(0.05)
 		end
-		task.delay(math.max(0, Started + DURATION - workspace:GetServerTimeNow()), function()
+		UnlockMovement()
+		task.delay(math.max(0, AttackUnlockAt - os.clock()), function()
 			ClearAttackDebounce()
 			ClearAttacking()
 		end)
-		if Lunge and Lunge.Parent then
-			Lunge:Destroy()
-		end
 		Character:SetAttribute("DashSlashing", false)
 	end
 
@@ -186,13 +274,6 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 			Stop()
 		end
 	end)
-
-	if Motion then
-		local Remaining = Motion.EndsAt - os.clock()
-		if Remaining > 0 then
-			Lunge = KnockbackService:Push(Character, Motion.Velocity, Remaining)
-		end
-	end
 
 	local function CanHit(): boolean
 		return Active and CanContinue(Player, Character, Window.Weapon)
@@ -231,16 +312,43 @@ function DashSlashService:TryStart(Player: Player?, Character: Model, Id: number
 	end
 
 	AnimationStopped = Track.Stopped:Once(Stop)
-	SwingConnection = RunService.PostSimulation:Connect(function()
-		if Track.TimePosition < SWING_TIME then
+	TimelineConnection = RunService.PostSimulation:Connect(function()
+		if not CanHit() or Character.PrimaryPart ~= Root then
+			Stop()
 			return
 		end
 
-		if SwingConnection then
-			SwingConnection:Disconnect()
-			SwingConnection = nil
+		if Approaching then
+			if Player then
+				local Facing = Root.CFrame.LookVector * Vector3.new(1, 0, 1)
+				if Facing.Magnitude > 0.001 then
+					Direction = Facing.Unit
+				end
+			end
+			local Frame = CFrame.lookAlong(Root.Position, Direction)
+			if workspace:GetServerTimeNow() >= ApproachEndsAt or Root.Anchored
+				or HitboxService:LayerRaycast(Character, Root.Position, Direction * Config.WallStopDistance, WallParams)
+				or HasEnemyAhead(Character, Player, Frame, EnemyParams, WallParams) then
+				StopApproach()
+				Track:AdjustSpeed(1)
+				return
+			end
+
+			if not PausedAt and Track.TimePosition >= Config.ApproachHoldTime then
+				Track:AdjustSpeed(0)
+				Track.TimePosition = Config.ApproachHoldTime
+				PausedAt = os.clock()
+			end
+			return
 		end
-		StartHitbox()
+
+		local Position = Track.TimePosition
+		if Position >= ANIMATION_END_TIME then
+			Stop()
+		elseif not SwingStarted and Position >= SWING_TIME then
+			SwingStarted = true
+			StartHitbox()
+		end
 	end)
 	task.delay(ANIMATION_TIMEOUT, Stop)
 	if Player then
@@ -259,8 +367,9 @@ function DashSlashService:TryNpcAttack(Character: Model, Target: Model, AttackDi
 	local Offset = TargetRoot.Position - Root.Position
 	local HorizontalOffset = Offset * Vector3.new(1, 0, 1)
 	local Distance = HorizontalOffset.Magnitude
-	local MaxLunge = NPC_DASH_SPEED * NPC_DASH_MOVEMENT_DURATION
-	if Offset.Magnitude <= AttackDistance or Distance <= NPC_ATTACK_REACH / 2 or Distance > MaxLunge + NPC_ATTACK_REACH
+	local MaxLunge = NPC_DASH_SPEED * Config.ApproachDuration
+	if Offset.Magnitude <= AttackDistance or Distance <= NPC_MINIMUM_APPROACH_DISTANCE
+		or Distance > MaxLunge + APPROACH_SIZE.Z
 		or math.abs(Offset.Y) > NPC_MAX_HEIGHT_DIFFERENCE or Target:GetAttribute("Downed")
 		or Character:GetAttribute("Attacking") or Character:GetAttribute("Attack")
 		or not GetEligibleWeapon(nil, Character) or not Validate:CanRoll(Character)
@@ -285,16 +394,12 @@ function DashSlashService:TryNpcAttack(Character: Model, Target: Model, AttackDi
 	end
 
 	MovementService:SetNpcRunning(Character, false)
-	local Travel = math.min(MaxLunge, Distance - NPC_ATTACK_REACH / 2)
-	local Motion: NpcLunge = {
-		Velocity = Direction * (Travel / NPC_DASH_MOVEMENT_DURATION),
-		EndsAt = os.clock() + NPC_DASH_MOVEMENT_DURATION,
-	}
-	KnockbackService:Push(Character, Motion.Velocity, NPC_ROLL_MOVEMENT_DURATION)
+	local RollSpeed = math.min(NPC_DASH_SPEED, (Distance - NPC_MINIMUM_APPROACH_DISTANCE) / NPC_FOLLOWUP_DELAY)
+	local RollPush = KnockbackService:Push(Character, Direction * RollSpeed, NPC_ROLL_MOVEMENT_DURATION)
 	task.delay(NPC_FOLLOWUP_DELAY, function()
 		if Target:IsDescendantOf(workspace) and not Target:GetAttribute("Downed")
 			and DamageService:CanDamage(Target, Character) then
-			self:TryStart(nil, Character, Id, Motion)
+			self:TryStart(nil, Character, Id, nil, RollPush)
 		end
 	end)
 	return true
@@ -311,6 +416,7 @@ function DashSlashService.KnitInit()
 	AnimationService = Knit.GetService("AnimationService")
 	WeaponService = Knit.GetService("WeaponService")
 	LayerService = Knit.GetService("LayerService")
+	PartyService = Knit.GetService("PartyService")
 end
 
 return DashSlashService
