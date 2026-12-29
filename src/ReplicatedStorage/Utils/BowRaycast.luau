@@ -12,10 +12,20 @@ local BowRaycast = {}
 -- from; the client uses what the local player can see.
 export type CanHit = (Target: Instance) -> boolean
 
+-- Clients give the meshes of a horse a Humanoid only to draw them (HorseAnimationController).
+local function IsCharacter(Object: Instance): boolean
+	if not Object:IsA("Model") or not Object:FindFirstChildWhichIsA("Humanoid") then
+		return false
+	end
+
+	local Parent = Object.Parent
+	return not Parent or not Parent:HasTag(HorseConfig.Tag)
+end
+
 function BowRaycast.GetCharacter(Part: Instance): Model?
 	local Current: Instance? = Part
 	while Current and Current ~= workspace do
-		if Current:IsA("Model") and Current:FindFirstChildWhichIsA("Humanoid") then
+		if IsCharacter(Current) then
 			return Current
 		end
 		Current = Current.Parent
@@ -55,7 +65,7 @@ function BowRaycast.ShouldIgnore(Part: Instance): boolean
 
 	local Ancestor = Part.Parent
 	while Ancestor and Ancestor ~= workspace do
-		if Ancestor:IsA("Model") and Ancestor:FindFirstChildWhichIsA("Humanoid") then
+		if IsCharacter(Ancestor) then
 			return false
 		end
 		Ancestor = Ancestor.Parent

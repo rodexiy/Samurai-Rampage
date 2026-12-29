@@ -587,6 +587,8 @@ local HorseConfig = {
 	} :: { HorseCoat },
 	-- Parts of the horse whose SurfaceAppearance changes with the coat.
 	CoatParts = { "Body", "Hair" },
+	-- Holds the skinned meshes of a spawned horse, apart from its rig.
+	MeshModelName = "Meshes",
 }
 
 function HorseConfig.GetTier(Tier: number): HorseStats?

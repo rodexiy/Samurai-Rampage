@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Config = require(ReplicatedStorage.Shared.AnimalConfig)
 local FootstepConfig = require(ReplicatedStorage.Shared.FootstepConfig)
+local CreateMeshHumanoid = require(ReplicatedStorage.Shared.Utils.CreateMeshHumanoid)
 local GroundTilt = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AnimalGroundTiltController)
 local FootstepPlayback = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.FootstepPlaybackController)
 
@@ -84,10 +85,13 @@ local function Create(Root: BasePart)
 	local Model = Template:Clone()
 	local Controller = Model:FindFirstChildWhichIsA("AnimationController")
 	local Animator = Controller and Controller:FindFirstChildWhichIsA("Animator")
-	if not Model.PrimaryPart or not Animator then
+	if not Model.PrimaryPart or not Controller or not Animator then
 		Model:Destroy()
 		return
 	end
+
+	Animator.Parent = CreateMeshHumanoid(Model)
+	Controller:Destroy()
 
 	local Species = Config.Species[Name]
 	local Frame = GetFrame(Root, Species)

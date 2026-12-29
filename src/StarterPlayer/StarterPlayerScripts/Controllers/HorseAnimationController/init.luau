@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local CreateMeshHumanoid = require(ReplicatedStorage.Shared.Utils.CreateMeshHumanoid)
 local HorseRigController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseRigController)
 local HorseHoofSoundController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.HorseAnimationController.HorseHoofSoundController)
 
@@ -22,6 +23,14 @@ local LookModel: Model? = nil
 local LastLook: Vector3? = nil
 local LookElapsed = 0
 local LastLookTime = -math.huge
+
+-- The meshes have a model of their own, so the AnimationController of the horse keeps playing.
+local function KeepMeshTogether(Model: Model)
+	local Meshes = Model:FindFirstChild(HorseConfig.MeshModelName) :: Model?
+	if Meshes and not Meshes:FindFirstChildWhichIsA("Humanoid") then
+		CreateMeshHumanoid(Meshes)
+	end
+end
 
 local function GetRiderLook(Model: Model, Root: BasePart, Camera: Camera, DeltaTime: number, Now: number): Vector3?
 	if Model:GetAttribute("RiderUserId") ~= Players.LocalPlayer.UserId then
@@ -138,6 +147,7 @@ local function Animate(DeltaTime: number, RenderPass: boolean)
 
 		local Rig = Rigs[Model]
 		if not Rig then
+			KeepMeshTogether(Model)
 			Rig = HorseRigController.Create(Model, TargetFolder)
 			Rigs[Model] = Rig
 		end

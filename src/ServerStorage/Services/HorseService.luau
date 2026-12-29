@@ -111,6 +111,16 @@ local function WeldParts(Root: BasePart, Part: BasePart)
 	Weld.Parent = Root
 end
 
+-- Clients draw the meshes as a group of their own (HorseAnimationController).
+local function GroupMeshes(Model: Model)
+	local Meshes = Instance.new("Model")
+	Meshes.Name = HorseConfig.MeshModelName
+	for _, Mesh in Model:QueryDescendants("MeshPart") do
+		Mesh.Parent = Meshes
+	end
+	Meshes.Parent = Model
+end
+
 local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrientation, Vector3)
 	local Bounds, Size = GetWorldBounds(Model)
 	local RigRoot = Model.PrimaryPart
@@ -148,6 +158,7 @@ local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrie
 		end
 	end
 
+	GroupMeshes(Model)
 	Model.PrimaryPart = Root
 	Model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	Model:SetAttribute("GroundClearance", Size.Y * 0.5)
@@ -264,7 +275,7 @@ local function ApplyCoat(Model: Model, ModelName: string): boolean
 
 	local Surfaces: { [Instance]: SurfaceAppearance } = {}
 	for _, Name in HorseConfig.CoatParts do
-		local Part = Model:FindFirstChild(Name)
+		local Part = Model:FindFirstChild(Name, true)
 		local SourcePart = Source:FindFirstChild(Name)
 		local Surface = SourcePart and SourcePart:FindFirstChildWhichIsA("SurfaceAppearance")
 		if not Part or not Surface then
