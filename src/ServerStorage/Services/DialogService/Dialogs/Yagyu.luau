@@ -70,7 +70,7 @@ local function BuildTree(Player: Player, Teacher: Model?): { [number]: any }
 		})
 	elseif Lessons[Lesson] then
 		local Options = {
-			{ text = if Paid then "I am ready to spar." else "Pay 1200 Tetsu and begin training.", callback = function(Speaker: Player)
+			{ text = if Paid then "I am ready to spar." else "Pay " .. Training:GetTuition(Player) .. " Tetsu and begin training.", callback = function(Speaker: Player)
 				Training:StartLesson(Speaker, Teacher, Lesson)
 			end },
 		}
@@ -79,7 +79,7 @@ local function BuildTree(Player: Player, Teacher: Model?): { [number]: any }
 		end
 		table.insert(Options, Back)
 		local Offer = if Paid then Lessons[Lesson]
-			else "I can teach you. It's 1200 Tetsu for all three lessons."
+			else "I can teach you. It's " .. Training:GetTuition(Player) .. " Tetsu for all three lessons."
 		Tree[TrainingOffer] = Turn(Offer, Options)
 	else
 		Tree[TrainingOffer] = Turn("You know how to use all three techniques now. From here on, you'll only get better by using them in real fights.", { Back })

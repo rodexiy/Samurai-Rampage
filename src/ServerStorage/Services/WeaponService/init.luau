@@ -18,6 +18,7 @@ local ItemService
 local QuestService
 local TalentService
 local WeaponVisualService
+local DevourService
 
 local WeaponsModules = {}
 
@@ -706,6 +707,9 @@ function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any
 		TalentService:TryFeint(Character)
 		return
 	end
+	if Action == "StrongAttack" and DevourService:TryDevour(Character) then
+		return
+	end
 
 	Data = Data or {}
 	Data.Server = Data.Server or {}
@@ -784,6 +788,7 @@ end
 
 function WeaponService.KnitInit()
 	WeaponVisualService = Knit.GetService("WeaponVisualService")
+	DevourService = Knit.GetService("DevourService")
 	DebounceService = Knit.GetService("DebounceService")
 	AnimationService = Knit.GetService("AnimationService")
 	KnockbackService = Knit.GetService("KnockbackService")

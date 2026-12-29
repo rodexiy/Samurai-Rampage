@@ -4,15 +4,17 @@ export type Enemy = {
 	Model: string,
 	Runner: string,
 	Config: string,
+	-- A yokai or someone corrupted.
+	Yokai: boolean?,
 }
 
 local EnemyCatalog: { [string]: Enemy } = {
 	Bandit = { Model = "Bandit", Runner = "Bandit", Config = "Bandit" },
 	DrunkBandit = { Model = "Bandit", Runner = "Bandit", Config = "DrunkBandit" },
 	Hanzo = { Model = "Hanzo", Runner = "Bandit", Config = "Hanzo" },
-	Undead = { Model = "Undead", Runner = "Undead", Config = "Undead" },
-	Yamarashi = { Model = "Yamarashi", Runner = "Yamarashi", Config = "Yamarashi" },
-	Gashadokuro = { Model = "Gashadokuro", Runner = "Gashadokuro", Config = "Gashadokuro" },
+	Undead = { Model = "Undead", Runner = "Undead", Config = "Undead", Yokai = true },
+	Yamarashi = { Model = "Yamarashi", Runner = "Yamarashi", Config = "Yamarashi", Yokai = true },
+	Gashadokuro = { Model = "Gashadokuro", Runner = "Gashadokuro", Config = "Gashadokuro", Yokai = true },
 	Dummy = { Model = "Dummy", Runner = "Dummy", Config = "Dummy" },
 }
 

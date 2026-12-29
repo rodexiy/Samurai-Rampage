@@ -1,5 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local RaceTattoos = require(ReplicatedStorage.Shared.Utils.RaceTattoos)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local Character = script:FindFirstAncestorOfClass("Model")
 if not Character then
@@ -61,6 +63,39 @@ end
 BindEyeColor("EyeR", "RightEyeColor")
 BindEyeColor("EyeL", "LeftEyeColor")
 
+local BackEyes = FaceHead:FindFirstChild("BackEyes") :: Decal?
+local BackEyesColor = if BackEyes then BackEyes.Color3 else Color3.new(1, 1, 1)
+local FaceTattoos: { Decal } = {}
+
+-- Black eyes and face tattoos of the race others see.
+local function UpdateRaceFace()
+	if BackEyes then
+		BackEyes.Color3 = if RaceTraits.GetApparent(Character).BlackEyes then Color3.new() else BackEyesColor
+	end
+
+	for _, Tattoo in FaceTattoos do
+		Tattoo:Destroy()
+	end
+	table.clear(FaceTattoos)
+	for _, Decal in RaceTattoos.GetDecals(Character, "Head") do
+		local Tattoo = Decal:Clone()
+		table.insert(FaceTattoos, Tattoo)
+		Tattoo.Parent = FaceHead
+	end
+end
+
+local function UpdateDisguisedFace(Child: Instance)
+	if Child.Name == Appearance.Name then
+		UpdateRaceFace()
+	end
+end
+
+UpdateRaceFace()
+Character:GetAttributeChangedSignal("Race"):Connect(UpdateRaceFace)
+Character:GetAttributeChangedSignal(RaceTattoos.Attribute):Connect(UpdateRaceFace)
+Character.ChildAdded:Connect(UpdateDisguisedFace)
+Character.ChildRemoved:Connect(UpdateDisguisedFace)
+
 local Weld = Instance.new("WeldConstraint")
 Weld.Part0 = Head
 Weld.Part1 = FaceHead
@@ -82,14 +117,6 @@ FaceHead.CanQuery = false
 FaceHead.CanTouch = false
 FaceHead.Massless = true
 FaceHead.Size = Head.Size * 1.001
-
-local Mask = FaceHead:FindFirstChild("Mask")
-if Mask and Mask:IsA("Decal") then
-	Mask.Color3 = Head.Color
-	Head:GetPropertyChangedSignal("Color"):Connect(function()
-		Mask.Color3 = Head.Color
-	end)
-end
 
 local function RemoveDefaultFace(Child: Instance)
 	if Child:IsA("Decal") and Child.Name == "face" then

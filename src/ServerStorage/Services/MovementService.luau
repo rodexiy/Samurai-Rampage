@@ -13,7 +13,6 @@ local StaminaService
 local RenderService
 local AnimationService
 local BuffService
-local SkillTreeService
 local QuestService
 local StatService
 local DashSlashService
@@ -22,6 +21,7 @@ local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local TalentService
 
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local NpcRunConnections: { [Model]: { RBXScriptConnection } } = {}
 
 local NpcRunBlockers = { "Downed", "Rolling", "BeenHitted", "Attacking", "SkillLockMovement" }
@@ -153,7 +153,7 @@ function MovementService:Roll(Character: Model, Direction: string, StartCFrame: 
 	local RollingDuration = TalentConfig.GetRollProfile(
 		TalentService:Has(Character, "Long Roll"), TalentService:Has(Character, "Short Roll")
 	)
-	if Character:GetAttribute("Race") == "Raijin" and SkillTreeService:IsSkillUnlocked(Character, "Lightning Dash") then
+	if Player and RaceTraits.Get(Character).LightningDash then
 		RollingDuration = 0.3
 	end
 	DebounceService:AddDebounce(Character, "Rolling", RollingDuration)
@@ -205,7 +205,6 @@ function MovementService.KnitInit()
 	RenderService = Knit.GetService("RenderService")
 	AnimationService = Knit.GetService("AnimationService")
 	BuffService = Knit.GetService("BuffService")
-	SkillTreeService = Knit.GetService("SkillTreeService")
 	QuestService = Knit.GetService("QuestService")
 	StatService = Knit.GetService("StatService")
 	TalentService = Knit.GetService("TalentService")

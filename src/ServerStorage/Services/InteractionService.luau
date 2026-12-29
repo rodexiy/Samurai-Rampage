@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 --[[
@@ -26,6 +27,7 @@ local PickableService
 local DoorService
 local LayerService
 local CraftingService
+local RaceTraitService
 
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -60,11 +62,15 @@ local callbacks = {
 	end,
 
 	["Buy"] = function(Player: Player, Prompt: ProximityPrompt)
-		local Price = tonumber(Prompt:GetAttribute("Price"))
+		local BasePrice = tonumber(Prompt:GetAttribute("Price"))
+		local Price = BasePrice and RaceTraits.GetPrice(Player.Character, BasePrice)
 		local ItemName = Prompt:GetAttribute("Item")
 		if Price and ItemName then
 			local ItemData = ItemService:GetItemData(ItemName)
 			if not ItemData then
+				return
+			end
+			if RaceTraitService:RefusesItem(Player, ItemName) then
 				return
 			end
 			if not InventoryService:CanReceiveItem(Player, { Name = ItemName, Stack = 1 }) then
@@ -160,6 +166,7 @@ function InteractionService.Client:Interact(Player: Player, ProximityPrompt: Pro
 end
 
 function InteractionService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	DialogService = Knit.GetService("DialogService")
 	ItemService = Knit.GetService("ItemService")
 	TetsuService = Knit.GetService("TetsuService")

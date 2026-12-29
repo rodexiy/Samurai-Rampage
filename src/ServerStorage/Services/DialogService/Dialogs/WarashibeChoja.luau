@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local BackpackUpgradeService = Knit.GetService("BackpackUpgradeService")
 local DataService = Knit.GetService("DataService")
 local TrinketService = Knit.GetService("TrinketService")
@@ -33,6 +34,14 @@ local function BuildTree(_Player: Player, Merchant: Model?): { [number]: any }
 						local Data = DataService:GetData(Player)
 						local Backpack = Data and Data.Backpack
 						return Backpack ~= nil and Backpack.Tier == 2
+					end,
+				},
+				-- Others may thank a raijin with better prices; he pays everyone the same.
+				{
+					text = "Would you pay a raijin a little more?",
+					nextDialog = 7,
+					validateAnswer = function(Player: Player): boolean
+						return RaceTraits.GetApparentRace(Player.Character) == "Raijin"
 					end,
 				},
 				{ text = "Maybe later." },
@@ -76,6 +85,14 @@ local function BuildTree(_Player: Player, Merchant: Model?): { [number]: any }
 			npcName = NPCName,
 			npcText = "You can find the blueprint in chests around town.",
 			answers = { { text = "Thanks." } },
+		},
+		{
+			npcName = NPCName,
+			npcText = "Raijin or rice farmer, a trinket is worth what it is worth. I pay for the goods, not the drums.",
+			answers = {
+				{ text = "Sell all trinkets", nextDialog = RequestOffer },
+				{ text = "Maybe later." },
+			},
 		},
 	}
 end

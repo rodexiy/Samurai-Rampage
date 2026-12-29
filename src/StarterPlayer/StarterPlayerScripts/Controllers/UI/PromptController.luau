@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local PromptController = Knit.CreateController({ Name = "PromptController" })
 
@@ -182,13 +183,25 @@ function PromptController.KnitStart()
 		Billboard.Enabled = true
 	end
 
+	-- The action, with the price the player's race pays when it names one.
+	local function GetActionText(Prompt: ProximityPrompt): string
+		local Action = if Prompt.ActionText ~= "" then Prompt.ActionText else "Interact"
+		local Price = tonumber(Prompt:GetAttribute("Price"))
+		if not Price then
+			return Action
+		end
+
+		local Charged = tostring(RaceTraits.GetPrice(Player.Character, Price))
+		return (Action:gsub(`%f[%d]{Price}%f[%D]`, Charged))
+	end
+
 	local function ShowPrompt(Prompt: ProximityPrompt, Target: BasePart | Attachment)
 		local function UpdateText()
 			local DisplayName = Prompt:GetAttribute("DisplayName") or Prompt.ObjectText
 			local FallbackName = Prompt.Parent and Prompt.Parent.Name or ""
 			local ObjectName = if typeof(DisplayName) == "string" and DisplayName ~= "" then DisplayName else FallbackName
 			SetText(
-				if Prompt.ActionText ~= "" then Prompt.ActionText else "Interact",
+				GetActionText(Prompt),
 				if Prompt:GetAttribute("HideObjectName") == true then "" else ObjectName
 			)
 			DrawInput(Badge, Prompt)

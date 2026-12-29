@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local NameGenerator = require(ReplicatedStorage.Shared.Utils.NameGenerator)
 local Conversations = require(ServerStorage.Services.Services.NpcChatterService.Conversations)
 local Folk = require(ServerStorage.Services.Services.NpcChatterService.Folk)
@@ -77,6 +78,8 @@ local RecentMemory = 8
 local LineRadius = 60
 local GreetRadius = 12
 local GreetChance = 0.3
+-- How often a greeting to a race humans are wary of, or grateful to, is about that.
+local RaceGreetChance = 0.5
 local FaceSeconds = 0.2
 local MovingSpeed = 2
 local AfterEngageChatDelay = 15
@@ -542,6 +545,17 @@ local function GetGreetingCategory(Role: Role): string
 	return "Villager" .. NpcSpeechService:GetContext().Time
 end
 
+-- Some villagers and guards want nothing to do with a race humans are wary of, and thank one that helped them.
+local function TryRaceGreet(Npc: Model, Member: Member, Character: Model): boolean
+	local Traits = RaceTraits.GetApparent(Character)
+	local Attitude = if Traits.ShunnedByHumans then "Shuns" elseif Traits.ThankedByHumans then "Thanks" else nil
+	if Member.Role == "Ronin" or not Attitude or Rolls:NextNumber() > RaceGreetChance then
+		return false
+	end
+
+	return NpcSpeechService:SayLine(Npc, `{Member.Role}{Attitude}{RaceTraits.GetApparentRace(Character)}`)
+end
+
 local function TryGreet(Npc: Model, Member: Member)
 	-- Sword in hand, it has other things on its mind.
 	if Member.Partner or Member.Engaged or IsLoner(Npc) or Npc:GetAttribute("WeaponEquipped") or not IsFree(Npc)
@@ -564,6 +578,8 @@ local function TryGreet(Npc: Model, Member: Member)
 		NpcSpeechService:SayLine(Npc, Member.Role .. "GreetCold", Values)
 	elseif Known and Trust >= 40 then
 		NpcSpeechService:SayLine(Npc, Member.Role .. "GreetFriend", Values)
+	elseif TryRaceGreet(Npc, Member, Character) then
+		return
 	elseif Known and Trust >= 15 and Member.Role == "Villager" then
 		NpcSpeechService:SayLine(Npc, "VillagerGreetKnown", Values)
 	elseif not Character:GetAttribute("Bounted") then

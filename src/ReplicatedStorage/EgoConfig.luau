@@ -44,6 +44,11 @@ local EgoConfig = {
 	},
 }
 
+-- The level that makes the power ratio of an ego Multiplier times larger.
+function EgoConfig.GetPresence(Level: number, Multiplier: number): number
+	return (Level + 6) * Multiplier - 6
+end
+
 function EgoConfig.GetPressure(SourceLevel: number, TargetLevel: number, Distance: number): (number, number)
 	local Proximity = math.clamp(1 - Distance / EgoConfig.Radius, 0, 1)
 	local Ratio = (SourceLevel + 6) / (TargetLevel + 6)

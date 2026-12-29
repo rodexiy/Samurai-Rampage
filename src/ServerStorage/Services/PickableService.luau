@@ -15,6 +15,7 @@ local RenderService
 local DebounceService
 local QuestService
 local LayerService
+local RaceTraitService
 
 local PICK_ANIMATION_DURATION = 1
 local PICK_PROMPT_NAME = "PickPrompt"
@@ -43,7 +44,7 @@ local Pickables = {
 }
 
 function PickableService:Pick(Player: Player, Pickable: Model)
-	if not LayerService:CanInteract(Player, Pickable) then
+	if not LayerService:CanInteract(Player, Pickable) or RaceTraitService:RefusesItem(Player, Pickable.Name) then
 		return
 	end
 
@@ -149,6 +150,7 @@ function PickableService.KnitInit()
 end
 
 function PickableService.KnitStart()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	ItemService = Knit.GetService("ItemService")
 	InventoryService = Knit.GetService("InventoryService")
 	RenderService = Knit.GetService("RenderService")

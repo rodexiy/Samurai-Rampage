@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 local Combat = {}
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local BloodEngine = require(ReplicatedStorage.Assets.Libraries.BloodEngine)
 
 local LightningBolt = require(ReplicatedStorage.Assets.Libraries.LightningBolt)
@@ -417,13 +418,7 @@ function Combat.Roll(Data)
 		Right = CFrame.Angles(0, math.rad(90), 0),
 	}
 
-	local PlayerToRender = Players:GetPlayerFromCharacter(CharacterToRender)
-	local HasLightningDash = false
-
-	if PlayerToRender then
-		HasLightningDash = PlayerToRender.UnlockedNodes:FindFirstChild("Lightning Dash") ~= nil
-	end
-	if CharacterToRender:GetAttribute("Race") == "Raijin" and HasLightningDash then
+	if Players:GetPlayerFromCharacter(CharacterToRender) and RaceTraits.Get(CharacterToRender).LightningDash then
 		local A1 = Instance.new("Attachment")
 		A1.Parent = workspace.LightningHandler.PrimaryPart
 		A1.WorldCFrame = StartCFrame

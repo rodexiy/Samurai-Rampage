@@ -23,6 +23,8 @@ type Performance = {
 	-- Only the hands of someone talking: any gesture takes its place.
 	Talking: boolean,
 	Leaving: boolean,
+	-- The player has to do it: moving doesn't get them out of it.
+	Compelled: boolean,
 	Connections: { RBXScriptConnection },
 	-- Parts of the player's own body that don't collide during the emote.
 	Sunk: { BasePart },
@@ -47,6 +49,10 @@ local NPC_BLOCKING_ATTRIBUTES: { [string]: boolean } = { WeaponEquipped = true, 
 local SILENT_TONES: { [string]: boolean } = { Scared = true, Shout = true }
 -- How long the hands go on once the line is written.
 local TALK_TAIL_SECONDS = 0.6
+-- A bow the player has to return never holds them longer than this.
+local RETURN_BOW_SECONDS = 4
+
+local EmoteService
 
 local Player = Players.LocalPlayer
 local Animations = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Animations")
@@ -144,7 +150,7 @@ local function Watch()
 	for Character, Performance in Performances do
 		if not Character:IsDescendantOf(workspace) then
 			Finish(Character, Performance)
-		elseif IsMoving(Character, Performance.Humanoid) then
+		elseif not Performance.Compelled and IsMoving(Character, Performance.Humanoid) then
 			Leave(Character, Performance)
 		end
 	end
@@ -173,6 +179,7 @@ local function Create(Emote: Instance, Humanoid: Humanoid, Animator: Animator): 
 			Main = Main,
 			Talking = Talking,
 			Leaving = false,
+			Compelled = false,
 			Connections = {},
 			Sunk = {},
 		}
@@ -191,15 +198,17 @@ local function Create(Emote: Instance, Humanoid: Humanoid, Animator: Animator): 
 		Loop = Load(Animator, Loop, Enum.AnimationPriority.Action2, true),
 		Talking = false,
 		Leaving = false,
+		Compelled = false,
 		Connections = {},
 		Sunk = {},
 	}
 end
 
-local function Perform(Character: Model, Emote: Instance?, HoldSeconds: number?): boolean
+local function Perform(Character: Model, Emote: Instance?, HoldSeconds: number?, Compelled: boolean?): boolean
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
-	if not Emote or not Humanoid or not Animator or IsBusy(Character) or IsMoving(Character, Humanoid) then
+	if not Emote or not Humanoid or not Animator or IsBusy(Character)
+		or (not Compelled and IsMoving(Character, Humanoid)) then
 		return false
 	end
 
@@ -207,6 +216,7 @@ local function Perform(Character: Model, Emote: Instance?, HoldSeconds: number?)
 	if not Performance then
 		return false
 	end
+	Performance.Compelled = Compelled == true
 	local Previous = Performances[Character]
 	if Previous then
 		Finish(Character, Previous)
@@ -227,6 +237,8 @@ local function Perform(Character: Model, Emote: Instance?, HoldSeconds: number?)
 	SinkOwnBody(Character, Performance)
 	if Performance.Loop then
 		Performance.Loop:Play(FADE_TIME)
+	end
+	if Performance.Loop or Performance.Compelled then
 		SetRooted(Character, true)
 	end
 	Performance.Main:Play(FADE_TIME)
@@ -261,6 +273,20 @@ local function OnGesture(Character: Model?, Name: string)
 	Perform(Character, Emotes:FindFirstChild(Name), HOLD_SECONDS[Name])
 end
 
+-- Someone bowed to the player's race, which always bows back (EmoteService).
+local function OnReturnBow(Name: string, Toward: Model?)
+	local Character = Player.Character
+	local Root = Character and Character.PrimaryPart
+	if not Character or not Root or not Perform(Character, Emotes:FindFirstChild(Name), RETURN_BOW_SECONDS, true) then
+		return
+	end
+
+	local Offset = if Toward then (Toward:GetPivot().Position - Root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+	if Offset.Magnitude > 0.05 then
+		Root.CFrame = CFrame.lookAlong(Root.Position, Offset)
+	end
+end
+
 -- An NPC moves its hands for as long as its line takes to be written, unless it is doing something else.
 local function OnSpeak(Npc: Model?, Text: string, Tone: string?)
 	if not Npc or Players:GetPlayerFromCharacter(Npc) or (Tone and SILENT_TONES[Tone]) then
@@ -293,8 +319,8 @@ function EmoteController:Play(Name: string)
 	local Current = Performances[Character]
 	if Current and Current.Loop and Current.Name == Name then
 		Leave(Character, Current)
-	elseif self:CanPlay() then
-		Perform(Character, Emotes:FindFirstChild(Name))
+	elseif self:CanPlay() and Perform(Character, Emotes:FindFirstChild(Name)) then
+		EmoteService.Performed:Fire(Name)
 	end
 end
 
@@ -303,10 +329,13 @@ function EmoteController.KnitStart()
 	NpcSpeechService.Gesture:Connect(OnGesture)
 	NpcSpeechService.Speak:Connect(OnSpeak)
 
+	EmoteService = Knit.GetService("EmoteService")
+	EmoteService.ReturnBow:Connect(OnReturnBow)
+
 	UserInputService.JumpRequest:Connect(function()
 		local Character = Player.Character
 		local Performance = Character and Performances[Character]
-		if Character and Performance then
+		if Character and Performance and not Performance.Compelled then
 			Leave(Character, Performance)
 		end
 	end)

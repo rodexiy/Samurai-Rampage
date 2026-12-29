@@ -119,7 +119,7 @@ function Fireball.Throw(Character: Model, Data: { RootCFrame: CFrame, GroundFire
 	}
 
 	local function EnemyHitted(Enemy: Model)
-		local RealDamage = DamageService:CalculateDamage(Character, Enemy, BaseDamage, { "Artifact" })
+		local RealDamage = DamageService:CalculateDamage(Character, Enemy, BaseDamage, { "Artifact", "Fire" })
 		DamageService:DealDamage(Enemy, RealDamage, Character)
 		BuffService:AddBuff(Enemy, "Burn", "Burn", 1, 5, "%")
 	end

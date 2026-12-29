@@ -27,8 +27,10 @@ local PartyService
 local DashSlashService
 local LayerService
 local CombatTurnService
+local RaceTraitService
 
 local CLASH_WINDOW = 0.05
+local SHOCK_EFFECT_SECONDS = 0.6
 
 type PendingMeleeHit = {
 	ContactTime: number,
@@ -87,8 +89,14 @@ function HitService:IsGuardedFrom(Attacker: Model, Character: Model): boolean
 	return self:IsInFront(Attacker, Character) or CombatTurnService:IsGuardFacing(Character, Attacker)
 end
 
+-- A race with a shell takes no blow from behind, as if it were always guarding there.
+function HitService:IsShieldedFrom(Attacker: Model, Character: Model): boolean
+	return RaceTraitService:GuardsBack(Character) and not self:IsInFront(Attacker, Character)
+end
+
 local function CanLandMeleeHit(Character: Model, Attacker: Model): boolean
-	if not CanClash(Character) or not DamageService:CanDamage(Character, Attacker) or Character:GetAttribute("RollIFrame") then
+	if not CanClash(Character) or not DamageService:CanDamage(Character, Attacker) or Character:GetAttribute("RollIFrame")
+		or HitService:IsShieldedFrom(Attacker, Character) then
 		return false
 	end
 
@@ -153,11 +161,22 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 		InCombatService:SetInCombat(Character, true, Attacker)
 	end
 
+	local ShockDamage, ShockStun
+	if Data.By == "Weapon" then
+		ShockDamage, ShockStun =
+			RaceTraitService:TryShock(Character, Attacker, Damage, Data.Action == "StrongAttack")
+	end
+	if ShockDamage then
+		Damage += ShockDamage
+		BuffService:AddBuff(Character, "Electrified", "Electrified", 0, SHOCK_EFFECT_SECONDS, "int")
+	end
+
 	if not Data.NoStun then
 		SkillService:TryCancelSkillData(Character)
 		-- Villagers (HitStunSeconds) stagger briefly and run; fighters reel for a full second.
 		if CombatTurnService:CanStun(Character, Attacker) then
-			DebounceService:AddDebounce(Character, "BeenHitted", Character:GetAttribute("HitStunSeconds") or 1)
+			local StunSeconds = (Character:GetAttribute("HitStunSeconds") or 1) + (ShockStun or 0)
+			DebounceService:AddDebounce(Character, "BeenHitted", StunSeconds)
 		end
 		Character:SetAttribute("Blocking", false)
 		AnimationService:StopAnimationFind(Character, "Block")
@@ -240,10 +259,12 @@ function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number,
 
 	local CanDeflect = Character:GetAttribute("DeflectTime")
 		or (Data.IsFirearm == true and PostureService:CanAutoParryShot(Character))
+	local IsBlocked = (Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character))
+		or (not Character:GetAttribute("RollIFrame") and HitService:IsShieldedFrom(Attacker, Character))
 	local Result
 	if CanDeflect and HitService:IsGuardedFrom(Attacker, Character) then
 		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
-	elseif Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character) then
+	elseif IsBlocked then
 		Result = PostureService:Blocked(Character, Attacker, Damage, Data)
 	elseif Character:GetAttribute("RollIFrame") then
 		Result = PostureService:Dodged(Character, Attacker)
@@ -270,6 +291,10 @@ function HitService:MeleeHit(
 	if Attacker:GetAttribute("CounterLocked") then
 		Publish(nil)
 		return
+	end
+
+	if Data.Action == "StrongAttack" then
+		Damage *= RaceTraitService:GetStrongAttackMultiplier(Attacker)
 	end
 
 	local function ResolveNormally()
@@ -370,6 +395,7 @@ function HitService:DeflectOnly(Character: Model, Attacker: Model, Damage: numbe
 end
 
 function HitService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	PostureService = Knit.GetService("PostureService")
 	DebounceService = Knit.GetService("DebounceService")
 	DamageService = Knit.GetService("DamageService")

@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BowConfig = require(ReplicatedStorage.Shared.BowConfig)
 local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local Shared = {}
 
@@ -46,7 +47,8 @@ function Shared:GetRunSpeed(Character: Model): number
 	local Health = Character:GetAttribute("Health")
 	local MaxHealth = Character:GetAttribute("MaxHealth")
 	if not Character:GetAttribute("IsAI") and typeof(Health) == "number" and typeof(MaxHealth) == "number"
-		and MaxHealth > 0 and Health < MaxHealth * LOW_HEALTH_RUN_THRESHOLD then
+		and MaxHealth > 0 and Health < MaxHealth * LOW_HEALTH_RUN_THRESHOLD
+		and not RaceTraits.Get(Character).FightsToDeath then
 		Speed *= LOW_HEALTH_RUN_MULTIPLIER
 	end
 
@@ -84,6 +86,8 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 		end
 
 		Speed *= Character:GetAttribute("FearWalkSpeedMultiplier") or 1
+		Speed *= Character:GetAttribute("DaySpeedMultiplier") or 1
+		Speed *= Character:GetAttribute("StormSpeedMultiplier") or 1
 
 		if Character:GetAttribute("IsAI") or Character:GetAttribute("NpcCanRun") ~= nil then
 			humanoid.WalkSpeed = Speed

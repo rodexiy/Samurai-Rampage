@@ -5,6 +5,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local Config = require(ServerStorage.Services.Services.AIService.Configs.YagyuTraining)
 
@@ -554,6 +555,11 @@ local function PrepareDuel(Fight: Fight, Fighter: Model, Humanoid: Humanoid, Med
 	Fight.Phase = "Waiting"
 end
 
+-- What Yagyu charges the player for his lessons.
+function YagyuTrainingService:GetTuition(Player: Player): number
+	return RaceTraits.GetServicePrice(Player.Character, Tuition)
+end
+
 function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson: number)
 	local Character, Progress = Player.Character, GetProgress(Player)
 	if not Progress or Progress.RewardPending or Progress.Completed + 1 ~= Lesson or not Lessons[Lesson] or Fights[Player] then
@@ -563,8 +569,8 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		AlertService:AlertPlayer(Player, "You cannot start Yagyu's lesson right now.", "Error")
 		return
 	end
-	if not Progress.Paid and not TetsuService:HaveTetsu(Player, Tuition) then
-		AlertService:AlertPlayer(Player, "You need 1200 Tetsu to train with Yagyu.", "Error")
+	if not Progress.Paid and not TetsuService:HaveTetsu(Player, self:GetTuition(Player)) then
+		AlertService:AlertPlayer(Player, "You need " .. self:GetTuition(Player) .. " Tetsu to train with Yagyu.", "Error")
 		return
 	end
 	local MeditationStop = NpcRoutineService:GetActivityStop(Teacher, "Meditating")
@@ -610,8 +616,8 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		}
 		assert(LayerService:SetLayer(Player, Fight.Layer))
 		if not Progress.Paid then
-			if not TetsuService:RemoveTetsu(Player, Tuition) then
-				AlertService:AlertPlayer(Player, "You need 1200 Tetsu to train with Yagyu.", "Error")
+			if not TetsuService:RemoveTetsu(Player, self:GetTuition(Player)) then
+				AlertService:AlertPlayer(Player, "You need " .. self:GetTuition(Player) .. " Tetsu to train with Yagyu.", "Error")
 				return
 			end
 			Progress.Paid = true

@@ -235,7 +235,7 @@ local function ReactBystanders(Player: Player, Character: Model, Skip: { [Model]
 end
 
 local function OnEgo(Player: Player, Character: Model)
-	local PlayerLevel = EgoService:GetLevel(Character)
+	local PlayerLevel = EgoService:GetPresence(Character)
 	local Skip: { [Model]: boolean } = {}
 	local Yagyu = ReactYagyu(Player, Character)
 	if Yagyu then

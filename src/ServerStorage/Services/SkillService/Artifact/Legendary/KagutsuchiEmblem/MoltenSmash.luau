@@ -88,7 +88,7 @@ function MoltenSmash.Stomp(Character: Model, Data: { RootCFrame: CFrame, Layer: 
 			{ Size = size, CFrame = ImpactFrame, Frames = 20, DontWeld = true, Layer = Data.Layer },
 			function(Enemy)
 				task.delay(LagCompensationService:GetCompensation(Enemy), function()
-					local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact" })
+					local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact", "Fire" })
 					local Context = HitService:DodgeOnly(Enemy, Character, Damage, { Type = "Skill" })
 
 					if Context == "Hit" then

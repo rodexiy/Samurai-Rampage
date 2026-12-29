@@ -159,7 +159,7 @@ function LightningStrike.Strike(Character: Model, Data: { RootCFrame: CFrame, La
 			Layer = Data.Layer,
 		}, function(Enemy: Model)
 			task.delay(LagCompensationService:GetCompensation(Enemy), function()
-				local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact" })
+				local Damage = DamageService:CalculateDamage(Character, Enemy, 15, { "Artifact", "Electric" })
 				HitService:NormalHit(Enemy, Character, Damage, { By = "Skill", DontApplyForce = true })
 			end)
 		end)

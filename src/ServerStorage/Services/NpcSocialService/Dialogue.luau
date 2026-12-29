@@ -156,6 +156,8 @@ export type Option = {
 	-- Coin the NPC pays the player; coin the player must have and hands over; an item the NPC gives.
 	Pay: number?,
 	Spend: number?,
+	-- Spend buys something from the NPC, so it costs what RaceTraits says; a gift or a bribe does not.
+	Purchase: boolean?,
 	Give: { Item: string, Count: number }?,
 }
 

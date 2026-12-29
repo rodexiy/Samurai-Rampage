@@ -13,7 +13,6 @@ local PostureService
 local AnimationController
 local DeviceController
 local KeybindController
-local SkillTreeController
 local CameraController
 
 type BlockState = {
@@ -165,8 +164,7 @@ local function TrackCharacter(Character: Model)
 		end
 		if ((Attribute == "Died" or Attribute == "PostureBreak" or Attribute == "Ragdoll" or Attribute == "RealmEditing"
 			or Attribute == "EgoCutscene" or Attribute == "InWater") and Character:GetAttribute(Attribute))
-			or (Attribute == "Rolling" and Character:GetAttribute("Rolling") and (Character:GetAttribute("Race") ~= "Raijin"
-				or SkillTreeController:IsSkillUnlocked("Lightning Dash"))) then
+			or (Attribute == "Rolling" and Character:GetAttribute("Rolling")) then
 			Release()
 		end
 
@@ -190,7 +188,6 @@ function BlockController.KnitStart()
 	DeviceController = Knit.GetController("DeviceController")
 	KeybindController = Knit.GetController("KeybindController")
 	DeviceController:RegisterAction("Block", "Block", UDim2.fromScale(0.875, 0.425))
-	SkillTreeController = Knit.GetController("SkillTreeController")
 	CameraController = Knit.GetController("CameraController")
 
 	PostureService.BlockResult:Connect(function(Character: Model, Sequence: number, Blocking: boolean)

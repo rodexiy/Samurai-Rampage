@@ -59,7 +59,7 @@ function FireSlash.Release(Attacker: Model, Data: { any })
 		}, function(Enemy: Model)
 			task.delay(LagCompensationService:GetCompensation(Enemy), function()
 				task.defer(function()
-					local Damage = DamageService:CalculateDamage(Attacker, Enemy, 15, { "Artifact" })
+					local Damage = DamageService:CalculateDamage(Attacker, Enemy, 15, { "Artifact", "Fire" })
 					local Context = HitService:NormalHit(Enemy, Attacker, Damage, { By = "Weapon", Ranged = true })
 
 					if Context == "Hit" then

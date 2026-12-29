@@ -1,6 +1,15 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local TetsuService = Knit.GetService("TetsuService")
 local DataService = Knit.GetService("DataService")
+
+local SOUP_PRICE = 25
+
+local function GetSoupPrice(Player: Player): number
+	return RaceTraits.GetServicePrice(Player.Character, SOUP_PRICE)
+end
 
 local Kwon = {
 	Normal = {
@@ -86,7 +95,9 @@ local Kwon = {
 			npcText = "(Laughs) Yeah, maybe.",
 			answers = {
 				{
-					text = "*Pay a soup for Kwon [25 Tetsu]*",
+					customText = function(Player: Player): string
+						return "*Pay a soup for Kwon [" .. GetSoupPrice(Player) .. " Tetsu]*"
+					end,
 
 					validateAnswer = function(Player)
 						local PlayerData = DataService:GetData(Player)
@@ -97,7 +108,7 @@ local Kwon = {
 						end
 
 						local Tetsu = TetsuService:GetTetsu(Player)
-						if Tetsu >= 25 then
+						if Tetsu >= GetSoupPrice(Player) then
 							return true
 						end
 						return false
@@ -107,9 +118,9 @@ local Kwon = {
 						local PlayerData = DataService:GetData(Player)
 
 						local Tetsu = TetsuService:GetTetsu(Player)
-						if Tetsu >= 25 then
+						if Tetsu >= GetSoupPrice(Player) then
 							PlayerData.NPCs.PaidSoupForKwon = true
-							TetsuService:RemoveTetsu(Player, 25)
+							TetsuService:RemoveTetsu(Player, GetSoupPrice(Player))
 							return true
 						end
 

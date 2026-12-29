@@ -11,6 +11,8 @@ local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
 local OutfitConfig = require(ReplicatedStorage.Shared.OutfitConfig)
 local Equipables = ReplicatedStorage.Assets.Equipables
 
+local RaceController
+
 local EquipmentTypes = {
 	"Head",
 	"Face",
@@ -320,6 +322,8 @@ function EquipmentController:LoadEquipments(Character: Model, ChangedType: strin
 	for _, Type in ReloadTypes do
 		LoadEquipmentSlot(Character, Type, Models[Type], Replacements)
 	end
+
+	RaceController:UpdateCoveredParts(Character)
 end
 
 function EquipmentController:LoadEquipment(Character: Model, Type: string)
@@ -387,6 +391,12 @@ function EquipmentController:UnbindCharacter(Character: Model)
 	for _, Type in EquipmentTypes do
 		self:UnloadEquipment(Character, Type)
 	end
+
+	RaceController:UpdateCoveredParts(Character)
+end
+
+function EquipmentController.KnitInit()
+	RaceController = Knit.GetController("RaceController")
 end
 
 return EquipmentController

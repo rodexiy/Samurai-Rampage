@@ -34,6 +34,8 @@ local LayerService
 local InventoryStackService
 local FirstMission
 
+local RaceTraitService
+
 local DeepCopy = require(ReplicatedStorage.Shared.Utils.DeepCopy)
 local InventoryGrid = require(ReplicatedStorage.Shared.Utils.InventoryGrid)
 local InventoryEquipmentSlots = require(ReplicatedStorage.Shared.Utils.InventoryEquipmentSlots)
@@ -162,10 +164,14 @@ function InventoryService:GetRawPlayerItemByName(Player: Player, ItemName: strin
 end
 
 function InventoryService:CanReceiveItem(Player: Player, Item: ItemData): boolean
-	return InventoryGridService:CanAdd(Player, Item)
+	return RaceTraitService:CanHoldItem(Player, Item.Name) and InventoryGridService:CanAdd(Player, Item)
 end
 
 function InventoryService:GiveItemToPlayer(Player: Player, Item: { any }): (number, string?)
+	if RaceTraitService:RefusesItem(Player, Item.Name) then
+		return 0, nil
+	end
+
 	local PlayerData = InventoryStackService:GetData(Player)
 	local Layout = InventoryGridService:GetLayout(Player)
 	local AmountToAdd, Updates, NewItems, Positions = InventoryStackService:PlanAdd(PlayerData, Item, Layout)
@@ -291,6 +297,10 @@ function InventoryService:EquipToHotbar(Player: Player, ItemName: string, Index:
 
 	if not OwnedItem or (OwnedItem.Stack and OwnedItem.Stack <= 0) then
 		return false, "You do not own this item."
+	end
+
+	if RaceTraitService:RefusesItem(Player, OwnedItem.Name) then
+		return false, "Your race cannot hold this item."
 	end
 
 	if ItemData.Class == "Skill" then
@@ -708,6 +718,11 @@ function InventoryService:EquipEquipmentSlot(Player: Player, SlotName: string, I
 		return false, "You cannot change equipment right now."
 	end
 
+	local Item = self:GetRawPlayerStack(Player, ItemName)
+	if Item and RaceTraitService:RefusesItem(Player, Item.Name) then
+		return false, "Your race cannot hold this item."
+	end
+
 	local Success, Reason = InventoryGridService:SetEquipment(Player, SlotName, ItemName)
 	if not Success then
 		AlertService:AlertPlayer(Player, Reason, "Warn")
@@ -716,7 +731,6 @@ function InventoryService:EquipEquipmentSlot(Player: Player, SlotName: string, I
 
 	local Character = Player.Character
 	if Character then
-		local Item = self:GetRawPlayerStack(Player, ItemName)
 		EquipmentService:LoadEquipment(Character, SlotName, Item.Name)
 		ValuesService:UpdateEquipableValues(Character)
 	end
@@ -987,6 +1001,7 @@ function InventoryService.Client:GetInventory(Player: Player): ({ ItemData }, It
 end
 
 function InventoryService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	DataService = Knit.GetService("DataService")
 	ToolService = Knit.GetService("ToolService")
 	WeaponService = Knit.GetService("WeaponService")

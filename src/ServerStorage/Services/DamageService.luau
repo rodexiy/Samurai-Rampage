@@ -24,6 +24,8 @@ local LayerService
 local QuestService
 local FirstMission
 local YagyuTrainingService
+local RaceTraitService
+local ExecutionService
 
 function DamageService:ObserveDamage(Callback: (Model, Model?, number) -> ()): RBXScriptConnection
 	local Event = DamageApplied or Instance.new("BindableEvent")
@@ -121,6 +123,12 @@ function DamageService:CalculateDamage(
 	end
 
 	local FinalDamage = math.max(0, BaseDamage + ((BaseDamage * TotalStrength) - (BaseDamage * TotalResistance)))
+	if Enemy and table.find(Multipliers, "Fire") then
+		FinalDamage *= RaceTraitService:GetFireDamageMultiplier(Enemy)
+	end
+	if Enemy and table.find(Multipliers, "Electric") then
+		FinalDamage *= RaceTraitService:GetElectricDamageMultiplier(Enemy)
+	end
 
 	return FinalDamage
 end
@@ -171,6 +179,9 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 	local OutgoingMultiplier = Attacker and Attacker:GetAttribute("OutgoingDamageMultiplier")
 	if typeof(OutgoingMultiplier) == "number" then
 		Amount *= OutgoingMultiplier
+	end
+	if Attacker then
+		Amount *= RaceTraitService:GetOutgoingDamageMultiplier(Attacker, Character)
 	end
 
 	local AttackerPlayer = Attacker and Players:GetPlayerFromCharacter(Attacker)
@@ -241,7 +252,14 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 				return
 			end
 		end
-		Character:SetAttribute("Downed", true)
+
+		if not RaceTraitService:FightsToDeath(Character, Attacker) then
+			Character:SetAttribute("Downed", true)
+		elseif Attacker and Attacker ~= Character then
+			ExecutionService:Kill(Attacker, Character)
+		else
+			Character:SetAttribute("Died", true)
+		end
 	end
 end
 function DamageService.Client:FallDamage(Player: Player, Velocity: number)
@@ -257,6 +275,8 @@ function DamageService.Client:FallDamage(Player: Player, Velocity: number)
 end
 
 function DamageService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
+	ExecutionService = Knit.GetService("ExecutionService")
 	PartyService = Knit.GetService("PartyService")
 	EquipmentService = Knit.GetService("EquipmentService")
 	ItemService = Knit.GetService("ItemService")

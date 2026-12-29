@@ -11,6 +11,7 @@ local SkillService
 local DataService
 
 local Races = require(game.ReplicatedStorage.Shared.Index.Races)
+local RaceTattoos = require(game.ReplicatedStorage.Shared.Utils.RaceTattoos)
 local RaceAssets = game.ReplicatedStorage.Assets.Races
 
 function RaceService:GetRaceModel(Character: Model)
@@ -31,8 +32,30 @@ end
 function RaceService:LoadRaceAssets(Character: Model)
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if Player then
+		self:LoadTattoos(Player, Character)
 		SkillService:LoadSkills(Player)
 	end
+end
+
+function RaceService:RollTattoos(Player: Player)
+	local PlayerData = DataService:GetData(Player)
+	PlayerData.RaceTattoos = { Race = PlayerData.Race, Names = RaceTattoos.Roll(PlayerData.Race) }
+
+	if Player.Character then
+		Player.Character:SetAttribute(RaceTattoos.Attribute, PlayerData.RaceTattoos.Names)
+	end
+end
+
+-- Gives the character its saved tattoos, rolling them the first time it has the race.
+function RaceService:LoadTattoos(Player: Player, Character: Model)
+	local PlayerData = DataService:GetData(Player)
+	local Saved = PlayerData.RaceTattoos
+	if not Saved or Saved.Race ~= PlayerData.Race then
+		self:RollTattoos(Player)
+		Saved = PlayerData.RaceTattoos
+	end
+
+	Character:SetAttribute(RaceTattoos.Attribute, Saved.Names)
 end
 
 function RaceService:RollRandomRace(Player: Player)
@@ -40,6 +63,7 @@ function RaceService:RollRandomRace(Player: Player)
 
 	DataService:GetData(Player).Race = Race
 	RaceService:RollRandomVariant(Player)
+	RaceService:RollTattoos(Player)
 
 	local Character = Player.Character
 	if Character then

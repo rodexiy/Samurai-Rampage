@@ -24,6 +24,7 @@ type Animation = {
 	BlinkTask: thread?,
 	LookTask: thread?,
 	Eyes: { Eye },
+	MaskConnections: { RBXScriptConnection },
 }
 
 local Animations: { [Instance]: Animation } = {}
@@ -48,13 +49,49 @@ local function TweenEyes(Eyes: { Eye }, Gaze: number, Scale: number, Motion: Twe
 	end
 end
 
+-- Race and disguise body colors only exist on the client, so the face mask has to follow the head color here.
+local function BindMaskColor(FaceHead: BasePart, State: Animation)
+	local Mask = WaitForLayer(FaceHead, "Mask")
+	local Weld = FaceHead:WaitForChild("FaceHeadWeld", 5) :: WeldConstraint?
+	if not Mask or not Weld or Animations[FaceHead] ~= State then
+		return
+	end
+
+	local HeadConnection: RBXScriptConnection? = nil
+
+	local function BindHead()
+		if HeadConnection then
+			HeadConnection:Disconnect()
+			HeadConnection = nil
+		end
+
+		local Head = Weld.Part0
+		if not Head then
+			return
+		end
+
+		local function UpdateColor()
+			Mask.Color3 = Head.Color
+		end
+
+		HeadConnection = Head:GetPropertyChangedSignal("Color"):Connect(UpdateColor)
+		table.insert(State.MaskConnections, HeadConnection)
+		UpdateColor()
+	end
+
+	table.insert(State.MaskConnections, Weld:GetPropertyChangedSignal("Part0"):Connect(BindHead))
+	BindHead()
+end
+
 local function StartBlinking(FaceHead: Instance)
 	if not FaceHead:IsA("BasePart") or Animations[FaceHead] then
 		return
 	end
 
-	local State: Animation = { Eyes = {} }
+	local State: Animation = { Eyes = {}, MaskConnections = {} }
 	Animations[FaceHead] = State
+	task.spawn(BindMaskColor, FaceHead, State)
+
 	State.BlinkTask = task.defer(function()
 		local Blinking = WaitForLayer(FaceHead, "Blinking")
 		local Face = WaitForLayer(FaceHead, "Face")
@@ -147,6 +184,9 @@ local function StopBlinking(FaceHead: Instance)
 		if Eye.Tween then
 			Eye.Tween:Cancel()
 		end
+	end
+	for _, Connection in State.MaskConnections do
+		Connection:Disconnect()
 	end
 end
 

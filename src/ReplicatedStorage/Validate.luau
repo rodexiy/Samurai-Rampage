@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local KickConfig = require(ReplicatedStorage.Shared.KickConfig)
 local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 local GeneralCantAttributes = {
@@ -161,7 +162,7 @@ function Validate:CanRoll(Character: Model)
 			"Vaulting",
 			"WallRunning",
 		})
-		and (Character:GetAttribute("Race") == "Raijin" or not Character:GetAttribute("Blocking"))
+		and (RaceTraits.Get(Character).LightningDash or not Character:GetAttribute("Blocking"))
 		and Character:GetAttribute("Stamina") >= (if Character:GetAttribute("TalentMobileResponse")
 			and (Character:GetAttribute("TalentResponseRollUntil") or 0) > workspace:GetServerTimeNow() then 3 else 5)
 		and IsSkillStateValid(Character)

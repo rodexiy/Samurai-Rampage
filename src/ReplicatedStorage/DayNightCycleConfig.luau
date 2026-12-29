@@ -18,6 +18,10 @@ local function GetCycleSeconds(Minutes: number): number
 	return DayNightCycleConfig.DayDuration + (MinutesFromDawn - DayMinutes) / NightMinutes * DayNightCycleConfig.NightDuration
 end
 
+function DayNightCycleConfig.IsDay(Minutes: number): boolean
+	return Minutes >= DayNightCycleConfig.DayStartMinutes and Minutes < DayNightCycleConfig.NightStartMinutes
+end
+
 function DayNightCycleConfig.GetSecondsUntil(CurrentMinutes: number, TargetMinutes: number): number
 	local CycleDuration = DayNightCycleConfig.DayDuration + DayNightCycleConfig.NightDuration
 	return (GetCycleSeconds(TargetMinutes) - GetCycleSeconds(CurrentMinutes)) % CycleDuration

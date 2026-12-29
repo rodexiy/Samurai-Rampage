@@ -108,7 +108,7 @@ function ThunderWrath.Strike(Character: Model, Data: ChargeData)
 					return
 				end
 
-				local Damage = DamageService:CalculateDamage(Character, Enemy, 10, { "Artifact" })
+				local Damage = DamageService:CalculateDamage(Character, Enemy, 10, { "Artifact", "Electric" })
 				HitService:NormalHit(Enemy, Character, Damage, { By = "Skill", DontApplyForce = true, Ranged = true })
 				BuffService:AddBuff(Enemy, "Electrified", "Electrified", 0, 0.5, "int")
 			end)

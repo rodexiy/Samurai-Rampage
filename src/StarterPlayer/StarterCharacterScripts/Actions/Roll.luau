@@ -8,6 +8,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local DashSlashConfig = require(ReplicatedStorage.Shared.DashSlashConfig)
 local Validate = require(ReplicatedStorage.Shared.Validate)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local TeleportCharacter = require(ReplicatedStorage.Shared.Utils.TeleportCharacter)
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local RollDirection = require(ReplicatedStorage.Shared.Utils.RollDirection)
@@ -286,8 +287,7 @@ local function StartRoll(WithDashSlash: boolean?)
 		Character:SetAttribute("RollClientDebounce", false)
 	end)
 	local StartFrame = Character:GetPivot()
-	local HasLightningDash = Character:GetAttribute("Race") == "Raijin"
-		and SkillTreeController:IsSkillUnlocked("Lightning Dash")
+	local HasLightningDash = RaceTraits.Get(Character).LightningDash
 	MovementService.RollInput:Fire("Roll", Character, State.Id, Direction, StartFrame)
 	if WithDashSlash then
 		Roll.TryDashSlash()

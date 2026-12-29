@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local EgoConfig = require(ReplicatedStorage.Shared.EgoConfig)
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local EgoService = Knit.CreateService({
 	Name = "EgoService",
@@ -106,6 +107,11 @@ function EgoService:GetLevel(Character: Model): number
 	end
 
 	return Level
+end
+
+-- The level the character's ego seems to have. Some races loom larger than others of their level.
+function EgoService:GetPresence(Character: Model): number
+	return EgoConfig.GetPresence(self:GetLevel(Character), RaceTraits.Get(Character).PresenceMultiplier or 1)
 end
 
 -- Callback(Player, Character) runs each time a player's ego flares up (NpcIntimidationService).
@@ -277,7 +283,7 @@ function EgoService:Step(DeltaTime: number)
 		if not Root then
 			continue
 		end
-		local SourceLevel = self:GetLevel(Character)
+		local SourceLevel = self:GetPresence(Character)
 		local Seen: { [Model]: boolean } = {}
 		local Params = OverlapParams.new()
 		Params.FilterType = Enum.RaycastFilterType.Exclude
@@ -298,7 +304,7 @@ function EgoService:Step(DeltaTime: number)
 				continue
 			end
 			local Distance = (TargetRoot.Position - Root.Position).Magnitude
-			local TargetLevel = Levels[Target] or self:GetLevel(Target)
+			local TargetLevel = Levels[Target] or self:GetPresence(Target)
 			Levels[Target] = TargetLevel
 			local Pressure, Gain = EgoConfig.GetPressure(SourceLevel, TargetLevel, Distance)
 			local Previous = Exposures[Target]

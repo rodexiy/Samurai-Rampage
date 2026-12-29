@@ -43,6 +43,7 @@ local CarryService
 local HorseService
 local HungerService
 local LayerService
+local RaceTraitService
 
 local CachedParts = {}
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
@@ -849,9 +850,16 @@ function CharacterService:BindRegeneration(Character: Model)
 				end
 			end
 
+			-- Regen of races that heal in water, even in a fight
+			local WaterRegen = if Downed then 0 else RaceTraitService:GetWaterRegeneration(Character, MaxHealth)
+			local HealthNow = Character:GetAttribute("Health") or MaxHealth
+			if WaterRegen > 0 and HealthNow > 0 and HealthNow < MaxHealth then
+				Character:SetAttribute("Health", math.min(HealthNow + WaterRegen, MaxHealth))
+			end
+
 			-- Burn damage
 			if BurnDamage > 0 then
-				DamageService:DealDamage(Character, BurnDamage)
+				DamageService:DealDamage(Character, BurnDamage * RaceTraitService:GetFireDamageMultiplier(Character))
 			end
 
 			-- Stamina regen
@@ -886,6 +894,7 @@ function CharacterService:BindRegeneration(Character: Model)
 end
 
 function CharacterService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	PhysicsService:RegisterCollisionGroup("ForceField")
 	PhysicsService:RegisterCollisionGroup("Entity")
 	PhysicsService:RegisterCollisionGroup("BigEntity")

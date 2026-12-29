@@ -1,4 +1,7 @@
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local DataService = Knit.GetService("DataService")
 local Players = game:GetService("Players")
 local TetsuService = Knit.GetService("TetsuService")
@@ -6,7 +9,12 @@ local RenderService = Knit.GetService("RenderService")
 local AlertService = Knit.GetService("AlertService")
 local SkillTreeService = Knit.GetService("SkillTreeService")
 
+local LESSON_PRICE = 5000
 local LearningThreads = {}
+
+local function GetPrice(Player: Player): number
+	return RaceTraits.GetServicePrice(Player.Character, LESSON_PRICE)
+end
 
 local FinishPosition = game.ReplicatedStorage.Assets.Quests.WallRun.Target.Position
 
@@ -14,7 +22,9 @@ local WallRunTrainer = {
 	Normal = {
 		[1] = {
 			npcName = "WallRunTrainer",
-			npcText = "Want to run on walls? I can teach you! I just want 5000 Tetsu once you learn.",
+			customText = function(Player: Player): string
+				return "Want to run on walls? I can teach you! I just want " .. GetPrice(Player) .. " Tetsu once you learn."
+			end,
 			answers = {
 				[1] = {
 					text = "Deal.",
@@ -27,7 +37,7 @@ local WallRunTrainer = {
 						end
 
 						local function Learned()
-							if TetsuService:RemoveTetsu(player, 5000) then
+							if TetsuService:RemoveTetsu(player, GetPrice(player)) then
 								SkillTreeService:LearnOtherSkill(player, "WallRun")
 								AlertService:AlertPlayer(player, "You learned the skill of wallrunning!", "Success")
 								RenderService:RenderForPlayer(player, "WallRunTrainer", "ExitQuest")
@@ -54,7 +64,7 @@ local WallRunTrainer = {
 						end)
 					end,
 					validateAnswer = function(Player)
-						return TetsuService:HaveTetsu(Player, 5000)
+						return TetsuService:HaveTetsu(Player, GetPrice(Player))
 					end,
 					nextDialog = 2,
 				},

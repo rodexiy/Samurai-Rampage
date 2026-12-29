@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local RaceTattoos = require(ReplicatedStorage.Shared.Utils.RaceTattoos)
 
 local RaceController = Knit.CreateController({
 	Name = "RaceController",
@@ -9,7 +10,12 @@ local RaceController = Knit.CreateController({
 
 local RaceAssets = ReplicatedStorage.Assets.Races
 
+-- Where body tattoos go. The face's are on the face layers (Misc/Blink).
+local TATTOO_PARTS = { "Torso", "Left Arm", "Right Arm" }
+
 local CharacterConnections = {}
+-- Body tattoos of each character, by body part.
+local BodyTattoos: { [Model]: { [string]: { Decal } } } = {}
 local OriginalBodyColors = {}
 
 type HairColors = {
@@ -113,6 +119,25 @@ local function GetRaceModel(Character: Model)
 	return Race:FindFirstChild(RaceVariant)
 end
 
+local function IsHiddenByEquipment(Equipables: Instance?, PartName: string): boolean
+	for _, Slot in if Equipables then Equipables:GetChildren() else {} do
+		if Appearance.HidesBodyPart(Slot, PartName) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function IsCoveredByClothing(Equipables: Instance?, PartName: string): boolean
+	local Clothing = Equipables and Equipables:FindFirstChild("Torso")
+	if Clothing and Clothing:FindFirstChild(PartName) then
+		return true
+	end
+
+	return IsHiddenByEquipment(Equipables, PartName)
+end
+
 local function CacheOriginalBodyColors(Character: Model, NeedsOverride: boolean)
 	if OriginalBodyColors[Character] then
 		return
@@ -156,14 +181,7 @@ function RaceController:UnloadRace(Character: Model)
 		if Model:GetAttribute("HidePart0") then
 			local CharacterPart = Character:FindFirstChild(Model.Name)
 			if CharacterPart and CharacterPart:IsA("BasePart") then
-				local HiddenByEquipment = false
-				for _, Slot in if Equipables then Equipables:GetChildren() else {} do
-					if Appearance.HidesBodyPart(Slot, Model.Name) then
-						HiddenByEquipment = true
-						break
-					end
-				end
-				CharacterPart.Transparency = if HiddenByEquipment then 1 else 0
+				CharacterPart.Transparency = if IsHiddenByEquipment(Equipables, Model.Name) then 1 else 0
 			end
 		end
 
@@ -191,7 +209,77 @@ function RaceController:UpdatePupilColor(Character: Model)
 	end
 end
 
+local function UpdateCoveredTattoos(Character: Model, Equipables: Instance?)
+	for PartName, Tattoos in BodyTattoos[Character] or {} do
+		local Transparency = if IsCoveredByClothing(Equipables, PartName) then 1 else 0
+		for _, Tattoo in Tattoos do
+			Tattoo.Transparency = Transparency
+		end
+	end
+end
+
+-- Hides body tattoos and the race parts marked with HideUnderClothing, such as feathers and scales, while
+-- clothing covers their body part. The mark goes on the whole model, or on single parts when others stay
+-- visible (a kappa's shell).
+function RaceController:UpdateCoveredParts(Character: Model)
+	local Assets = Character:FindFirstChild("Assets")
+	local Equipables = Assets and Assets:FindFirstChild("Equipables")
+	UpdateCoveredTattoos(Character, Equipables)
+
+	local RaceFolder = Assets and Assets:FindFirstChild("Race")
+	if not RaceFolder then
+		return
+	end
+
+	for _, RaceModel in RaceFolder:GetChildren() do
+		if not RaceModel:IsA("Model") then
+			continue
+		end
+
+		local HidesAll = RaceModel:GetAttribute("HideUnderClothing")
+		local Transparency = if IsCoveredByClothing(Equipables, RaceModel.Name) then 1 else 0
+		for _, Part: BasePart in RaceModel:QueryDescendants("BasePart") do
+			if Part ~= RaceModel.PrimaryPart and (HidesAll or Part:GetAttribute("HideUnderClothing")) then
+				Part.Transparency = Transparency
+			end
+		end
+	end
+end
+
+function RaceController:UnloadTattoos(Character: Model)
+	for _, Tattoos in BodyTattoos[Character] or {} do
+		for _, Tattoo in Tattoos do
+			Tattoo:Destroy()
+		end
+	end
+	BodyTattoos[Character] = nil
+end
+
+function RaceController:LoadTattoos(Character: Model)
+	self:UnloadTattoos(Character)
+
+	local Loaded: { [string]: { Decal } } = {}
+	for _, PartName in TATTOO_PARTS do
+		local Part = Character:FindFirstChild(PartName)
+		if not Part or not Part:IsA("BasePart") then
+			continue
+		end
+
+		Loaded[PartName] = {}
+		for _, Decal in RaceTattoos.GetDecals(Character, PartName) do
+			local Tattoo = Decal:Clone()
+			table.insert(Loaded[PartName], Tattoo)
+			Tattoo.Parent = Part
+		end
+	end
+
+	BodyTattoos[Character] = Loaded
+	self:UpdateCoveredParts(Character)
+end
+
 function RaceController:LoadRace(Character: Model)
+	self:LoadTattoos(Character)
+
 	local RaceModel = GetRaceModel(Character)
 	local RaceBodyColors = RaceModel and RaceModel:FindFirstChildWhichIsA("BodyColors")
 	local Disguise = Character:FindFirstChild(Appearance.Name)
@@ -280,6 +368,7 @@ function RaceController:LoadRace(Character: Model)
 	end
 
 	self:UpdatePupilColor(Character)
+	self:UpdateCoveredParts(Character)
 end
 
 function RaceController:BindCharacter(Character: Model)
@@ -303,6 +392,10 @@ function RaceController:BindCharacter(Character: Model)
 
 	table.insert(Connections, Character:GetAttributeChangedSignal("RaceVariant"):Connect(function()
 		self:LoadRace(Character)
+	end))
+
+	table.insert(Connections, Character:GetAttributeChangedSignal(RaceTattoos.Attribute):Connect(function()
+		self:LoadTattoos(Character)
 	end))
 
 	table.insert(Connections, Character:GetAttributeChangedSignal("EyesColor"):Connect(function()
@@ -332,6 +425,7 @@ function RaceController:BindCharacter(Character: Model)
 			Connection:Disconnect()
 		end
 		CharacterConnections[Character] = nil
+		BodyTattoos[Character] = nil
 		if OriginalBodyColors[Character] then
 			OriginalBodyColors[Character]:Destroy()
 		end

@@ -16,6 +16,7 @@ local InventoryGridService
 local QuestService
 local FirePitService
 local LayerService
+local RaceTraitService
 
 local DEFAULT_RECIPE_TYPE = "Crafting"
 local FORGE_RECIPE_TYPE = "Forge"
@@ -91,6 +92,7 @@ end
 
 local function CanUseRecipe(Player: Player, PlayerData: { [string]: any }?, ItemData: { [string]: any }): boolean
 	return IsRecipeUnlocked(PlayerData, ItemData)
+		and RaceTraitService:CanHoldItem(Player, ItemData.Name)
 		and (GetRecipeType(ItemData) ~= FORGE_RECIPE_TYPE
 			or (HasForgeAccess(PlayerData) and IsAtForge(Player, GetForgePrompt())))
 end
@@ -291,6 +293,7 @@ function CraftingService:GetAvailableRecipes(Player: Player, RecipeType: string?
 			or #GetRequirementGroups(ItemData) == 0
 			or not MatchesRecipeType(ItemData, RecipeType)
 			or not IsRecipeUnlocked(PlayerData, ItemData)
+			or not RaceTraitService:CanHoldItem(Player, ItemData.Name)
 			or (GetRecipeType(ItemData) == FORGE_RECIPE_TYPE and not CanUseForge)
 		then
 			continue
@@ -334,6 +337,7 @@ function CraftingService.Client:Craft(
 end
 
 function CraftingService.KnitInit()
+	RaceTraitService = Knit.GetService("RaceTraitService")
 	ItemService = Knit.GetService("ItemService")
 	AlertService = Knit.GetService("AlertService")
 	DataService = Knit.GetService("DataService")

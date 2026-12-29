@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local Localization = require(ReplicatedStorage.Shared.Localization)
 local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialogue)
 local NpcRumorService = require(ServerStorage.Services.Services.NpcRumorService)
 local ReceivedLetters = require(ServerStorage.Services.Services.NpcSocialService.ReceivedLetters)
@@ -599,6 +600,16 @@ local function ResolveNode(Npc: Model, Name: string): string?
 	return if Dialogue.Nodes[Name] then Name else nil
 end
 
+-- What the option takes from the player. Things sold to it cost some races more.
+local function GetSpend(Player: Player, Option: Dialogue.Option): number?
+	local Spend = Option.Spend
+	return if Spend and Option.Purchase then RaceTraits.GetServicePrice(Player.Character, Spend) else Spend
+end
+
+local function GetSakeCost(Player: Player): number
+	return RaceTraits.GetServicePrice(Player.Character, SakeCost)
+end
+
 -- Whether what the option needs is there: what it is about, coin for a gift, a story not yet told.
 local function IsAvailable(Session: Session, Player: Player, Option: Dialogue.Option): boolean
 	if Option.Action == "RoninDuel" and NpcMemoryService:HasFlag(Session.Npc, Player, "Dueled") then
@@ -607,7 +618,8 @@ local function IsAvailable(Session: Session, Player: Player, Option: Dialogue.Op
 	if Option.Once and NpcMemoryService:WasTold(Session.Npc, Player, Option.Once) > 0 then
 		return false
 	end
-	if Option.Spend and not TetsuService:HaveTetsu(Player, Option.Spend) then
+	local Spend = GetSpend(Player, Option)
+	if Spend and not TetsuService:HaveTetsu(Player, Spend) then
 		return false
 	end
 
@@ -615,7 +627,7 @@ local function IsAvailable(Session: Session, Player: Player, Option: Dialogue.Op
 	if not Needs then
 		return true
 	elseif Needs == "Coin" then
-		return TetsuService:HaveTetsu(Player, Option.Cost or 0)
+		return TetsuService:HaveTetsu(Player, if Option.Action == "ShareSake" then GetSakeCost(Player) else Option.Cost or 0)
 	end
 
 	local Topic = Session.Topic
@@ -672,8 +684,13 @@ local function GetOptions(Session: Session, Player: Player): { OptionInfo }
 
 	local Options: { OptionInfo } = {}
 	for _, Id in GetPage(Fitting, Session) do
-		local Label = if Id == MoreId then MoreLabel else Dialogue.Options[Id].Label
-		table.insert(Options, { Id = Id, Label = NpcSpeechService:Fill(Session.Npc, Label, Values, Language) })
+		local Option = if Id == MoreId then nil else Dialogue.Options[Id]
+		local Label = NpcSpeechService:Fill(Session.Npc, if Option then Option.Label else MoreLabel, Values, Language)
+		local Spend = Option and GetSpend(Player, Option)
+		if Spend and Spend ~= Option.Spend then
+			Label = Label:gsub("%d+", tostring(Spend))
+		end
+		table.insert(Options, { Id = Id, Label = Label })
 	end
 	return Options
 end
@@ -1321,7 +1338,7 @@ function Actions.ShareSake(Context: ActionContext): ActionResult?
 		return { Branch = "OnDuty" }
 	elseif NpcMemoryService:HasFlag(Npc, Player, "Sake") then
 		return { Branch = "Enough" }
-	elseif not TetsuService:RemoveTetsu(Player, SakeCost) then
+	elseif not TetsuService:RemoveTetsu(Player, GetSakeCost(Player)) then
 		return { Branch = "Enough" }
 	end
 
@@ -1710,7 +1727,8 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 	local Npc = Session.Npc
 	local Character = Player.Character :: Model
 	local Values = BuildValues(Session, Player)
-	if Option.Spend and not TetsuService:RemoveTetsu(Player, Option.Spend) then
+	local Spend = GetSpend(Player, Option)
+	if Spend and not TetsuService:RemoveTetsu(Player, Spend) then
 		local Name, Title = GetHeader(Npc, Player)
 		return { Name = Name, Title = Title, Options = GetOptions(Session, Player) }
 	end
