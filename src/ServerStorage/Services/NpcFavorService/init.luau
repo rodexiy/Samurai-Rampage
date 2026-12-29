@@ -10,12 +10,14 @@ local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
 local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local Favors = require(ServerStorage.Services.Services.NpcFavorService.Favors)
 local Letters = require(ServerStorage.Services.Services.NpcFavorService.Letters)
+local Rides = require(ServerStorage.Services.Services.NpcRideService.Rides)
 
 -- Favors village NPCs ask of players during a conversation (NpcSocialService drives the talk). An
 -- NPC proposes something that fits its trade, the season and what the world offers right now: bring
 -- it items (fish, logs, bandages), hunt the fox raiding the coops, drive
--- off a ronin near the village, find a thing it lost, or carry a letter to
--- someone of the story, which the player can read on the way. A player has one favor at a time.
+-- off a ronin near the village, find a thing it lost, carry a letter to
+-- someone of the story, which the player can read on the way, or take the NPC itself to one of them
+-- (NpcRideService), which is thanked for and paid there. A player has one favor at a time.
 -- Accepting shows an objective; the favor becomes Ready when its goal is met and is handed in with
 -- Complete, which pays the player and fires Completed. Trust and honor are the caller's business.
 local NpcFavorService = Knit.CreateService({
@@ -41,9 +43,10 @@ type OfferData = {
 	Count: number?,
 	-- Ronin and lost item favors: where the ronin appears or the thing lies.
 	Position: Vector3?,
-	-- Deliveries: the letter and who receives it.
+	-- Deliveries and rides: the letter or what the NPC goes for, and who to.
 	Recipient: Model?,
 	Letter: Letters.Letter?,
+	Ride: Rides.Ride?,
 	Reward: number,
 	-- What the objective says: "Bring 2 salmon to Gonbei".
 	Objective: string,
@@ -68,6 +71,7 @@ type Favor = {
 }
 
 type Weights = { [string]: number }
+type Errand = Letters.Letter | Rides.Ride
 
 local MaxActive = 1
 local Rolls = Random.new()
@@ -78,9 +82,9 @@ local ArriveRadius = 10
 local ArriveHeight = 10
 local RoninMinutes = 15
 local MaxRonins = 4
--- Whoever is closer than this needs no one to carry them a letter.
+-- Whoever is closer than this needs no one to carry them a letter, or to take the NPC there.
 local MinDeliveryDistance = 100
--- Tetsu a letter pays for each stud of the way, on top of its base, and the most that adds.
+-- Tetsu a letter or a ride pays for each stud of the way, on top of its base, and the most that adds.
 local DistancePay = 0.03
 local MaxDistancePay = 60
 local GroundTries = 10
@@ -92,6 +96,7 @@ local BaseWeights: Weights = {
 	Ronin = 1,
 	LostItem = 1.5,
 	Delivery = 2,
+	Ride = 2,
 }
 local JobWeights: { [string]: Weights } = {
 	["fisherman"] = { Fish = 5 },
@@ -136,6 +141,7 @@ local KindRewards: { [string]: number } = {
 	Ronin = 90,
 	LostItem = 40,
 	Delivery = 40,
+	Ride = 50,
 }
 -- What some trades add to the coins, now and then.
 local JobGifts: { [string]: { Item: string, Count: number } } = {
@@ -150,8 +156,8 @@ local PlayerFavors: { [Player]: { [Model]: Favor } } = {}
 local PendingOffers: { [Player]: { [Model]: Offer } } = {}
 local WatchedNpcs: { [Model]: boolean } = {}
 local DeliveryTicking = false
--- The letters each player already carried, so that new ones come first.
-local CarriedLetters: { [Player]: { [Letters.Letter]: boolean } } = {}
+-- The letters and rides each player already took on, so that new ones come first.
+local KnownErrands: { [Player]: { [Errand]: boolean } } = {}
 local CompletedEvent = Instance.new("BindableEvent")
 
 NpcFavorService.Completed = CompletedEvent.Event
@@ -162,6 +168,8 @@ local InventoryService
 local ItemService
 local LayerService
 local NpcChatterService
+local NpcRideService
+local NpcRoutineService
 local NpcSpeechService
 local ObjectiveService
 local QuestService
@@ -269,8 +277,9 @@ end
 -- The bubbles of one way to ask for the favor; trade-specific ways win half of the time.
 local function DrawAsk(Kind: string, Npc: Model, Data: OfferData): { Text }
 	local Values = GetValues(Npc, Data)
-	if Data.Letter then
-		return ToBubbles(Data.Letter.Ask, Values)
+	local Errand = Data.Letter or Data.Ride
+	if Errand then
+		return ToBubbles(Errand.Ask, Values)
 	end
 
 	local Job = NpcChatterService:GetJob(Npc)
@@ -478,9 +487,9 @@ local function BuildLostItem(Npc: Model, Player: Player): OfferData?
 end
 
 -- Someone of the story as they stand in the world, if this place has them.
-local function FindRecipient(Recipient: Letters.Recipient): Model?
+local function FindRecipient(Models: { string }): Model?
 	local Npcs = workspace:FindFirstChild("NPCs")
-	for _, Name in if Npcs then Recipient.Models else {} do
+	for _, Name in if Npcs then Models else {} do
 		local Model = (Npcs :: Instance):FindFirstChild(Name)
 		if Model and Model:IsA("Model") and Model.PrimaryPart and IsAlive(Model) then
 			return Model
@@ -489,53 +498,114 @@ local function FindRecipient(Recipient: Letters.Recipient): Model?
 	return nil
 end
 
-type Route = { Recipient: Letters.Recipient, Model: Model, Letter: Letters.Letter }
+type Route = { Name: string, Gender: string, Model: Model, Errand: Errand }
 
--- Every letter the NPC could write to someone far enough away.
-local function FindRoutes(Npc: Model): { Route }
-	local Origin = Npc:GetPivot().Position
+-- Adds a route for each of the errands, if this place has whoever they are with, far enough away.
+local function AddRoutes(Routes: { Route }, Npc: Model, Person: { Models: { string }, Name: string, Gender: string }, Errands: { Errand })
+	local Model = FindRecipient(Person.Models)
+	if not Model or Flat(Model:GetPivot().Position - Npc:GetPivot().Position).Magnitude < MinDeliveryDistance then
+		return
+	end
+
+	for _, Errand in Errands do
+		table.insert(Routes, { Name = Person.Name, Gender = Person.Gender, Model = Model, Errand = Errand })
+	end
+end
+
+-- Every letter the NPC could write.
+local function FindLetters(Npc: Model): { Route }
 	local IsGuard = NpcChatterService:GetJob(Npc) == "guard"
 	local Routes: { Route } = {}
 	for _, Recipient in Letters do
-		local Model = FindRecipient(Recipient)
-		if not Model or Flat(Model:GetPivot().Position - Origin).Magnitude < MinDeliveryDistance then
-			continue
-		end
-
+		local Fitting: { Errand } = {}
 		for _, Letter in Recipient.Letters do
 			if (Letter.Guard == true) == IsGuard then
-				table.insert(Routes, { Recipient = Recipient, Model = Model, Letter = Letter })
+				table.insert(Fitting, Letter)
 			end
 		end
+		AddRoutes(Routes, Npc, Recipient, Fitting)
 	end
 	return Routes
 end
 
-local function BuildDelivery(Npc: Model, Player: Player): OfferData?
-	local Routes = FindRoutes(Npc)
-	if #Routes == 0 then
-		return nil
-	end
+-- Everyone the NPC could ask to be taken to. Nobody visits someone in bed.
+local function FindRides(Npc: Model): { Route }
+	local Job = NpcChatterService:GetJob(Npc)
+	local Routes: { Route } = {}
+	for _, Host in Rides.Hosts do
+		local Model = FindRecipient(Host.Models)
+		if not Model or NpcRoutineService:IsSleeping(Model) then
+			continue
+		end
 
-	local Carried = CarriedLetters[Player] or {}
+		local Fitting: { Errand } = {}
+		for _, Ride in Host.Rides do
+			if not Ride.Except or not Job or not table.find(Ride.Except, Job) then
+				table.insert(Fitting, Ride)
+			end
+		end
+		AddRoutes(Routes, Npc, Host, Fitting)
+	end
+	return Routes
+end
+
+-- One of the routes, those the player has not taken yet first.
+local function PickRoute(Player: Player, Routes: { Route }): Route?
+	local Known = KnownErrands[Player] or {}
 	local Fresh: { Route } = {}
 	for _, Route in Routes do
-		if not Carried[Route.Letter] then
+		if not Known[Route.Errand] then
 			table.insert(Fresh, Route)
 		end
 	end
 
-	local Route = Pick(if #Fresh > 0 then Fresh else Routes)
+	local Pool = if #Fresh > 0 then Fresh else Routes
+	return if #Pool > 0 then Pick(Pool) else nil
+end
+
+local function RememberErrand(Player: Player, Errand: Errand)
+	local Known = KnownErrands[Player] or {}
+	Known[Errand] = true
+	KnownErrands[Player] = Known
+end
+
+-- A favor that takes the player to the end of Route. It pays more the farther that is.
+local function BuildRoute(Npc: Model, Player: Player, Route: Route, Pay: number, Objective: string): OfferData
 	local Origin = Npc:GetPivot().Position
 	local Destination = Route.Model:GetPivot().Position
 	local DistanceBonus = math.min(Flat(Destination - Origin).Magnitude * DistancePay, MaxDistancePay)
-	local Name = Route.Recipient.Name
-	local Data = NewData(Npc, Player, math.floor(KindRewards.Delivery + DistanceBonus), `Deliver the letter to {Name}`)
+	local Data = NewData(Npc, Player, math.floor(Pay + DistanceBonus), Objective)
 	Data.Recipient = Route.Model
-	Data.Letter = Route.Letter
-	Data.Values.Recipient = Name
-	Data.Values["Recipient.Gender"] = Route.Recipient.Gender
+	Data.Values.Recipient = Route.Name
+	Data.Values["Recipient.Gender"] = Route.Gender
 	Data.Values.Direction = Compass.GetDirection(Origin, Destination)
+	return Data
+end
+
+local function BuildDelivery(Npc: Model, Player: Player): OfferData?
+	local Route = PickRoute(Player, FindLetters(Npc))
+	if not Route then
+		return nil
+	end
+
+	local Data = BuildRoute(Npc, Player, Route, KindRewards.Delivery, `Deliver the letter to {Route.Name}`)
+	Data.Letter = Route.Errand :: Letters.Letter
+	return Data
+end
+
+-- Guards don't leave their post, and there is room for one behind the player.
+local function BuildRide(Npc: Model, Player: Player): OfferData?
+	if NpcChatterService:GetRole(Npc) ~= "Villager" or not NpcRideService:CanStart(Npc, Player) then
+		return nil
+	end
+	local Route = PickRoute(Player, FindRides(Npc))
+	if not Route then
+		return nil
+	end
+
+	local Name = NpcChatterService:GetName(Npc) or "the villager"
+	local Data = BuildRoute(Npc, Player, Route, KindRewards.Ride, `Give {Name} a ride to {Route.Name}`)
+	Data.Ride = Route.Errand :: Rides.Ride
 	return Data
 end
 
@@ -547,6 +617,7 @@ local Builders: { [string]: (Model, Player) -> OfferData? } = {
 	Ronin = BuildRonin,
 	LostItem = BuildLostItem,
 	Delivery = BuildDelivery,
+	Ride = BuildRide,
 }
 
 local function GetWeights(Npc: Model): Weights
@@ -674,6 +745,9 @@ local function Teardown(Favor: Favor)
 	ReleaseRonin(Favor)
 	RemoveTargets(Favor)
 	TakeLetter(Favor)
+	if Favor.Kind == "Ride" then
+		NpcRideService:Stop(Favor.Npc, Favor.Player)
+	end
 end
 
 local function IsCurrent(Favor: Favor): boolean
@@ -874,10 +948,7 @@ local function StartDelivery(Favor: Favor): boolean
 		return false
 	end
 
-	local Carried = CarriedLetters[Favor.Player] or {}
-	Carried[Letter] = true
-	CarriedLetters[Favor.Player] = Carried
-
+	RememberErrand(Favor.Player, Letter)
 	ShowObjective(Favor, Data.Objective, 1, 0)
 	-- Not just the name: a quest may already have a target on the same person.
 	AddTarget(Favor, `Letter to {Data.Values.Recipient}`, Recipient)
@@ -906,6 +977,58 @@ local function StartItems(Favor: Favor): boolean
 	return true
 end
 
+local function Reward(Favor: Favor)
+	local Player = Favor.Player
+	TetsuService:AddTetsu(Player, Favor.Data.Reward)
+
+	local Job = NpcChatterService:GetJob(Favor.Npc)
+	local Gift = Job and JobGifts[Job]
+	local Items = Favor.Data.Items
+	if Gift and Rolls:NextNumber() < GiftChance and not (Items and table.find(Items, Gift.Item)) then
+		local Item = ItemService:CreateItem(Gift.Item, Gift.Count)
+		if Item then
+			InventoryService:GiveItemToPlayer(Player, Item)
+		end
+	end
+end
+
+-- The favor is done: the player gets what it is worth.
+local function Pay(Favor: Favor)
+	Reward(Favor)
+	Clear(Favor, true)
+	CompletedEvent:Fire(Favor.Npc, Favor.Player, Favor.Kind)
+end
+
+local function StartRide(Favor: Favor): boolean
+	local Data = Favor.Data
+	local Host = Data.Recipient
+	local Ride = Data.Ride
+	if not Host or not Ride then
+		return false
+	end
+
+	local Started = NpcRideService:Start(Favor.Npc, Favor.Player, Host, {
+		Ride = Ride,
+		Values = Data.Values,
+		OnArrived = function()
+			if IsCurrent(Favor) and Favor.State == "Active" then
+				Pay(Favor)
+			end
+		end,
+		OnFailed = function()
+			SetFailed(Favor, `{NpcChatterService:GetName(Favor.Npc) or "The villager"} had to turn back.`)
+		end,
+	})
+	if not Started then
+		return false
+	end
+
+	RememberErrand(Favor.Player, Ride)
+	ShowObjective(Favor, Data.Objective, 1, 0)
+	AddTarget(Favor, `Ride to {Data.Values.Recipient}`, Host)
+	return true
+end
+
 local Starters: { [string]: (Favor) -> boolean } = {
 	Fish = StartItems,
 	Wood = StartItems,
@@ -914,6 +1037,7 @@ local Starters: { [string]: (Favor) -> boolean } = {
 	Ronin = StartRonin,
 	LostItem = StartLostItem,
 	Delivery = StartDelivery,
+	Ride = StartRide,
 }
 
 -- When a favor's NPC dies or disappears, its favors with every player end.
@@ -943,21 +1067,6 @@ local function WatchNpc(Npc: Model)
 			ClearNpc(Npc)
 		end
 	end)
-end
-
-local function Reward(Favor: Favor)
-	local Player = Favor.Player
-	TetsuService:AddTetsu(Player, Favor.Data.Reward)
-
-	local Job = NpcChatterService:GetJob(Favor.Npc)
-	local Gift = Job and JobGifts[Job]
-	local Items = Favor.Data.Items
-	if Gift and Rolls:NextNumber() < GiftChance and not (Items and table.find(Items, Gift.Item)) then
-		local Item = ItemService:CreateItem(Gift.Item, Gift.Count)
-		if Item then
-			InventoryService:GiveItemToPlayer(Player, Item)
-		end
-	end
 end
 
 -- Takes the favor's items from the player; false when they do not carry enough.
@@ -995,7 +1104,7 @@ end
 
 -- Something the NPC could ask of the player right now, or nil when nothing fits: it already has a
 -- favor going with them, the player already has another, or the world has nothing to offer. Hook is the kind the
--- conversation leans toward ("Fish", "Wood", "Fox", "Ronin", "LostItem", "Delivery", "Medicine").
+-- conversation leans toward ("Fish", "Wood", "Fox", "Ronin", "LostItem", "Delivery", "Medicine", "Ride").
 function NpcFavorService:MakeOffer(Npc: Model, Player: Player, Hook: string?): Offer?
 	if not NpcChatterService:IsMember(Npc) or not IsAlive(Npc) or Player.Parent ~= Players then
 		return nil
@@ -1099,9 +1208,10 @@ function NpcFavorService:Hint(Npc: Model, Player: Player): Text?
 		return nil
 	end
 
-	-- The ronin may have wandered; point to where it is now.
-	if Favor.Mob and Favor.Mob.Parent then
-		Favor.Data.Values.Direction = Compass.GetDirection(Npc:GetPivot().Position, Favor.Mob:GetPivot().Position)
+	-- The ronin may have wandered, and an NPC on a ride is somewhere else by now.
+	local Place = Favor.Mob or Favor.Data.Recipient
+	if Place and Place.Parent then
+		Favor.Data.Values.Direction = Compass.GetDirection(Npc:GetPivot().Position, Place:GetPivot().Position)
 	end
 	return DrawText(Favors.Kinds[Favor.Kind].Hint, Npc, Favor.Data)
 end
@@ -1123,9 +1233,7 @@ function NpcFavorService:Complete(Npc: Model, Player: Player): Text?
 	end
 
 	local Thanks = DrawText(Favors.Kinds[Favor.Kind].Thanks, Npc, Favor.Data)
-	Reward(Favor)
-	Clear(Favor, true)
-	CompletedEvent:Fire(Npc, Player, Favor.Kind)
+	Pay(Favor)
 	return Thanks
 end
 
@@ -1171,7 +1279,7 @@ local function OnPlayerRemoving(Player: Player)
 	end
 	PlayerFavors[Player] = nil
 	PendingOffers[Player] = nil
-	CarriedLetters[Player] = nil
+	KnownErrands[Player] = nil
 end
 
 function NpcFavorService.KnitInit()
@@ -1181,6 +1289,8 @@ function NpcFavorService.KnitInit()
 	ItemService = Knit.GetService("ItemService")
 	LayerService = Knit.GetService("LayerService")
 	NpcChatterService = Knit.GetService("NpcChatterService")
+	NpcRideService = Knit.GetService("NpcRideService")
+	NpcRoutineService = Knit.GetService("NpcRoutineService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
 	QuestService = Knit.GetService("QuestService")

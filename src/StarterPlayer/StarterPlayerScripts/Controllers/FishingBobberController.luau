@@ -50,6 +50,8 @@ local RIPPLE_INFO = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirecti
 local RIPPLE_START = 0.6
 local RIPPLE_END = 4.5
 local NPC_CAST_DISTANCE = 12
+-- On an NPC for as long as it fishes with a player (NpcFishingTripService).
+local FISHING_NPC_TAG = "FishingNpc"
 
 local Visuals: { [Model]: Visual } = {}
 local NpcRods: { [Model]: Model } = {}
@@ -358,7 +360,7 @@ local function RefreshNpcFishing(Character: Model)
 end
 
 local function WatchNpc(Instance: Instance)
-	if not Instance:IsA("Model") or Instance.Name ~= "Kawashiri" or NpcConnections[Instance] then
+	if not Instance:IsA("Model") or NpcConnections[Instance] then
 		return
 	end
 
@@ -371,6 +373,13 @@ local function WatchNpc(Instance: Instance)
 		Instance:GetPropertyChangedSignal("PrimaryPart"):Connect(Update),
 	}
 	Update()
+end
+
+-- Among the NPCs with a routine, only Kawashiri fishes.
+local function WatchFisherman(Npc: Instance)
+	if Npc.Name == "Kawashiri" then
+		WatchNpc(Npc)
+	end
 end
 
 local function UnwatchNpc(Instance: Instance)
@@ -400,9 +409,15 @@ function FishingBobberController.KnitStart()
 		WatchPlayer(Player)
 	end
 
-	CollectionService:GetInstanceAddedSignal("Npc"):Connect(WatchNpc)
+	CollectionService:GetInstanceAddedSignal("Npc"):Connect(WatchFisherman)
 	CollectionService:GetInstanceRemovedSignal("Npc"):Connect(UnwatchNpc)
 	for _, Npc in CollectionService:GetTagged("Npc") do
+		WatchFisherman(Npc)
+	end
+
+	CollectionService:GetInstanceAddedSignal(FISHING_NPC_TAG):Connect(WatchNpc)
+	CollectionService:GetInstanceRemovedSignal(FISHING_NPC_TAG):Connect(UnwatchNpc)
+	for _, Npc in CollectionService:GetTagged(FISHING_NPC_TAG) do
 		WatchNpc(Npc)
 	end
 end

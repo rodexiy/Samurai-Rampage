@@ -35,6 +35,12 @@ local DIALOG_FIELD_OF_VIEW = 50
 -- How fast the camera turns toward a look target (SetLookTarget), and how far down it then looks.
 local LOOK_TARGET_RESPONSE = 2.2
 local LOOK_TARGET_PITCH = math.rad(-12)
+-- Talking to a look target: the camera sits behind the player's left shoulder (X is to the right, Z is
+-- back), aims this far above the native line of sight, and zooms in a little.
+local TALK_CAMERA_OFFSET = Vector3.new(-3.4, 0.9, 4.2)
+local TALK_CAMERA_AIM_HEIGHT = 0.8
+local TALK_CAMERA_RESPONSE = 4
+local TALK_FOV_REDUCTION = 12
 local VERTICAL_ANIMATION_INFLUENCE = 0.18
 local MAX_CAMERA_ROLL = math.rad(0.35)
 local AIM_TURN_RESPONSE = 32
@@ -119,6 +125,8 @@ local LookTarget: PVInstance?
 local DialogPose: CFrame?
 local DialogFocus: Vector3?
 local DialogBlend = 0
+local TalkBlend = 0
+local TalkDistance = 0
 local DialogFovCamera: Camera?
 local DialogFovBase: number?
 local DialogFovPresented: number?
@@ -334,6 +342,7 @@ end
 local function ResetDialogView()
 	ClearDialogFieldOfView()
 	DialogPose, DialogFocus, DialogBlend = nil, nil, 0
+	TalkBlend = 0
 end
 
 local function ClearHorseFieldOfView()
@@ -510,7 +519,8 @@ function CameraController:SetDialogTarget(Target: PVInstance?)
 end
 
 -- Eases the regular camera around until it looks at Target, keeping its distance and the player's
--- framing; the player can still look around, it just drifts back. nil stops it.
+-- framing; the player can still look around, it just drifts back. Meanwhile the view moves over the
+-- player's shoulder, so their body doesn't hide Target (ApplyTalkView). nil stops it.
 function CameraController:SetLookTarget(Target: PVInstance?)
 	LookTarget = Target
 end
@@ -543,6 +553,41 @@ local function FollowLookTarget(DeltaTime: number)
 
 	local Rotation = CFrame.fromEulerAnglesYXZ(Pitch, Yaw, 0)
 	Camera.CFrame = CFrame.new(Focus - Rotation.LookVector * Distance) * Rotation
+end
+
+-- Zooms the displayed view in, keeping the field of view from before this frame's first zoom to restore.
+local function ApplyViewZoom(CurrentCamera: Camera, Target: number, Blend: number)
+	local Current = CurrentCamera.FieldOfView
+	local Base = if DialogFovCamera == CurrentCamera and DialogFovBase then DialogFovBase else Current
+
+	CurrentCamera.FieldOfView = Current + (math.min(Current, Target) - Current) * Blend
+	DialogFovCamera, DialogFovBase, DialogFovPresented = CurrentCamera, Base, CurrentCamera.FieldOfView
+end
+
+-- Only changes what is displayed: the native camera keeps orbiting underneath, and its look direction
+-- still decides where the shoulder view points.
+local function ApplyTalkView(
+	CurrentCamera: Camera, Native: CFrame, Anchor: Vector3, Pose: CFrame, Focus: Vector3, DeltaTime: number
+): (CFrame, Vector3)
+	local Target = LookTarget
+	local Talking = Target ~= nil and Target.Parent ~= nil and not HorseConfig.IsMounted(Character)
+	if Talking then
+		TalkDistance = ((Target :: PVInstance):GetPivot().Position - Anchor).Magnitude
+	end
+
+	TalkBlend += ((if Talking then 1 else 0) - TalkBlend) * SmoothingAlpha(TALK_CAMERA_RESPONSE, DeltaTime)
+	if not Talking and TalkBlend < 0.001 then
+		TalkBlend = 0
+		return Pose, Focus
+	end
+
+	local Aim = Anchor + Native.LookVector * TalkDistance + Vector3.yAxis * TALK_CAMERA_AIM_HEIGHT
+	local Shoulder = Anchor + Native:VectorToWorldSpace(TALK_CAMERA_OFFSET)
+	local Blended = Pose:Lerp(CFrame.lookAt(Shoulder, Aim), TalkBlend)
+	local Position = CameraController:GetCollisionSafePosition(Anchor, Blended.Position)
+	ApplyViewZoom(CurrentCamera, CurrentCamera.FieldOfView - TALK_FOV_REDUCTION, TalkBlend)
+
+	return CFrame.new(Position) * Blended.Rotation, Focus:Lerp(Aim, TalkBlend)
 end
 
 local function GetDialogDirection(Root: BasePart): Vector3?
@@ -588,9 +633,7 @@ local function ApplyDialogView(
 		return Pose, Focus
 	end
 
-	local BaseFov = CurrentCamera.FieldOfView
-	CurrentCamera.FieldOfView = BaseFov + (math.min(BaseFov, DIALOG_FIELD_OF_VIEW) - BaseFov) * DialogBlend
-	DialogFovCamera, DialogFovBase, DialogFovPresented = CurrentCamera, BaseFov, CurrentCamera.FieldOfView
+	ApplyViewZoom(CurrentCamera, DIALOG_FIELD_OF_VIEW, DialogBlend)
 
 	if DialogBlend == 1 then
 		return DialogPose, DialogFocus
@@ -1016,6 +1059,12 @@ local function UpdateShoulderCamera(DeltaTime: number)
 
 	if IntroCutsceneController and IsGameplayCamera() then
 		Pose = IntroCutsceneController:ApplyCameraSway(Pose, DeltaTime)
+	end
+
+	if FirstPerson or not IsGameplayCamera() then
+		TalkBlend = 0
+	elseif LookTarget or TalkBlend > 0 then
+		Pose, Focus = ApplyTalkView(Camera, BaseCFrame, HeadSubject.Position, Pose, Focus, DeltaTime)
 	end
 
 	if DialogTarget or DialogBlend > 0 then

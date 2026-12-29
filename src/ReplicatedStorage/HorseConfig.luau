@@ -27,6 +27,8 @@ local HorseConfig = {
 	SpawnDistance = 14,
 	SpawnCooldown = 2,
 	MountDistance = 12,
+	-- The horse's PassengerUserId while an NPC rides behind its owner.
+	NpcPassengerId = 0,
 	GroundProbeHeight = 12,
 	GroundProbeDepth = 64,
 	MinimumGroundNormal = 0.5,

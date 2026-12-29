@@ -6,10 +6,14 @@ local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialog
 -- never the cause: nobody here may say why Lord Oda hides, why yokai multiply or why people turn.
 --   LR_Talk ("Strange times")     Lord Oda, the hyakki yagyo, the corrupted, the missing, Date Masamune,
 --                                 the dosojin stones and Hokusai;
+--                                 the guards also speak of the Shinsengumi, the Sect of Discernment
+--                                 and how to tell the corrupted (the Guard... nodes);
 --   LR_Places ("Any good places?") where to eat, shop, be healed, travel and read, and famous swordsmen.
 -- What an NPC thinks of Oda, Masamune, the stones and yokai is fixed for life (Facts.Opinions). A promise
 -- to look for the missing, a boast about the night of yokai and an insult to Oda come back later through
 -- the LR_ flags.
+-- The Doshin are the town's guards; the Shinsengumi, "the wolves of Mibu", are the ones Lord Oda formed
+-- against the yokai, and Okita is one of them.
 
 type Option = Dialogue.Option
 type Entry = Dialogue.Entry
@@ -141,6 +145,8 @@ Options.LR_OdaWhere = {
 	Replies = {
 		{ Text = "Lord Oda is tired today, {Sir}. He receives no one.", When = { Role = Guard, Nature = AnyNature }, More = { "...Yes. Today as well." } },
 		{ Text = "Lord Oda is unwell. That is what I was told to say, and I say it.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "I miss seeing him among us, {Sir}. But he must be ill, ever since... that.", When = { Role = Guard, Nature = AnyNature }, Next = "LR_OdaThatNode" },
+		{ Text = "He used to ride through the market. Then came... that. He must be ill. We understand.", When = { Role = Guard, Nature = AnyNature }, Next = "LR_OdaThatNode" },
 		{ Text = "Not since the summer of 1592, {Sir}. I was selling dumplings. He looked right at me.", When = { Role = Villager, Nature = Gossip } },
 		{ Text = "They say he's ill. They always say he's ill. I'm afraid to ask of what.", When = { Role = Villager, Nature = Coward } },
 		{ Text = "N-nobody has seen him in years, {Sir}. I leave flowers at the gate.", When = { Role = Villager, Nature = Timid } },
@@ -148,6 +154,18 @@ Options.LR_OdaWhere = {
 		{ Text = "In the castle. Since 1592.", When = { Role = Villager, Nature = Stoic } },
 		{ Text = "A lord doesn't answer to dumpling sellers. He'll show himself when he pleases.", When = { Role = Villager, Nature = Proud } },
 		{ Text = "Hiding! We pay, we bow, and we get a door. I'd like to hear it from his own mouth.", When = { Role = Villager, Nature = Brave } },
+	},
+}
+
+-- The guards let slip that something happened, and never say what.
+Options.LR_OdaThat = {
+	Label = "Since what?",
+	Next = "LR_OdaNode2",
+	Player = { "Since what?", "What do you mean by 'that'?" },
+	Replies = {
+		{ Text = "We all go through troubles in life, {Sir}.", When = { Nature = AnyNature } },
+		{ Text = "*looks away* Everyone has troubles in this life, {Sir}.", When = { Nature = AnyNature } },
+		{ Text = "Troubles come to all of us in life. Leave it there, swordsman.", When = { Nature = { "Stoic", "Proud", "Brave" } } },
 	},
 }
 
@@ -243,9 +261,21 @@ Options.LR_Night = {
 		{ Text = "One night. The gate of hell opens. Stay inside.", When = { Role = Villager, Nature = Stoic } },
 		{ Text = "The night hell opens. My house has stood through every one of them.", When = { Role = Villager, Nature = Proud }, More = { "Good doors, good masks, and nobody foolish enough to look outside." } },
 		{ Text = "The one night a year hell comes to visit. I've looked out. Once.", When = { Role = Villager, Nature = Brave }, More = { "A thing with no face looked back. I haven't opened that shutter since." } },
-		{ Text = "The night the Doshin was made for, {Sir}. Hell opens, and we hold the streets.", When = { Role = Guard, Nature = AnyNature }, More = { "The rest of the year we're only guards. That night we find out who we are." } },
+		{ Text = "The night the Shinsengumi were made for, {Sir}. Hell opens, and they hold the streets.", When = { Role = Guard, Nature = AnyNature }, More = { "We get everyone indoors. Then we stand behind the wolves and hope." } },
 		{ Text = "Every year there are more of them. Last year we ran out of arrows before midnight.", When = { Role = Guard, Nature = AnyNature } },
 		{ Text = "You swore you'd stand in the street that night. I haven't forgotten, {Sir}.", When = { Flag = "LR_NightBoast" } },
+	},
+}
+
+Options.LR_NightYears = {
+	Label = "More every year?",
+	Show = { Role = Guard },
+	Next = "LR_NightNode",
+	Player = { "Are there really more yokai each year?", "Is it getting worse?" },
+	Replies = {
+		{ Text = "Every year, {Sir}. It used to be one night. Now the reports come in spring.", When = { Nature = AnyNature } },
+		{ Text = "My first year, we heard of two or three. Now I run out of paper.", When = { Nature = AnyNature } },
+		{ Text = "More yokai each year, and the same number of us. You do the sum.", When = { Nature = { "Stoic", "Proud", "Brave" } } },
 	},
 }
 
@@ -291,6 +321,100 @@ Options.LR_NightBoast = {
 	},
 }
 
+-- The Shinsengumi, as the guards see them
+
+Options.LR_Shinsengumi = {
+	Label = "The Shinsengumi",
+	Show = { Role = Guard },
+	Next = "LR_ShinNode",
+	Player = { "What do you make of the Shinsengumi?", "Are the Shinsengumi as good as they say?" },
+	Replies = {
+		{ Text = "Lord Oda's idea, {Sir}, and a blessing. On the night of the yokai, they save us all.", When = { Nature = AnyNature } },
+		{ Text = "Perfect warriors, {Sir}. If it crawls out of hell, they know where to cut it.", When = { Nature = AnyNature } },
+		{ Text = "We handle thieves and drunks. What walks in the hyakki yagyo is theirs. Thank the kami.", When = { Nature = AnyNature } },
+	},
+}
+
+Options.LR_ShinWolves = {
+	Label = "The wolves of Mibu?",
+	Next = "LR_ShinNode",
+	Player = { "Why 'the wolves of Mibu'?", "I've heard of the wolves of Mibu." },
+	Replies = {
+		{ Text = "That's them. I've seen the wolves fight, {Sir}. As if they weren't even of this time.", When = { Nature = AnyNature } },
+		{ Text = "So good that people say they don't belong to this time. I've seen them. I believe it.", When = { Nature = AnyNature } },
+		{ Text = "D-don't laugh, {Sir}. Watching them is like watching another age.", When = { Nature = Shy } },
+	},
+}
+
+Options.LR_ShinDoshin = {
+	Label = "And the Doshin?",
+	Next = "LR_ShinNode",
+	Player = { "Then what do the Doshin do?", "And you? Where do the Doshin stand?" },
+	Replies = {
+		{ Text = "Thieves, brawls, lost children. Every other night of the year is ours.", When = { Nature = AnyNature } },
+		{ Text = "We keep the peace, {Sir}. They keep hell out. I know which work I prefer.", When = { Nature = AnyNature } },
+	},
+}
+
+-- The Sect of Discernment: the guards know only what its people say, and that they are best avoided
+
+Options.LR_Sect = {
+	Label = "Who should I avoid?",
+	Show = { Role = Guard },
+	Next = "LR_SectNode",
+	Player = { "Is there anyone I should watch out for?", "Who's dangerous around here?" },
+	Replies = {
+		{
+			Text = "There's a sect, {Sir}. The Sect of Discernment, they call themselves.",
+			When = { Nature = AnyNature },
+			More = { "Be careful with them." },
+		},
+		{
+			Text = "Bandits I understand. It's the Sect of Discernment I don't.",
+			When = { Nature = AnyNature },
+			More = { "If you meet them, {Sir}, keep walking." },
+		},
+	},
+}
+
+Options.LR_SectBelieve = {
+	Label = "What do they believe?",
+	Next = "LR_SectNode",
+	Player = { "What do they want?", "What do they believe in?" },
+	Replies = {
+		{
+			Text = "We don't know much. They speak of some being that 'lets you see beyond'.",
+			When = { Nature = AnyNature },
+			More = { "And they say we need to 'listen more'. Listen to what, they don't say." },
+		},
+		{
+			Text = "'Listen more', they tell everyone. There's a being, it seems, that 'lets you see beyond'.",
+			When = { Nature = AnyNature },
+			More = { "That's all we have, {Sir}. I'd rather not learn the rest." },
+		},
+	},
+}
+
+Options.LR_SectWhere = {
+	Label = "Where are they?",
+	Next = "LR_SectNode",
+	Player = { "Where would I run into them?", "Where do they gather?" },
+	Replies = {
+		{ Text = "They wander the forests, {Sir}. But there are some of them everywhere.", When = { Nature = AnyNature } },
+		{ Text = "The forests, mostly. Mostly. They could be anywhere, and that's what I don't like.", When = { Nature = AnyNature } },
+	},
+}
+
+Options.LR_SectMeet = {
+	Label = "I'd like to meet them",
+	Next = "LR_SectNode",
+	Player = { "I'd like to hear them out.", "Maybe I should talk to one." },
+	Replies = {
+		{ Text = "Don't go near them. They're mad, {Sir}, and they may be dangerous.", When = { Nature = AnyNature } },
+		{ Text = "No. Whatever they say, stay away from them. Mad people with a cause are the worst kind.", When = { Nature = AnyNature } },
+	},
+}
+
 -- The corrupted
 
 Options.LR_Corrupted = {
@@ -307,6 +431,26 @@ Options.LR_Corrupted = {
 		{ Text = "I held one down once until the guards came. He was crying. That's what I remember.", When = { Role = Villager, Nature = Brave } },
 		{ Text = "We put them down, {Sir}. It's our duty. I knew two of them by name.", When = { Role = Guard, Nature = AnyNature } },
 		{ Text = "It's fast. A scream, then claws. If you see it start, clear the street and call us.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "They're extremely dangerous, {Sir}. They can become creatures at any moment.", When = { Role = Guard, Nature = AnyNature } },
+	},
+}
+
+Options.LR_CorruptedSigns = {
+	Label = "How do I spot one?",
+	Show = { Role = Guard },
+	Next = "LR_CorruptedNode",
+	Player = { "How do I tell who is corrupted?", "Are there any signs?" },
+	Replies = {
+		{
+			Text = "Look at the eye, {Sir}. And the right hand, the right arm. Anything strange there.",
+			When = { Nature = AnyNature },
+			More = { "If you see it, call us or tell one of the Shinsengumi. At once." },
+		},
+		{
+			Text = "Something wrong with an eye. Or with the right hand, or the arm.",
+			When = { Nature = AnyNature },
+			More = { "Don't deal with it alone. Find the Doshin or the Shinsengumi, immediately." },
+		},
 	},
 }
 
@@ -414,7 +558,7 @@ Options.LR_MissingTrust = {
 	Player = { "What does the Doshin do about it?", "Do you trust the guards to find them?" },
 	Replies = {
 		{ Text = "They keep us safe, {Sir}. If I stopped believing that, I couldn't step outside.", When = { Nature = Shy } },
-		{ Text = "They do what they can. And Okita always stops to ask how we are. Always!", When = { Nature = Gossip } },
+		{ Text = "They do what they can. And Okita of the Shinsengumi always asks how we are. Always!", When = { Nature = Gossip } },
 		{ Text = "I trust them. They bleed for us.", When = { Nature = Stoic } },
 		{ Text = "The finest force in the country. If they can't find them, nobody can.", When = { Nature = Proud } },
 		{ Text = "I trust them. I'd trust them more if someone in the castle listened to them.", When = { Nature = Brave } },
@@ -457,6 +601,7 @@ Options.LR_MasamuneWhy = {
 		{ Text = "A warrior's reasons are his own. He'll be back.", When = { Nature = Proud } },
 		{ Text = "Something in that castle. That's all I'll say, and I'll say it to anyone.", When = { Nature = Brave } },
 		{ Text = "I used to salute him every morning. Now I salute a closed gate.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "He has lost more than I can count, these last years. That must be it, {Sir}.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -468,6 +613,17 @@ Options.LR_MasamuneFriend = {
 		{ Text = "Only Katakura, his best friend. If Katakura can't reach him, nobody can.", When = { Nature = AnyNature } },
 		{ Text = "Katakura goes up to the castle and comes back down, {Sir}. And says nothing.", When = { Nature = AnyNature } },
 		{ Text = "Katakura. I asked him once how Masamune was. He bought me a drink and changed the subject.", When = { Nature = { "Gossip", "Brave" } } },
+	},
+}
+
+Options.LR_MasamuneDuel = {
+	Label = "Is he that strong?",
+	Show = { Role = Guard },
+	Next = "LR_MasamuneNode",
+	Player = { "Is he really that strong?", "I'm looking for a worthy opponent." },
+	Replies = {
+		{ Text = "If it's a great duel you want, {Sir}, Date is the opponent you're looking for.", When = { Nature = AnyNature } },
+		{ Text = "The strongest warrior Lord Oda has. You won't find a better duel, {Sir}. Or a harder one.", When = { Nature = AnyNature } },
 	},
 }
 
@@ -722,15 +878,15 @@ Options.LR_SwordsLegend = {
 }
 
 Options.LR_SwordsOkita = {
-	Label = "The Doshin?",
+	Label = "The Shinsengumi?",
 	Trust = 1,
 	Next = "LR_SwordsNode",
-	Player = { "And the Doshin? Are they any good?", "What of the Doshin's fighters?" },
+	Player = { "And the Shinsengumi? Are they any good?", "What of the Shinsengumi's fighters?" },
 	Replies = {
 		{ Text = "They stand between us and that night, {Sir}. I never pass one without bowing.", When = { Role = Villager, Nature = AnyNature } },
 		{ Text = "Okita is the gentlest soul in town. Carried my shopping once, sword and all.", When = { Role = Villager, Nature = AnyNature } },
 		{ Text = "Okita knows every child here by name. And they say no blade in the corps is faster.", When = { Role = Villager, Nature = AnyNature } },
-		{ Text = "We're good because we must be. And Okita? Kinder than the rest of us together.", When = { Role = Guard, Nature = AnyNature } },
+		{ Text = "They're good because they must be. And Okita? Kinder than all of us together.", When = { Role = Guard, Nature = AnyNature } },
 	},
 }
 
@@ -842,7 +998,7 @@ Options.LR_OpSawGuard = {
 	Next = "Chat",
 	Player = { "Tell the Doshin. Today.", "The guards should know of this." },
 	Replies = {
-		{ Text = "Yes. Yes, I'll go. Okita won't laugh at me, at least.", When = { Nature = AnyNature } },
+		{ Text = "Yes. Yes, I'll go. And if they laugh, I'll tell Okita. Okita never laughs at me.", When = { Nature = AnyNature } },
 		{ Text = "You're right. Better a fool at the guardhouse than a name on the list.", When = { Nature = AnyNature } },
 	},
 }
@@ -902,6 +1058,17 @@ Options.LR_OpRoadPass = {
 	Replies = {
 		{ Text = "So were they, swordsman.", When = { Nature = AnyNature } },
 		{ Text = "True enough. Pass through quickly, then.", When = { Nature = AnyNature } },
+	},
+}
+
+Options.LR_OpSectThanks = {
+	Label = "I'll be careful",
+	Trust = 1,
+	Next = "Chat",
+	Player = { "I'll be careful. Thank you.", "Good to know. I'll keep my distance." },
+	Replies = {
+		{ Text = "Do. And if one of them talks to you, keep walking.", When = { Nature = AnyNature } },
+		{ Text = "Good. I'd rather warn you than go looking for you.", When = { Nature = AnyNature } },
 	},
 }
 
@@ -966,6 +1133,16 @@ local Openers: { Dialogue.Opener } = {
 		Node = "LR_OpRoadNode",
 	},
 	{
+		Id = "LR_OpSect",
+		When = { Role = Guard, Attitude = Calm },
+		Chance = 0.5,
+		Lines = {
+			{ Text = "A warning, swordsman. In the forests, beware of the Sect of Discernment.", When = { Nature = AnyNature } },
+			{ Text = "You're going out there? There's a sect in the woods, {Sir}. They're not right.", When = { Nature = Shy } },
+		},
+		Node = "LR_OpSectNode",
+	},
+	{
 		Id = "LR_OpHope",
 		When = { Flag = "LR_FalseHope" },
 		Chance = 0.9,
@@ -1017,6 +1194,16 @@ local Pack: Dialogue.Pack = {
 		LR_Topics2 = { "LR_Corrupted", "LR_Missing", "LR_Older", "LR_Leave" },
 		LR_Topics3 = { "LR_Masamune", "LR_Stones", "LR_Hokusai", "LR_Leave" },
 
+		-- What only the guards talk about; villagers get the node of the same name without Guard.
+		GuardLR_Topics = { "LR_Oda", "LR_Shinsengumi", "LR_Night", "LR_More", "LR_Leave" },
+		GuardLR_Topics2 = { "LR_Corrupted", "LR_Sect", "LR_Missing", "LR_Older", "LR_Leave" },
+		GuardLR_NightNode = { "LR_NightYears", "LR_NightMask", "LR_NightGood", "LR_NightBoast", "LR_BackTopics" },
+		GuardLR_CorruptedNode = { "LR_CorruptedSigns", "LR_CorruptedWhy", "LR_CorruptedAlways", "LR_BackMore" },
+		GuardLR_MasamuneNode = { "LR_MasamuneWhy", "LR_MasamuneFriend", "LR_MasamuneDuel", "LR_BackOld" },
+		LR_ShinNode = { "LR_ShinWolves", "LR_ShinDoshin", "LR_BackTopics" },
+		LR_SectNode = { "LR_SectBelieve", "LR_SectWhere", "LR_SectMeet", "LR_BackMore" },
+		LR_OdaThatNode = { "LR_OdaThat", "LR_OdaPraise", "LR_BackTopics" },
+
 		LR_OdaNode = { "LR_OdaWhere", "LR_OdaLong", "LR_OdaPraise", "LR_BackTopics" },
 		LR_OdaNode2 = { "LR_OdaPraise", "LR_OdaInsult", "LR_BackTopics" },
 		LR_OdaAmends = { "LR_OdaSorry", "LR_OdaStand" },
@@ -1041,6 +1228,7 @@ local Pack: Dialogue.Pack = {
 		LR_OpSawNode2 = { "LR_OpSawBrave", "LR_OpSawGuard", "LR_OpSawDrunk" },
 		LR_OpRoadNode = { "LR_OpRoadNothing", "LR_OpRoadWhy", "LR_OpRoadPass" },
 		LR_OpRoadNode2 = { "LR_OpRoadHelp", "LR_OpRoadPass" },
+		LR_OpSectNode = { "LR_SectBelieve", "LR_SectWhere", "LR_OpSectThanks" },
 		LR_OpHopeNode = { "LR_OpHopeTruth", "LR_OpHopeKeep" },
 		LR_OpCheckedNode = { "LR_OpCheckedNothing", "LR_OpCheckedPrints" },
 	},

@@ -40,9 +40,6 @@ type Attempt = {
 }
 
 local Attempts: { [Player]: Attempt } = {}
-local GatePasses: { [Player]: Folder } = {}
-local GateConnections: { [Player]: RBXScriptConnection } = {}
-local GateBlockers: { BasePart } = {}
 local Kaneda: Model?
 local QuestAssets: Folder?
 local Center: BasePart?
@@ -193,42 +190,6 @@ local function SpawnAttack(Attempt: Attempt, Assets: Folder, Guard: Model, Layer
 	end)
 end
 
-local function UpdateGatePass(Player: Player)
-	local Connection = GateConnections[Player]
-	if Connection then
-		Connection:Disconnect()
-		GateConnections[Player] = nil
-	end
-	if GatePasses[Player] then
-		GatePasses[Player]:Destroy()
-		GatePasses[Player] = nil
-	end
-
-	local Character = Player.Character
-	if not Character or not KanedaQuestService:HasAccess(Player) or #GateBlockers == 0 then
-		return
-	end
-
-	local Pass = Instance.new("Folder")
-	Pass.Name = "MibuGatePass"
-	local function Exempt(Part: Instance)
-		if Part:IsA("BasePart") then
-			for _, Blocker in GateBlockers do
-				local Constraint = Instance.new("NoCollisionConstraint")
-				Constraint.Part0 = Blocker
-				Constraint.Part1 = Part
-				Constraint.Parent = Pass
-			end
-		end
-	end
-	for _, Part in Character:QueryDescendants("BasePart") do
-		Exempt(Part)
-	end
-	Pass.Parent = Character
-	GatePasses[Player] = Pass
-	GateConnections[Player] = Character.DescendantAdded:Connect(Exempt)
-end
-
 function KanedaQuestService:IsGuard(Target: Model): boolean
 	return Target == Kaneda
 end
@@ -362,7 +323,6 @@ function KanedaQuestService:Reset(Player: Player): boolean
 	Player:SetAttribute("MibuGateOpeningUntil", nil)
 	Player:SetAttribute("MibuVillageUnlocked", false)
 	Player:SetAttribute("KanedaSmokeUntil", nil)
-	UpdateGatePass(Player)
 	return true
 end
 
@@ -384,7 +344,6 @@ function KanedaQuestService:Complete(Player: Player): boolean
 	Player:SetAttribute("MibuGateOpeningUntil", OpeningUntil)
 	Player:SetAttribute("MibuVillageUnlocked", true)
 	Player:SetAttribute("KanedaSmokeUntil", SmokeUntil)
-	UpdateGatePass(Player)
 	QuestService:CompleteQuest(Player, QUEST)
 	self.Client.OpenGate:Fire(Player, Kaneda, OpeningUntil)
 	DataService:Checkpoint(Player)
@@ -404,7 +363,6 @@ function KanedaQuestService:CharacterReady(Player: Player)
 		QuestService:RemoveQuest(Player)
 	end
 	Player:SetAttribute("MibuVillageUnlocked", self:HasAccess(Player))
-	UpdateGatePass(Player)
 end
 
 local function CheckVillage()
@@ -475,6 +433,8 @@ function KanedaQuestService.KnitStart()
 		return
 	end
 
+	-- The gate is open to everyone on the server, so NPCs and horses go through it. It is shut only on the
+	-- client of a player without access (KanedaQuestController), which simulates their body and their horse.
 	for _, Name in { "LeftDoor", "RightDoor" } do
 		local Door = Doors:FindFirstChild(Name)
 		local Blocker = Collision:FindFirstChild(Name)
@@ -482,11 +442,8 @@ function KanedaQuestService.KnitStart()
 			warn(`Missing Kaneda gate leaf or collision for {Name}`)
 			return
 		end
-		table.insert(GateBlockers, Blocker)
-	end
-	for _, Blocker in GateBlockers do
-		Blocker.CanCollide = true
-		for _, Part in Doors[Blocker.Name]:QueryDescendants("BasePart") do
+		Blocker.CanCollide, Blocker.CanQuery, Blocker.CanTouch = false, false, false
+		for _, Part in Door:QueryDescendants("BasePart") do
 			local Visual = Part :: BasePart
 			Visual.CanCollide, Visual.CanQuery, Visual.CanTouch = false, false, false
 		end
@@ -508,11 +465,6 @@ function KanedaQuestService.KnitStart()
 		if Attempts[Player] then
 			KanedaQuestService:Cancel(Player)
 		end
-		if GateConnections[Player] then
-			GateConnections[Player]:Disconnect()
-			GateConnections[Player] = nil
-		end
-		GatePasses[Player] = nil
 	end)
 
 	local Elapsed = 0

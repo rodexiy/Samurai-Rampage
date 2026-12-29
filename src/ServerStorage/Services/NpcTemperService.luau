@@ -189,6 +189,7 @@ local NpcJusticeService
 local NpcMemoryService
 local NpcNewsService
 local NpcPathService
+local NpcRideService
 local NpcRoninService
 local NpcSpeechService
 local VillageStandingService
@@ -1042,6 +1043,11 @@ local function Observe(Player: Player, Character: Model, Root: BasePart)
 		if not IsAlive(Npc) or Npc:GetAttribute("InCombat") or not LayerService:CanSee(Npc, Character) then
 			continue
 		end
+		-- One who came along with the player (NpcFollowService) is in their company.
+		-- So is one the player brought to visit someone, while they wait for it.
+		if Npc:GetAttribute("CompanionUserId") == Player.UserId or NpcRideService:IsGuestOf(Npc, Player) then
+			continue
+		end
 
 		local Gap = Distance(Npc, Character)
 		if Gap > AwareRadius and not (Records[Npc] and Records[Npc].Relations[Player]) then
@@ -1225,6 +1231,7 @@ function NpcTemperService.KnitInit()
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	NpcRideService = Knit.GetService("NpcRideService")
 	NpcRoninService = Knit.GetService("NpcRoninService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	VillageStandingService = Knit.GetService("VillageStandingService")

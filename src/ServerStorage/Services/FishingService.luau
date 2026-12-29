@@ -19,6 +19,10 @@ local FishingService = Knit.CreateService({
 	},
 })
 
+-- Fires with the player and the fish's name when they land one.
+local Caught = Instance.new("BindableEvent")
+FishingService.Caught = Caught.Event
+
 type Session = {
 	Character: Model,
 	Token: number,
@@ -278,6 +282,7 @@ function FishingService:Finish(
 
 	local DisplayName = ItemService:GetItemData(Fish.Name).DisplayName
 	local AmountAdded = InventoryService:GiveItemToPlayer(Player, Item)
+	Caught:Fire(Player, DisplayName)
 	return if AmountAdded == 1 then "Caught" else "InventoryFull", DisplayName
 end
 

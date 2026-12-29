@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local Localization = require(ReplicatedStorage.Shared.Localization)
 local Compass = require(ReplicatedStorage.Shared.Utils.Compass)
 local Dialogue = require(ServerStorage.Services.Services.NpcSocialService.Dialogue)
@@ -20,6 +21,8 @@ local ScenePacks: { Dialogue.Pack } = {
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Strangers),
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Lore),
 	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Camp),
+	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Ride),
+	require(ServerStorage.Services.Services.NpcSocialService.Scenes.Fishing),
 }
 
 -- Talking to village NPCs. An unarmed player focuses on an NPC (holding the block input), which stops
@@ -217,6 +220,8 @@ local DoubtedTrust = -4
 
 -- The nodes the Scenes added: a scene isn't cut short by MaxTurns.
 local SceneNodes: { [string]: boolean } = {}
+-- What the NPC says when a talk starts on one of them.
+local NodeGreetings: { [string]: { Dialogue.Entry } } = {}
 -- How likely an NPC with nothing else to bring up starts one of the Openers, and how long it waits
 -- before starting another with the same player.
 local OpenerChance = 0.5
@@ -238,6 +243,9 @@ local function AddPack(Pack: Dialogue.Pack)
 	for Id, Option in Pack.Options or {} do
 		assert(Dialogue.Options[Id] == nil, "Scene option already exists: " .. Id)
 		Dialogue.Options[Id] = Option
+	end
+	for Name, Lines in Pack.Greetings or {} do
+		NodeGreetings[Name] = Lines
 	end
 	for _, Opener in Pack.Openers or {} do
 		table.insert(Dialogue.Openers, Opener)
@@ -264,11 +272,24 @@ for _, Pack in ScenePacks do
 end
 local Picker = Random.new()
 
+-- Fires with the NPC and the player whenever a talk between them is over, however it ended.
+local TalkEndedEvent = Instance.new("BindableEvent")
+
+NpcSocialService.TalkEnded = TalkEndedEvent.Event
+
+-- And whenever one starts.
+local TalkStartedEvent = Instance.new("BindableEvent")
+
+NpcSocialService.TalkStarted = TalkStartedEvent.Event
+
 local LayerService
 local LocalizationService
 local NpcChatterService
 local NpcFactService
 local NpcFavorService
+local NpcFishingTripService
+local NpcRideHomeService
+local NpcRideService
 local ObjectiveService
 local QuestService
 local NpcRewardLimitService
@@ -285,9 +306,11 @@ local InventoryService
 local ItemService
 local VillageStandingService
 
-local function IsUnarmed(Character: Model): boolean
-	return not Character:GetAttribute("WeaponEquipped") and not Character:GetAttribute("BowEquipped")
-		and Character:FindFirstChildWhichIsA("Tool") == nil
+-- To the one fishing with the player, a fishing rod in hand is no trouble.
+local function IsUnarmed(Player: Player, Character: Model, Target: Model): boolean
+	local Tool = Character:FindFirstChildWhichIsA("Tool")
+	local IsRod = Tool ~= nil and Tool.Name == FishingConfig.ToolName and Target:GetAttribute("CompanionUserId") == Player.UserId
+	return not Character:GetAttribute("WeaponEquipped") and not Character:GetAttribute("BowEquipped") and (Tool == nil or IsRod)
 end
 
 -- "Villager", "Guard" or "Ronin" for village NPCs, "Player" for another player, "Fighter" for anyone else
@@ -310,7 +333,7 @@ local function CanTalk(Player: Player, Target: Model): boolean
 	local Downed = Target:GetAttribute("Downed") == true
 	local Asked = NpcJusticeService:GetKind(Player) == "Archer" and NpcJusticeService:GetNode(Target, Player) ~= nil
 	if not Character or Character == Target or Character:GetAttribute("Died")
-		or not (Downed or IsUnarmed(Character) or (Asked and not Character:GetAttribute("WeaponEquipped")))
+		or not (Downed or IsUnarmed(Player, Character, Target) or (Asked and not Character:GetAttribute("WeaponEquipped")))
 		or not Target:IsDescendantOf(workspace) or Target:GetAttribute("Died") or not LayerService:CanSee(Target, Character)
 		or (Target:GetPivot().Position - Character:GetPivot().Position).Magnitude > FocusRange then
 		return false
@@ -709,6 +732,7 @@ local function EndSession(Player: Player, Notify: boolean)
 	if Notify then
 		NpcSocialService.Client.Ended:Fire(Player, Session.Npc)
 	end
+	TalkEndedEvent:Fire(Session.Npc, Player)
 end
 
 local function IsCurrent(Player: Player, Session: Session): boolean
@@ -848,16 +872,17 @@ local function TakeText(Context: ActionContext, Text: any): string?
 	return Text.Text
 end
 
-local function Rewarded(Context: ActionContext)
-	local Memory = NpcMemoryService:Get(Context.Npc, Context.Player)
+-- What doing the NPC a favor is worth, besides the pay.
+local function Rewarded(Npc: Model, Player: Player)
+	local Memory = NpcMemoryService:Get(Npc, Player)
 	Memory.Favors += 1
-	NpcRewardLimitService:AddFavor(Context.Player)
-	NpcMemoryService:AddTrust(Context.Npc, Context.Player, FavorTrust)
-	ReputationService:RecordAction(Context.Player, "FavorCompleted")
-	VillageStandingService:RecordAt("Favor", Context.Npc, Context.Player, {
-		Name = VillageStandingService:GetName(Context.Player),
-		Target = NpcChatterService:GetName(Context.Npc) or "a neighbour",
-		["Target.Gender"] = NpcChatterService:GetGender(Context.Npc),
+	NpcRewardLimitService:AddFavor(Player)
+	NpcMemoryService:AddTrust(Npc, Player, FavorTrust)
+	ReputationService:RecordAction(Player, "FavorCompleted")
+	VillageStandingService:RecordAt("Favor", Npc, Player, {
+		Name = VillageStandingService:GetName(Player),
+		Target = NpcChatterService:GetName(Npc) or "a neighbour",
+		["Target.Gender"] = NpcChatterService:GetGender(Npc),
 	})
 end
 
@@ -950,7 +975,8 @@ function Actions.AcceptFavor(Context: ActionContext): ActionResult?
 			return { Reply = TooLateLine, Next = "Chat" }
 		end
 		NpcMemoryService:SetFlag(Context.Npc, Context.Player, FavorCheckedFlag, FavorCheckSeconds)
-		return { Reply = Reply, After = SwapNames(Context) }
+		-- They set out together as soon as the talk is over (NpcRideService).
+		return { Reply = Reply, After = SwapNames(Context), End = Offer.Favor.Kind == "Ride" }
 	end
 
 	local Target = Offer and Offer.Target
@@ -1007,7 +1033,6 @@ end
 function Actions.FavorCheck(Context: ActionContext): ActionResult?
 	local Thanks = TakeText(Context, NpcFavorService:Complete(Context.Npc, Context.Player))
 	if Thanks then
-		Rewarded(Context)
 		return { Reply = Thanks, Branch = "Done", Next = "Talk", Coin = "ToPlayer" }
 	end
 
@@ -1024,7 +1049,7 @@ function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 
 		Memory.Favor = nil
 		ClearErrand(Context.Player, true)
-		Rewarded(Context)
+		Rewarded(Context.Npc, Context.Player)
 		return nil
 	end
 
@@ -1032,7 +1057,6 @@ function Actions.CompleteFavor(Context: ActionContext): ActionResult?
 	if not Thanks then
 		return nil
 	end
-	Rewarded(Context)
 	return { Reply = Thanks, Coin = "ToPlayer" }
 end
 
@@ -1527,6 +1551,58 @@ local function Finish(Player: Player, Session: Session)
 	end)
 end
 
+-- Asked to go fishing: only friends go, one trip at a time on the server (NpcFishingTripService). While
+-- there is another one it finds an excuse, the same way it would any other day.
+function Actions.GoFishing(Context: ActionContext): ActionResult
+	local Npc, Player = Context.Npc, Context.Player
+	local Standing = NpcMemoryService:GetStanding(Npc, Player)
+	if Standing ~= "Friend" and Standing ~= "Confidant" then
+		return { Branch = "NotYet" }
+	elseif NpcMemoryService:HasFlag(Npc, Player, "FishedLately") then
+		return { Branch = "Recent" }
+	elseif not NpcFishingTripService:TryReserve(Npc, Player) then
+		return { Branch = "Busy" }
+	end
+	return { Branch = "Accepts" }
+end
+
+-- Offered a ride back home from where it went (NpcRideHomeService).
+function Actions.OfferRideHome(Context: ActionContext): ActionResult
+	local Npc = Context.Npc
+	local Answer = NpcRideHomeService:Ask(Npc, Context.Player)
+	if Answer ~= "Yes" then
+		return { Branch = Answer, Next = Context.Session.Node }
+	end
+	return { Branch = if NpcRideService:IsVisiting(Npc) then "Accepts" else "OnTheWay" }
+end
+
+-- The player won't take it home after all.
+function Actions.LeaveCompanion(Context: ActionContext): ActionResult?
+	NpcRideHomeService:Stop(Context.Npc, Context.Player)
+	return nil
+end
+
+-- About the visit it is on, or comes from; without anything to tell, one of the option's replies.
+function Actions.VisitTalk(Context: ActionContext): ActionResult
+	return {
+		Reply = NpcRideService:GetVisitLine(Context.Npc, Context.Option.Topic or "News"),
+		Next = Context.Session.Node,
+	}
+end
+
+-- What a reply's Then has the NPC and the player set out to do once the talk is over.
+local Departures: { [string]: (Model, Player) -> () } = {
+	GoesFishing = function(Npc: Model, Player: Player)
+		NpcFishingTripService:Start(Npc, Player)
+	end,
+	StopsFishing = function(Npc: Model, Player: Player)
+		NpcFishingTripService:Leave(Npc, Player)
+	end,
+	GoesHome = function(Npc: Model, Player: Player)
+		NpcRideHomeService:Start(Npc, Player)
+	end,
+}
+
 -- What the NPC answers: what the action decided, else the option's branch the action chose, else one
 -- of its replies; then whether it is repeating itself.
 local function GetReplies(Npc: Model, Player: Player, Option: Dialogue.Option, Result: ActionResult?): ({ string }, Picked?)
@@ -1738,6 +1814,17 @@ local function Choose(Player: Player, Session: Session, Option: Dialogue.Option)
 		return nil
 	end
 
+	-- Off somewhere together, or home from there.
+	local Departure = if Reply and Reply.Then then Departures[Reply.Then] else nil
+	if Departure then
+		task.wait(NpcSpeechService:GetWriteWait({ Npc }) + ThenDelay)
+		if IsCurrent(Player, Session) then
+			EndSession(Player, true)
+			task.spawn(Departure, Npc, Player)
+		end
+		return nil
+	end
+
 	-- "Try it": drawing a blade on the NPC now is taken up as a duel (NpcTemperService).
 	if Reply and Reply.Then == "Dare" then
 		NpcTemperService:Dare(Npc, Player)
@@ -1843,12 +1930,19 @@ local function GetStart(Target: Model, Player: Player): (string?, boolean, boole
 		return CampNode, false, false
 	end
 
+	local Trip = NpcFishingTripService:GetNode(Target, Player) or NpcRideHomeService:GetNode(Target, Player)
+		or NpcRideService:GetNode(Target, Player)
+	if Trip then
+		return ResolveNode(Target, Trip), false, false
+	end
+
 	-- An NPC already upset with the player has no small talk for them: it is tense from the start.
 	local Attitude = NpcTemperService:GetAttitude(Target, Player)
 	if Attitude == "Annoyed" or Attitude == "Angry" then
 		return ResolveNode(Target, "Tense"), false, false
 	end
-	return ResolveNode(Target, Dialogue.Start), false, false
+	-- Away from the village it talks about where it is, not about the street it lives on.
+	return ResolveNode(Target, NpcRideService:GetHomeNode(Target) or Dialogue.Start), false, false
 end
 
 type Interruption = "Welcome" | "Polite" | "Annoyed" | "Curious" | "Hushed" | "Cold" | "Guards"
@@ -2068,6 +2162,13 @@ function NpcSocialService.Client:Focus(Player: Player, Target: Model?): FocusInf
 		NpcMemoryService:BeginTalk(Target, Player)
 	end
 
+	TalkStartedEvent:Fire(Target, Player)
+	local Welcome = NodeGreetings[Start] and PickLine(NodeGreetings[Start], Target, Player, true)
+	if Welcome then
+		task.spawn(Greet, Session, Player, { Welcome.Text })
+		return MakeFocusInfo(Session, Player)
+	end
+
 	local FavorCheck, FavorValues = nil, nil
 	if Engaged then
 		FavorCheck, FavorValues = PickFavorCheck(Session, Player)
@@ -2181,6 +2282,16 @@ function NpcSocialService:GetTalk(Player: Player): (Model?, Model?)
 	return Session.Npc, Session.Companion
 end
 
+-- Whether any player is talking to the NPC.
+function NpcSocialService:IsTalkedTo(Npc: Model): boolean
+	for _, Session in Sessions do
+		if Session.Npc == Npc or Session.Companion == Npc then
+			return true
+		end
+	end
+	return false
+end
+
 -- Whether the NPC hasn't just asked the player for a favor, and the player does none for anyone and
 -- hasn't done enough of them lately.
 function NpcSocialService:CanAskFavor(Npc: Model, Player: Player): boolean
@@ -2207,6 +2318,9 @@ function NpcSocialService.KnitInit()
 	NpcChatterService = Knit.GetService("NpcChatterService")
 	NpcFactService = Knit.GetService("NpcFactService")
 	NpcFavorService = Knit.GetService("NpcFavorService")
+	NpcFishingTripService = Knit.GetService("NpcFishingTripService")
+	NpcRideHomeService = Knit.GetService("NpcRideHomeService")
+	NpcRideService = Knit.GetService("NpcRideService")
 	ObjectiveService = Knit.GetService("ObjectiveService")
 	QuestService = Knit.GetService("QuestService")
 	NpcRewardLimitService = Knit.GetService("NpcRewardLimitService")
@@ -2224,6 +2338,14 @@ function NpcSocialService.KnitInit()
 end
 
 function NpcSocialService.KnitStart()
+	NpcFavorService.Completed:Connect(function(Npc: Model, Player: Player, Kind: string)
+		Rewarded(Npc, Player)
+		-- Paid on the road, without a talk that shows it.
+		if Kind == "Ride" and Player.Character then
+			HandCoin(Npc, Player.Character)
+		end
+	end)
+
 	NpcMemoryService.ErrandLost:Connect(function(Player: Player)
 		ClearErrand(Player, false)
 	end)

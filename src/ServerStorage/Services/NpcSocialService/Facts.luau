@@ -1414,7 +1414,7 @@ local Facts: Facts = {
 			{
 				Role = Guard,
 				Lines = {
-					"Our captain fought at the siege of Osaka, {Sir}. He has a scar from ear to chin.",
+					"Our captain held the south gate one hyakki yagyo, {Sir}. He has a scar from ear to chin.",
 					"He is hard, but no man in the Doshin has died under him.",
 				},
 				Recall = "Our captain is hard, {Sir}, but he keeps us alive.",
@@ -1553,6 +1553,22 @@ local Facts: Facts = {
 				},
 				Recall = "I haven't mentioned it, {Sir}. And neither have you.",
 			},
+			{
+				Role = Guard,
+				Lines = {
+					"Before Lord Oda came, Mibu was mud and a few huts, {Sir}. He changed life for all of us.",
+					"Work, markets, full bowls. The children here don't know what hunger is.",
+				},
+				Recall = "He changed life for all of us, {Sir}. I don't forget it.",
+			},
+			{
+				Role = Guard,
+				Lines = {
+					"I'm grateful to him for the Shinsengumi, {Sir}. That idea was his.",
+					"Without them, the hyakki yagyo would have emptied this town years ago.",
+				},
+				Recall = "The Shinsengumi were his idea, {Sir}. I'm still grateful.",
+			},
 		},
 		-- Date Masamune, shut away in the castle.
 		Masamune = {
@@ -1614,6 +1630,22 @@ local Facts: Facts = {
 					"But he doesn't come out, not even then.",
 				},
 				Recall = "I'd still follow him, {Sir}. If he came out.",
+			},
+			{
+				Role = Guard,
+				Lines = {
+					"The strongest warrior Lord Oda has, {Sir}. But I hear he's been strange lately.",
+					"After all he has lost these last years, who wouldn't be?",
+				},
+				Recall = "Still strange, from what I hear, {Sir}. He has lost too much.",
+			},
+			{
+				Role = Guard,
+				Lines = {
+					"If you want a great duel, {Sir}, there's no better opponent than Date Masamune.",
+					"He has lost a great deal these last years. At least his best friend still takes care of him.",
+				},
+				Recall = "For a great duel, {Sir}, it's still Date.",
 			},
 		},
 		-- The dosojin stones. Most think nothing of them; a few hint that they know more, and never say what.

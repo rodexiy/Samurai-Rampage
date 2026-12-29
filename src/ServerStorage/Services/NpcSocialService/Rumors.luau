@@ -75,6 +75,35 @@ local Rumors: Rumors = {
 			Where = "The old bridge, at dusk. I take the long way round.",
 			Who = "{Someone}, sober. That's what worries me.",
 		},
+		-- What the Doshin warn travellers about
+		{
+			When = { Role = { "Guard" } },
+			Text = "Be careful with the Sect of Discernment, {Sir}. That's what they call themselves.",
+			More = "They believe in a being that 'lets you see beyond'. And they say we must 'listen more'.",
+			Where = "They wander the forests. But there are some of them everywhere, {Sir}.",
+			Who = "Every patrol back from the woods. That's all we know, and it's enough to stay away.",
+		},
+		{
+			When = { Role = { "Guard" } },
+			Text = "Another yokai sighting, {Sir}. There are more and more of them every year.",
+			More = "It used to be one night a year. Now the report book never closes.",
+			Where = "The bridge, the wells, the edge of the woods. Pick one.",
+			Who = "Honest people, and sober. I write down every word.",
+		},
+		{
+			When = { Role = { "Guard" } },
+			Text = "If you see something strange in someone's eye, {Sir}, or in the right hand or arm, tell us.",
+			More = "It may be a corrupted. They can become creatures at any moment.",
+			Where = "It could be anywhere. The market, the temple, the house next door.",
+			Who = "Those are our orders. Call us, or tell one of the Shinsengumi. At once.",
+		},
+		{
+			When = { Role = { "Guard" } },
+			Text = "They say Date Masamune has been strange lately, {Sir}.",
+			More = "He has lost so much these last years. At least his best friend still looks after him.",
+			Where = "Up at the castle. We only hear what comes down.",
+			Who = "The men at the castle gate. They speak of it quietly.",
+		},
 		{
 			When = { Season = { "Autumn" } },
 			Text = "The hyakki yagyo is coming, {Sir}. People are already mending their masks.",

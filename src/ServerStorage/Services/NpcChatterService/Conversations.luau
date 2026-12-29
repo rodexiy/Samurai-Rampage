@@ -1395,6 +1395,70 @@ local Conversations: { Conversation } = {
 		},
 	},
 
+	-- What worries the Doshin: the sect, the yokai, the corrupted, Lord Oda and Date Masamune
+	{
+		Roles = { "Guard", "Guard" },
+		Lines = {
+			{ "A", "The forest patrol met them again. The Sect of Discernment." },
+			{ "B", "What did they say this time?" },
+			{ "A", "That we need to listen more." },
+			{ "B", "I'd listen from very far away." },
+		},
+	},
+	{
+		Roles = { "Guard", "Guard" },
+		Lines = {
+			{ "A", "Did you see the Shinsengumi at the last hyakki yagyo?" },
+			{ "B", "I saw three yokai fall before I had drawn." },
+			{ "A", "As if the wolves weren't even of this time." },
+			{ "B", "As long as they're on our side of it." },
+		},
+	},
+	{
+		Roles = { "Guard", "Guard" },
+		Lines = {
+			{ "A", "Do you miss it? Lord Oda, out among the people?" },
+			{ "B", "Every day. But he must be ill, since... that." },
+			{ "A", "Yes. Since that." },
+			{ "B", "...Let's go and check the gate." },
+		},
+	},
+	{
+		Roles = { "Guard", "Guard" },
+		Lines = {
+			{ "A", "I hear Date has been strange lately." },
+			{ "B", "After so many losses, who wouldn't be?" },
+			{ "A", "At least he has Katakura." },
+			{ "B", "Yes. Thank the kami for Katakura." },
+		},
+	},
+	{
+		Roles = { "Guard", "Guard" },
+		Lines = {
+			{ "A", "Three more yokai reports this week." },
+			{ "B", "It isn't even the season for them." },
+			{ "A", "There's no season any more. Only more reports." },
+		},
+	},
+	{
+		Roles = { "Villager", "Guard" },
+		Lines = {
+			{ "A", "Watchman, someone in the woods told me I need to 'listen more'." },
+			{ "B", "Did you go near them?" },
+			{ "A", "No. They smiled too much." },
+			{ "B", "Good. Keep away from that sect, {A}. They're not right." },
+		},
+	},
+	{
+		Roles = { "Villager", "Guard" },
+		Lines = {
+			{ "A", "How do I tell a corrupted, {B}?" },
+			{ "B", "The eye. The right hand, the right arm. Anything strange there." },
+			{ "A", "And if I see it?" },
+			{ "B", "Don't wait. Call us, or find one of the Shinsengumi." },
+		},
+	},
+
 	-- News of something that really happened, told by A, who knows, to B, who doesn't yet
 	-- Quarrels and robberies in the street (VillageEventService)
 	{

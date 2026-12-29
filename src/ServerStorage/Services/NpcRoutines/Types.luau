@@ -26,7 +26,8 @@ export type Work = {
 export type Stage = {
 	Minute: number,
 	Activity: string,
-	Marker: string,
+	-- Left out for one that never leaves its place.
+	Marker: string?,
 	MarkerAliases: { string }?,
 	LocalOffset: CFrame?,
 	FaceMarker: boolean?,
@@ -39,7 +40,8 @@ export type Stage = {
 
 export type Definition = {
 	ModelNames: { string },
-	MarkerFolder: string,
+	-- Its markers in NPCPaths; without them it stays where it was placed, and every stage is a Work.
+	MarkerFolder: string?,
 	WalkSpeed: number?,
 	CanRun: boolean?,
 	RunSpeed: number?,

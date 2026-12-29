@@ -11,6 +11,7 @@ local Scheduled: { Types.Definition } = {
 	require(ServerStorage.Services.Services.NpcRoutines.Kawashiri),
 	require(ServerStorage.Services.Services.NpcRoutines.Minokichi),
 	require(ServerStorage.Services.Services.NpcRoutines.Yagyu),
+	require(ServerStorage.Services.Services.NpcRoutines.Kotetsu),
 }
 
 local Stationary: { [string]: string } = {

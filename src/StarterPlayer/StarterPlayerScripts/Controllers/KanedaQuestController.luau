@@ -61,6 +61,21 @@ local function GatePose(Closed: CFrame, Degrees: number): CFrame
 	return Closed * CFrame.Angles(0, math.rad(Degrees), 0)
 end
 
+-- The server leaves the gate open for NPCs and horses: only a player without access finds it shut.
+local function RefreshBlockers()
+	local Important = workspace:FindFirstChild("Important")
+	local Doors = Important and Important:FindFirstChild("MibuVillageDoors")
+	local Collision = Doors and Doors:FindFirstChild("ClosedCollision")
+	if not Collision then
+		return
+	end
+
+	local Closed = Player:GetAttribute("MibuVillageUnlocked") ~= true
+	for _, Blocker in Collision:QueryDescendants("BasePart") do
+		(Blocker :: BasePart).CanCollide = Closed
+	end
+end
+
 local function RefreshGate()
 	if Current and Current.Kind == "Gate" then
 		return
@@ -303,7 +318,7 @@ local function ReturnToTalk(Duration: number)
 	end
 end
 
-local function MakeActor(Scene: Scene, Npc: Model, Blockers: Instance?): Model
+local function MakeActor(Scene: Scene, Npc: Model): Model
 	local Actor = Npc:Clone()
 	Scene.Actor = Actor
 	for _, Tag in Actor:GetTags() do
@@ -317,17 +332,10 @@ local function MakeActor(Scene: Scene, Npc: Model, Blockers: Instance?): Model
 	for _, Item in Actor:QueryDescendants("ModuleScript, BaseScript, ProximityPrompt, Highlight") do
 		Item:Destroy()
 	end
-	local BlockerParts = if Blockers then Blockers:QueryDescendants("BasePart") else {}
 	for _, Item in Actor:QueryDescendants("BasePart") do
 		local Part = Item :: BasePart
 		Part.CanTouch = false
 		Part.LocalTransparencyModifier = 0
-		for _, Blocker in BlockerParts do
-			local Constraint = Instance.new("NoCollisionConstraint")
-			Constraint.Part0 = Part
-			Constraint.Part1 = Blocker :: BasePart
-			Constraint.Parent = Part
-		end
 	end
 	local Root = assert(Actor.PrimaryPart, "Kaneda needs a PrimaryPart")
 	local Look = Root:FindFirstChild("LookPlayer")
@@ -458,9 +466,7 @@ local function SwingDoor(
 end
 
 local function OpenGate(Scene: Scene, Npc: Model, Left: Model, Right: Model, LeftClosed: CFrame, RightClosed: CFrame, Clips: Instance)
-	local Doors = Left.Parent
-	local Blockers = Doors and Doors:FindFirstChild("ClosedCollision")
-	local Actor = MakeActor(Scene, Npc, Blockers)
+	local Actor = MakeActor(Scene, Npc)
 	local Humanoid = assert(Actor:FindFirstChildWhichIsA("Humanoid"), "Kaneda needs a Humanoid")
 	Humanoid.WalkSpeed = 11
 	Humanoid.AutoRotate = true
@@ -570,6 +576,8 @@ function KanedaQuestController.KnitStart()
 	end)
 
 	Player:GetAttributeChangedSignal("MibuVillageUnlocked"):Connect(function()
+		RefreshBlockers()
+
 		local Scene = Current
 		if Scene and Scene.Kind == "Gate" and not Player:GetAttribute("MibuVillageUnlocked") then
 			Finish(Scene)
@@ -584,12 +592,19 @@ function KanedaQuestController.KnitStart()
 		end
 	end)
 	workspace.DescendantAdded:Connect(function(Item: Instance)
-		if Item:IsA("Model") and (Item.Name == "LeftDoor" or Item.Name == "RightDoor") then
+		if Item.Name ~= "LeftDoor" and Item.Name ~= "RightDoor" then
+			return
+		end
+
+		if Item:IsA("Model") then
 			task.defer(RefreshGate)
+		elseif Item:IsA("BasePart") then
+			task.defer(RefreshBlockers)
 		end
 	end)
 	Player:GetAttributeChangedSignal("KanedaSmokeUntil"):Connect(RefreshSmoke)
 	RefreshGate()
+	RefreshBlockers()
 	RefreshSmoke()
 end
 

@@ -22,8 +22,10 @@ local WATER_CONTACT_DEPTH = 0.25
 
 type PartState = { CanCollide: boolean, Massless: boolean }
 type DismountMode = "Knockback" | "Water"
+-- Who sits on a horse: a player, or an NPC riding behind the horse's owner.
+type RiderKey = Player | Model
 type RiderState = {
-	Player: Player,
+	Key: RiderKey,
 	Character: Model,
 	Humanoid: Humanoid,
 	AutoRotate: boolean,
@@ -51,7 +53,7 @@ type HorseState = {
 
 local Horses: { [Player]: HorseState } = {}
 local HorsesByModel: { [Model]: HorseState } = {}
-local MountedHorses: { [Player]: HorseState } = {}
+local MountedHorses: { [RiderKey]: HorseState } = {}
 local LastSpawn: { [Player]: number } = {}
 local HorseFolder: Folder
 local LookEvent: UnreliableRemoteEvent
@@ -285,8 +287,8 @@ local function UpdateMountPrompt(State: HorseState)
 	State.Prompt.Enabled = not State.Rider or not State.Passenger
 end
 
-local function GetOccupant(State: HorseState, Player: Player): RiderState?
-	return if State.Owner == Player then State.Rider else State.Passenger
+local function GetOccupant(State: HorseState, Key: RiderKey): RiderState?
+	return if State.Owner == Key then State.Rider else State.Passenger
 end
 
 function HorseService:GetMountedHorse(Player: Player): Model?
@@ -322,17 +324,23 @@ local function PlaceDismountedRider(State: HorseState, Rider: RiderState, Root: 
 	end
 end
 
-function HorseService:Dismount(Player: Player, Mode: DismountMode?)
-	local State = MountedHorses[Player]
-	local Rider = State and GetOccupant(State, Player)
+-- Gets a player or an NPC off its horse. An NPC only rides along with the owner, so it gets off with them.
+function HorseService:Dismount(Key: RiderKey, Mode: DismountMode?)
+	local State = MountedHorses[Key]
+	local Rider = State and GetOccupant(State, Key)
 	if not State or not Rider then
 		return
 	end
 
-	local IsDriver = State.Owner == Player
+	local IsDriver = State.Owner == Key
+	local Passenger = State.Passenger
+	if IsDriver and Passenger and Passenger.Key:IsA("Model") then
+		self:Dismount(Passenger.Key)
+	end
+
 	local PreserveMomentum = Mode == "Knockback"
 	local MountVelocity = State.Root.AssemblyLinearVelocity
-	MountedHorses[Player] = nil
+	MountedHorses[Key] = nil
 	if IsDriver then
 		State.Rider = nil
 		State.Model:SetAttribute("RiderLookDirection", nil)
@@ -371,7 +379,11 @@ function HorseService:Dismount(Player: Player, Mode: DismountMode?)
 		CharacterRoot.AssemblyLinearVelocity = Vector3.zero
 		CharacterRoot.AssemblyAngularVelocity = Vector3.zero
 		if CharacterRoot:IsDescendantOf(workspace) then
-			CharacterRoot:SetNetworkOwnershipAuto()
+			if Key:IsA("Player") then
+				CharacterRoot:SetNetworkOwnershipAuto()
+			else
+				CharacterRoot:SetNetworkOwner(nil)
+			end
 		end
 	end
 
@@ -391,10 +403,10 @@ function HorseService:Dismount(Player: Player, Mode: DismountMode?)
 end
 
 function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirection: Vector3?): boolean
-	local Player = Players:GetPlayerFromCharacter(Character)
-	local State = Player and MountedHorses[Player]
-	local Rider = State and Player and GetOccupant(State, Player)
-	if not Player or not State or not Rider or Rider.Character ~= Character then
+	local Key: RiderKey = Players:GetPlayerFromCharacter(Character) or Character
+	local State = MountedHorses[Key]
+	local Rider = State and GetOccupant(State, Key)
+	if not State or not Rider or Rider.Character ~= Character then
 		return false
 	end
 
@@ -405,7 +417,7 @@ function HorseService:KnockOff(Character: Model, Attacker: Model, AttackDirectio
 		Direction = HorseGrounding.HorizontalDirection(Attacker:GetPivot().LookVector)
 	end
 
-	self:Dismount(Player, "Knockback")
+	self:Dismount(Key, "Knockback")
 	KnockbackService:FlingWithVelocity(Character, Velocity
 		+ Direction.Unit * HorseConfig.HitDismount.KnockbackSpeed
 		+ Vector3.yAxis * HorseConfig.HitDismount.UpwardSpeed)
@@ -432,6 +444,54 @@ local function GetEntryFrame(Root: BasePart, Claimed: any): CFrame
 	return CFrame.lookAt(Claimed.Position, Claimed.Position + HorseGrounding.HorizontalDirection(Claimed.LookVector))
 end
 
+-- Whether the character stands by the horse with nothing in between.
+local function IsWithinReach(State: HorseState, Character: Model, Root: BasePart): boolean
+	local Offset = State.Root.Position - Root.Position
+	return Offset.Magnitude <= HorseConfig.MountDistance and workspace:Raycast(Root.Position, Offset, GetGroundParams(Character)) == nil
+end
+
+-- Welds the character onto the seat, the saddle for the horse's owner and behind it for anyone else.
+-- Entry is where it stood, for the mounting animation.
+local function TakeSeat(State: HorseState, Key: RiderKey, Character: Model, Humanoid: Humanoid, Root: BasePart, Entry: CFrame): RiderState
+	local Parts: { [BasePart]: PartState } = {}
+	for _, Part in Character:QueryDescendants("BasePart") :: { BasePart } do
+		Parts[Part] = { CanCollide = Part.CanCollide, Massless = Part.Massless }
+		Part.CanCollide = false
+		Part.Massless = true
+	end
+
+	local AutoRotate = Humanoid.AutoRotate
+	local PlatformStand = Humanoid.PlatformStand
+	local IsDriver = State.Owner == Key
+	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
+	local SeatFrame = State.Root.CFrame * Seat
+	local Side = SeatFrame:PointToObjectSpace(Root.Position).X
+	-- Where the player stood, from the seat: every client starts the mounting animation from there.
+	Character:SetAttribute("HorseMountEntry", SeatFrame:ToObjectSpace(Entry))
+	Character:SetAttribute("HorseMountTime", workspace:GetServerTimeNow())
+	Character:SetAttribute("HorseMountSide", if Side < 0 then "Left" else "Right")
+	Character:SetAttribute("InHorse", true)
+	Humanoid.AutoRotate = false
+	Humanoid.PlatformStand = true
+	Humanoid.Jump = false
+	Character:SetAttribute("Running", false)
+	Root.CFrame = SeatFrame
+
+	local Weld = Instance.new("Weld")
+	Weld.Name = if IsDriver then "RiderWeld" else "PassengerWeld"
+	Weld.Part0 = State.Root
+	Weld.Part1 = Root
+	Weld.C0 = Seat
+	Weld.C1 = CFrame.identity
+	Weld.Parent = State.Root
+	MountedHorses[Key] = State
+
+	return {
+		Key = Key, Character = Character, Humanoid = Humanoid, AutoRotate = AutoRotate,
+		PlatformStand = PlatformStand, Parts = Parts, Weld = Weld,
+	}
+end
+
 function HorseService:Mount(Player: Player, Model: Model, Claimed: any)
 	local State = HorsesByModel[Model]
 	local Character = Player.Character
@@ -450,12 +510,7 @@ function HorseService:Mount(Player: Player, Model: Model, Claimed: any)
 
 	local Root = Character.PrimaryPart
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
-	if not Root or not Humanoid or (Root.Position - State.Root.Position).Magnitude > HorseConfig.MountDistance then
-		return
-	end
-
-	local Params = GetGroundParams(Character)
-	if workspace:Raycast(Root.Position, State.Root.Position - Root.Position, Params) then
+	if not Root or not Humanoid or not IsWithinReach(State, Character, Root) then
 		return
 	end
 
@@ -463,41 +518,7 @@ function HorseService:Mount(Player: Player, Model: Model, Claimed: any)
 		WeaponService:SetEquippedState(Character, false)
 	end
 
-	local Parts: { [BasePart]: PartState } = {}
-	for _, Part in Character:QueryDescendants("BasePart") :: { BasePart } do
-		Parts[Part] = { CanCollide = Part.CanCollide, Massless = Part.Massless }
-		Part.CanCollide = false
-		Part.Massless = true
-	end
-
-	local AutoRotate = Humanoid.AutoRotate
-	local PlatformStand = Humanoid.PlatformStand
-	local Seat = if IsDriver then HorseConfig.RiderOffset else HorseConfig.PassengerOffset
-	local SeatFrame = State.Root.CFrame * Seat
-	local Side = SeatFrame:PointToObjectSpace(Root.Position).X
-	-- Where the player stood, from the seat: every client starts the mounting animation from there.
-	Character:SetAttribute("HorseMountEntry", SeatFrame:ToObjectSpace(GetEntryFrame(Root, Claimed)))
-	Character:SetAttribute("HorseMountTime", workspace:GetServerTimeNow())
-	Character:SetAttribute("HorseMountSide", if Side < 0 then "Left" else "Right")
-	Character:SetAttribute("InHorse", true)
-	Humanoid.AutoRotate = false
-	Humanoid.PlatformStand = true
-	Humanoid.Jump = false
-	Character:SetAttribute("Running", false)
-	Root.CFrame = SeatFrame
-
-	local Weld = Instance.new("Weld")
-	Weld.Name = if IsDriver then "RiderWeld" else "PassengerWeld"
-	Weld.Part0 = State.Root
-	Weld.Part1 = Root
-	Weld.C0 = Seat
-	Weld.C1 = CFrame.identity
-	Weld.Parent = State.Root
-	local Occupant: RiderState = {
-		Player = Player, Character = Character, Humanoid = Humanoid, AutoRotate = AutoRotate,
-		PlatformStand = PlatformStand, Parts = Parts, Weld = Weld,
-	}
-	MountedHorses[Player] = State
+	local Occupant = TakeSeat(State, Player, Character, Humanoid, Root, GetEntryFrame(Root, Claimed))
 	if IsDriver then
 		State.Rider = Occupant
 		State.LastLook = -math.huge
@@ -517,6 +538,31 @@ function HorseService:Mount(Player: Player, Model: Model, Claimed: any)
 	UpdateMountPrompt(State)
 end
 
+-- Seats an NPC standing by the horse Driver is riding behind them. False while it can't get on.
+function HorseService:MountNpc(Npc: Model, Driver: Player): boolean
+	local State = Horses[Driver]
+	local Root = Npc.PrimaryPart
+	local Humanoid = Npc:FindFirstChildWhichIsA("Humanoid")
+	if not State or not State.Rider or State.Passenger or MountedHorses[Npc] or not Root or not Humanoid
+		or not HorseConfig.CanMount(Npc) or not IsWithinReach(State, Npc, Root) then
+		return false
+	end
+
+	State.Passenger = TakeSeat(State, Npc, Npc, Humanoid, Root, Root.CFrame)
+	State.Root:SetNetworkOwner(Driver)
+	State.Model:SetAttribute("PassengerUserId", HorseConfig.NpcPassengerId)
+	Npc:SetAttribute("Mounted", true)
+	UpdateMountPrompt(State)
+
+	return true
+end
+
+-- Whether someone already sits behind the owner of the horse Player is riding.
+function HorseService:HasPassenger(Player: Player): boolean
+	local State = Horses[Player]
+	return State ~= nil and State.Passenger ~= nil
+end
+
 function HorseService:Despawn(Player: Player)
 	local State = Horses[Player]
 	if not State then
@@ -524,10 +570,10 @@ function HorseService:Despawn(Player: Player)
 	end
 
 	if State.Passenger then
-		self:Dismount(State.Passenger.Player)
+		self:Dismount(State.Passenger.Key)
 	end
 	if State.Rider then
-		self:Dismount(State.Rider.Player)
+		self:Dismount(State.Rider.Key)
 	end
 	Horses[Player] = nil
 	HorsesByModel[State.Model] = nil
@@ -632,7 +678,7 @@ local function DismountBeforeLayerChange(Subject: Instance)
 
 	local Owned = Horses[Subject]
 	if Owned and Owned.Passenger then
-		HorseService:Dismount(Owned.Passenger.Player)
+		HorseService:Dismount(Owned.Passenger.Key)
 	end
 end
 
@@ -772,7 +818,8 @@ local function IsInWater(State: HorseState): boolean
 end
 
 local function IsOccupantPresent(Occupant: RiderState): boolean
-	return Occupant.Player.Character == Occupant.Character and Occupant.Character.Parent ~= nil and Occupant.Humanoid.Health > 0
+	local Key = Occupant.Key
+	return (Key:IsA("Model") or Key.Character == Occupant.Character) and Occupant.Character.Parent ~= nil and Occupant.Humanoid.Health > 0
 end
 
 local function IsOccupantBlocked(Occupant: RiderState): boolean
@@ -787,7 +834,7 @@ end
 local function ValidateOccupants(Player: Player, State: HorseState, Now: number)
 	local Passenger = State.Passenger
 	if Passenger and (not IsOccupantPresent(Passenger) or IsOccupantBlocked(Passenger)) then
-		HorseService:Dismount(Passenger.Player)
+		HorseService:Dismount(Passenger.Key)
 	end
 
 	local Rider = State.Rider

@@ -1341,4 +1341,5 @@ return {
 	["Ever wanted to see Kyoto? Or Sakai?"] = "京か堺を見たいと思ったことはあるか？",
 	["I'd like to see the palace guards in Kyoto. Proper armour, they say. Gold crests."] = "京の御所の番人を見てみたいな。立派な具足で、金の紋だそうだ。",
 	["My great-grandfather saw the Golden Pavilion. He described it to us every New Year."] = "ひい爺さんは金閣を見たんだ。正月のたびに聞かされたよ。",
+	["*groans*"] = "*うめく*",
 }

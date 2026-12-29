@@ -26,6 +26,8 @@ type Routine = {
 	StageIndex: number?,
 	Revision: number,
 	Paused: boolean,
+	-- Who paused it; it goes on once all of them let go.
+	Holders: { [string]: boolean },
 	PatrolStops: { CFrame }?,
 	PatrolIndex: number?,
 	SleepExit: CFrame?,
@@ -33,6 +35,7 @@ type Routine = {
 }
 
 local StageRetrySeconds = 10
+local DefaultHolder = "Dialog"
 
 local Routines: { [Model]: Routine } = {}
 local NextSchedule: thread?
@@ -42,7 +45,7 @@ local function IsCurrent(Routine: Routine, Revision: number): boolean
 	return not Routine.Paused and Routine.Revision == Revision and Routine.Character:IsDescendantOf(workspace)
 end
 
-function NpcRoutineService:SetAnimation(Character: Model, Activity: string, Animation: string?, Looped: boolean?, Speed: number?)
+function NpcRoutineService:SetAnimation(Character: Model, Activity: string?, Animation: string?, Looped: boolean?, Speed: number?)
 	Character:SetAttribute("RoutineActivity", Activity)
 	Character:SetAttribute("RoutineAnimationLooped", Looped)
 	Character:SetAttribute("RoutineAnimationSpeed", Speed)
@@ -290,6 +293,16 @@ function NpcRoutineService:IsSeated(Character: Model): boolean
 	return Routine ~= nil and Routine.Seat ~= nil
 end
 
+-- Whether it talks without getting up or turning around: it is sitting or meditating.
+function NpcRoutineService:IsSettled(Character: Model): boolean
+	return self:IsSeated(Character) or Character:GetAttribute("RoutineActivity") == "Meditating"
+end
+
+function NpcRoutineService:IsPaused(Character: Model): boolean
+	local Routine = Routines[Character]
+	return Routine ~= nil and Routine.Paused
+end
+
 function NpcRoutineService:GetActivityStop(Character: Model, Activity: string): CFrame?
 	local Routine = Routines[Character]
 	if Routine then
@@ -302,14 +315,18 @@ function NpcRoutineService:GetActivityStop(Character: Model, Activity: string): 
 	return nil
 end
 
-function NpcRoutineService:SetDialogPaused(Character: Model, Paused: boolean)
+-- Holder tells apart those who may pause the same NPC at once: a player's dialog, a visitor.
+function NpcRoutineService:SetDialogPaused(Character: Model, Held: boolean, Holder: string?)
 	local Routine = Routines[Character]
 	if not Routine then
-		if Paused then
+		if Held then
 			NpcPathService:Cancel(Character)
 		end
 		return
 	end
+
+	Routine.Holders[Holder or DefaultHolder] = if Held then true else nil
+	local Paused = next(Routine.Holders) ~= nil
 	if Routine.Paused == Paused then
 		return
 	end
@@ -326,7 +343,7 @@ function NpcRoutineService:SetDialogPaused(Character: Model, Paused: boolean)
 end
 
 local function ResolveStage(Markers: Instance, Definition: Types.Stage): Stage?
-	local Marker = Markers:FindFirstChild(Definition.Marker)
+	local Marker = if Definition.Marker then Markers:FindFirstChild(Definition.Marker) else nil
 	for _, Alias in Definition.MarkerAliases or {} do
 		if Marker then
 			break
@@ -359,7 +376,8 @@ local function ResolveStage(Markers: Instance, Definition: Types.Stage): Stage?
 	}
 end
 
-local function ResolveStages(Markers: Instance, StageDefinitions: { Types.Stage }): ({ Stage }?, string?)
+-- Without Markers, every stage takes place at Place.
+local function ResolveStages(Markers: Instance?, Place: CFrame, StageDefinitions: { Types.Stage }): ({ Stage }?, string?)
 	if #StageDefinitions == 0 then
 		return nil, "No routine stages configured"
 	end
@@ -372,9 +390,9 @@ local function ResolveStages(Markers: Instance, StageDefinitions: { Types.Stage 
 			return nil, string.format("Invalid or duplicate start time for %s", Definition.Activity)
 		end
 		UsedMinutes[Minute] = true
-		local Stage = ResolveStage(Markers, Definition)
+		local Stage: Stage? = if Markers then ResolveStage(Markers, Definition) else { Definition = Definition, Stops = { Place } }
 		if not Stage then
-			return nil, string.format("Missing marker %s for %s", Definition.Marker, Definition.Activity)
+			return nil, string.format("Missing marker %s for %s", tostring(Definition.Marker), Definition.Activity)
 		end
 		table.insert(Stages, Stage)
 	end
@@ -406,12 +424,13 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 	end
 
 	local Paths = NpcPathService:GetPathsFolder()
-	local Markers = Paths and Paths:FindFirstChild(Definition.MarkerFolder)
-	if not Paths or not Markers then
-		return false, string.format("Missing NPCPaths/%s", Definition.MarkerFolder)
+	local MarkerFolder = Definition.MarkerFolder
+	local Markers = if Paths and MarkerFolder then Paths:FindFirstChild(MarkerFolder) else nil
+	if not Paths or (MarkerFolder and not Markers) then
+		return false, string.format("Missing NPCPaths/%s", tostring(MarkerFolder))
 	end
 
-	local Stages, Failure = ResolveStages(Markers, Definition.Stages)
+	local Stages, Failure = ResolveStages(Markers, Root.CFrame, Definition.Stages)
 	if not Stages then
 		return false, Failure
 	end
@@ -426,7 +445,7 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 			Part.Anchored = false
 		end
 	end
-	Root.Anchored = false
+	Root.Anchored = MarkerFolder == nil
 	if Definition.WalkSpeed then
 		Humanoid.WalkSpeed = Definition.WalkSpeed
 	end
@@ -445,6 +464,7 @@ function NpcRoutineService:Register(Character: Model, Definition: Types.Definiti
 		Stages = Stages,
 		Revision = 0,
 		Paused = false,
+		Holders = {},
 	}
 	Routines[Character] = Routine
 	SetActivity(Routine, "Idle")

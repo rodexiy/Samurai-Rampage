@@ -88,7 +88,8 @@ export type Condition = {
 -- Opens a case of that kind with NpcJusticeService (a guard asking whether the player is wanted).
 -- Then ends the talk with the NPC doing something: "Threatened" sends a villager to the guards, "Duel" has
 -- a ronin wait for the player to draw, "Attacks" has it draw first, and "Leaves" has one camping by the
--- village go (RoninCampService).
+-- village go (RoninCampService). "GoesFishing" sets out for the pier with the player, and "StopsFishing"
+-- ends that trip (NpcFishingTripService). "GoesHome" has the player take it back home (NpcRideHomeService).
 -- More: lines the NPC goes on to say after Text, one bubble each. Sets: flags it then holds about the
 -- player ("Name" for good, "Name@600" for 600 seconds).
 export type Entry = string | {
@@ -135,6 +136,7 @@ export type Option = {
 	Needs: string?,
 	Cost: number?,
 	-- For Action "Fact": "Family", "Worry" or "Secret". For Action "Opinion": a key of Facts.Opinions.
+	-- For Action "VisitTalk": "News", "Place" or "About" (NpcRideService:GetVisitLine).
 	Fact: string?,
 	Topic: string?,
 	-- For Action "ReadLetter": the letters the NPC may hand over (kinds of ReceivedLetters) and the node
@@ -167,6 +169,8 @@ export type Pack = {
 	Nodes: { [string]: { string } }?,
 	Options: { [string]: Option }?,
 	Openers: { Opener }?,
+	-- What the NPC says when a talk starts on one of the nodes.
+	Greetings: { [string]: { Entry } }?,
 	Inject: { [string]: { string } }?,
 }
 

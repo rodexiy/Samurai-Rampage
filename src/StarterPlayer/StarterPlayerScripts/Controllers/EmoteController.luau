@@ -5,11 +5,13 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 -- Emotes of ReplicatedStorage.Assets.Animations.Emotes: the ones the player picks on the emote wheel, and
 -- the gestures that go with what is said in a conversation (NpcSpeechService). One that is a folder is a pose
 -- to stay in: Start goes into it, Loop holds it, and Start played backwards gets out of it.
+-- An NPC also moves its hands while it talks (ReplicatedStorage.Assets.Animations.Misc.Talk).
 local EmoteController = Knit.CreateController({ Name = "EmoteController" })
 
 type Performance = {
@@ -18,6 +20,8 @@ type Performance = {
 	Main: AnimationTrack,
 	-- Only for a pose.
 	Loop: AnimationTrack?,
+	-- Only the hands of someone talking: any gesture takes its place.
+	Talking: boolean,
 	Leaving: boolean,
 	Connections: { RBXScriptConnection },
 	-- Parts of the player's own body that don't collide during the emote.
@@ -39,9 +43,15 @@ local BLOCKING_ATTRIBUTES: { [string]: boolean } = {
 }
 -- And these for an NPC, who doesn't bow sword in hand.
 local NPC_BLOCKING_ATTRIBUTES: { [string]: boolean } = { WeaponEquipped = true, BowEquipped = true, InCombat = true }
+-- Nobody chats with their hands while they scream or cower (BubbleConfig.Tones).
+local SILENT_TONES: { [string]: boolean } = { Scared = true, Shout = true }
+-- How long the hands go on once the line is written.
+local TALK_TAIL_SECONDS = 0.6
 
 local Player = Players.LocalPlayer
-local Emotes = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Animations"):WaitForChild("Emotes") :: Folder
+local Animations = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Animations")
+local Emotes = Animations:WaitForChild("Emotes") :: Folder
+local Talks = Animations:WaitForChild("Misc"):WaitForChild("Talk") :: Folder
 
 local Performances: { [Model]: Performance } = {}
 local Watcher: RBXScriptConnection? = nil
@@ -155,8 +165,17 @@ end
 
 local function Create(Emote: Instance, Humanoid: Humanoid, Animator: Animator): Performance?
 	if Emote:IsA("Animation") then
-		local Main = Load(Animator, Emote, Enum.AnimationPriority.Action2, HOLD_SECONDS[Emote.Name] ~= nil)
-		return { Name = Emote.Name, Humanoid = Humanoid, Main = Main, Leaving = false, Connections = {}, Sunk = {} }
+		local Talking = Emote.Parent == Talks
+		local Main = Load(Animator, Emote, Enum.AnimationPriority.Action2, Talking or HOLD_SECONDS[Emote.Name] ~= nil)
+		return {
+			Name = Emote.Name,
+			Humanoid = Humanoid,
+			Main = Main,
+			Talking = Talking,
+			Leaving = false,
+			Connections = {},
+			Sunk = {},
+		}
 	end
 
 	local Start = Emote:FindFirstChild("Start") :: Animation?
@@ -170,14 +189,14 @@ local function Create(Emote: Instance, Humanoid: Humanoid, Animator: Animator): 
 		Humanoid = Humanoid,
 		Main = Load(Animator, Start, Enum.AnimationPriority.Action3, false),
 		Loop = Load(Animator, Loop, Enum.AnimationPriority.Action2, true),
+		Talking = false,
 		Leaving = false,
 		Connections = {},
 		Sunk = {},
 	}
 end
 
-local function Perform(Character: Model, Name: string, HoldSeconds: number?): boolean
-	local Emote = Emotes:FindFirstChild(Name)
+local function Perform(Character: Model, Emote: Instance?, HoldSeconds: number?): boolean
 	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
 	if not Emote or not Humanoid or not Animator or IsBusy(Character) or IsMoving(Character, Humanoid) then
@@ -239,7 +258,23 @@ local function OnGesture(Character: Model?, Name: string)
 		return
 	end
 
-	Perform(Character, Name, HOLD_SECONDS[Name])
+	Perform(Character, Emotes:FindFirstChild(Name), HOLD_SECONDS[Name])
+end
+
+-- An NPC moves its hands for as long as its line takes to be written, unless it is doing something else.
+local function OnSpeak(Npc: Model?, Text: string, Tone: string?)
+	if not Npc or Players:GetPlayerFromCharacter(Npc) or (Tone and SILENT_TONES[Tone]) then
+		return
+	end
+	local Current = Performances[Npc]
+	if Current and not Current.Talking then
+		return
+	end
+
+	local Clips = Talks:GetChildren()
+	if #Clips > 0 then
+		Perform(Npc, Clips[math.random(#Clips)], BubbleConfig.GetWriteSeconds(Text, Tone) + TALK_TAIL_SECONDS)
+	end
 end
 
 function EmoteController:CanPlay(): boolean
@@ -259,12 +294,14 @@ function EmoteController:Play(Name: string)
 	if Current and Current.Loop and Current.Name == Name then
 		Leave(Character, Current)
 	elseif self:CanPlay() then
-		Perform(Character, Name)
+		Perform(Character, Emotes:FindFirstChild(Name))
 	end
 end
 
 function EmoteController.KnitStart()
-	Knit.GetService("NpcSpeechService").Gesture:Connect(OnGesture)
+	local NpcSpeechService = Knit.GetService("NpcSpeechService")
+	NpcSpeechService.Gesture:Connect(OnGesture)
+	NpcSpeechService.Speak:Connect(OnSpeak)
 
 	UserInputService.JumpRequest:Connect(function()
 		local Character = Player.Character
@@ -274,7 +311,7 @@ function EmoteController.KnitStart()
 		end
 	end)
 
-	task.spawn(ContentProvider.PreloadAsync, ContentProvider, Emotes:QueryDescendants("Animation"))
+	task.spawn(ContentProvider.PreloadAsync, ContentProvider, { Emotes, Talks } :: { Instance })
 end
 
 return EmoteController

@@ -132,7 +132,7 @@ BubbleConfig.KeywordGroups = {
 	},
 	{
 		Color = Color3.fromRGB(128, 172, 232),
-		Words = { "guard", "guards", "magistrate", "watch", "law", "lord", "captain", "guarda", "guardas", "magistrado", "lei", "senhor", "capitão", "doshin", "oda", "nobunaga", "lorde" },
+		Words = { "guard", "guards", "magistrate", "watch", "law", "lord", "captain", "guarda", "guardas", "magistrado", "lei", "senhor", "capitão", "doshin", "shinsengumi", "oda", "nobunaga", "lorde" },
 	},
 	{
 		Color = Color3.fromRGB(132, 206, 150),
@@ -148,8 +148,8 @@ BubbleConfig.KeywordGroups = {
 	{
 		Color = Color3.fromRGB(190, 132, 232),
 		Words = {
-			"yokai", "yokais", "hyakki", "yagyo", "demon", "demons", "corrupted", "hell",
-			"demônio", "demônios", "corrompido", "corrompidos", "inferno",
+			"yokai", "yokais", "hyakki", "yagyo", "demon", "demons", "corrupted", "hell", "sect",
+			"demônio", "demônios", "corrompido", "corrompidos", "inferno", "seita",
 		},
 	},
 } :: { KeywordGroup }

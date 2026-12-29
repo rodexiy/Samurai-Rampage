@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
+local FishingConfig = require(ReplicatedStorage.Shared.FishingConfig)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 
@@ -124,7 +125,10 @@ local function CanTalk(Character: Model, Other: Model?): boolean
 	if Other and Other:GetAttribute("Downed") then
 		return not Character:GetAttribute("UnderAttack")
 	end
-	if Character:FindFirstChildWhichIsA("Tool") then
+	-- The one fishing with the player doesn't mind the rod in their hands.
+	local Tool = Character:FindFirstChildWhichIsA("Tool")
+	local IsRod = Tool ~= nil and Tool.Name == FishingConfig.ToolName
+	if Tool and not (IsRod and Other and Other:GetAttribute("CompanionUserId") == Player.UserId) then
 		return false
 	end
 	for _, Attribute in CALM_ATTRIBUTES do

@@ -4,7 +4,8 @@
 -- NpcChatterService:GetValues; NpcFavorService adds {Item}, {Count}, {Direction} and {Recipient}
 -- where they make sense. Any person can be followed by a pronoun, which fits whether they
 -- are a man or a woman: {N.He}, {N.Spouse.Him}, {Recipient.His}, {Recipient.HeCap}, {Recipient.HisCap}.
--- What is asked, written and answered about each letter (Delivery) is in Letters.
+-- What is asked, written and answered about each letter (Delivery) is in Letters, and about each ride
+-- (Ride) in NpcRideService/Rides.
 --
 -- A line written as { Text = "...", Jobs = { "cook" } } is only said by NPCs of those trades.
 export type Line = string | { Text: string, Jobs: { string }? }
@@ -474,6 +475,36 @@ local Favors: Favors = {
 			GiveUp = {
 				"Then give me the letter back, {Sir}. I will find someone else.",
 				"I understand. It was a long road to ask of a stranger.",
+			},
+		},
+
+		Ride = {
+			-- Each ride has its own (NpcRideService/Rides), and its own thanks.
+			Ask = {},
+			Accept = {
+				"Thank you, {Sir}! I can walk, but if you have a horse, I will not say no.",
+				"Bless you, {Sir}. Lead the way, and I will stay close.",
+				"You would? Then let us go now, before I change my mind.",
+			},
+			Check = {
+				"Shall we go, {Sir}? {Recipient} is not getting any closer.",
+			},
+			Recall = {
+				"You are taking me to {Recipient}, {Sir}.",
+				"To {Recipient}, {Sir}. I would never get there alone.",
+			},
+			Hint = {
+				"It is {Direction} of here. Just keep to the road.",
+				"Somewhere {Direction} of here, I think. When we get there, only slow down and I will get off by myself.",
+			},
+			Thanks = {},
+			Failed = {
+				"I waited, and then I walked home, {Sir}. Never mind it now.",
+				"We lost each other on the road. It happens. {Recipient} will have to wait.",
+			},
+			GiveUp = {
+				"Here? ...I understand, {Sir}. I will find my own way back.",
+				"It cannot be helped. I got farther than I would have alone.",
 			},
 		},
 	},

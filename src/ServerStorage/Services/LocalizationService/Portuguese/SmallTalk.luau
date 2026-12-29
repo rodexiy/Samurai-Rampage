@@ -1341,4 +1341,5 @@ return {
 	["Ever wanted to see Kyoto? Or Sakai?"] = "Já quis conhecer Kyoto? Ou Sakai?",
 	["I'd like to see the palace guards in Kyoto. Proper armour, they say. Gold crests."] = "Queria ver os guardas do palácio em Kyoto. Armadura de verdade, dizem. Brasões dourados.",
 	["My great-grandfather saw the Golden Pavilion. He described it to us every New Year."] = "Meu bisavô viu o Pavilhão Dourado. Descrevia pra gente todo Ano-Novo.",
+	["*groans*"] = "*resmunga*",
 }
