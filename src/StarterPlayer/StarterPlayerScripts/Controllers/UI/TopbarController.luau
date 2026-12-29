@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CommandPermissions = require(ReplicatedStorage.Shared.CommandPermissions)
 
 local TopBarController = Knit.CreateController({
 	Name = "TopBarController",
@@ -159,21 +160,6 @@ end
 
 local Cmdr = require(ReplicatedStorage:WaitForChild("CmdrClient"))
 
-local GroupId = 32878451
-local function isPlayerAdmin(player: Player)
-	local succ, rank = pcall(player.GetRankInGroup, player, GroupId or 0)
-
-	if not succ then
-		task.wait(0.5)
-		return isPlayerAdmin(player)
-	end
-
-	if rank < 250 then
-		return false
-	end
-	return true
-end
-
 function TopBarController:BindTopbar()
 	local Location = TopbarPlus.new():setName("ServerLocation"):setImage(101359319417413):lock()
 	local function UpdateLocation()
@@ -229,17 +215,11 @@ function TopBarController:BindTopbar()
 	RealmEditorController.Changed:Connect(UpdateRealmEditor)
 	UpdateRealmEditor()
 
-	if isPlayerAdmin(game.Players.LocalPlayer) then
-		Cmdr:SetActivationKeys({ Enum.KeyCode.F2 })
-	end
-
-	if isPlayerAdmin(game.Players.LocalPlayer) then
+	if CommandPermissions.GetAccess(Player) then
 		local Cmd = TopbarPlus.new():setImage(11656483170):oneClick()
 		Cmd.selected:Connect(function()
 			Cmdr:Toggle()
 		end)
-
-
 	end
 end
 
@@ -261,7 +241,7 @@ function TopBarController.KnitStart()
 		end
 	end)
 
-	if isPlayerAdmin(game.Players.LocalPlayer) or RunService:IsStudio() then
+	if CommandPermissions.GetAccess(Player) then
 		Cmdr:SetActivationKeys({ Enum.KeyCode.F2 })
 	end
 

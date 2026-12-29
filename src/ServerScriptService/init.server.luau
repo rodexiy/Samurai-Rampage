@@ -85,7 +85,6 @@ Cmdr:RegisterDefaultCommands()
 Cmdr:RegisterCommandsIn(PathCmdr.Commands, function(Command: { Name: string }): boolean
 	return string.lower(Command.Name) ~= "changeeyes"
 end)
-Cmdr:RegisterHooksIn(PathCmdr.Hooks)
 Cmdr:RegisterTypesIn(PathCmdr.Types)
 
 local SharedCmdr = ReplicatedStorage.Shared:FindFirstChild("Cmdr")
@@ -95,6 +94,12 @@ end
 
 local ServerCmdr = game.ServerStorage.Services:FindFirstChild("Cmdr")
 if ServerCmdr then
+	-- Without its hooks, Cmdr refuses every command outside Studio.
+	local Hooks = ServerCmdr:FindFirstChild("Hooks")
+	if Hooks then
+		Cmdr:RegisterHooksIn(Hooks)
+	end
+
 	local Types = ServerCmdr:FindFirstChild("Types")
 	if Types then
 		Cmdr:RegisterTypesIn(Types)
