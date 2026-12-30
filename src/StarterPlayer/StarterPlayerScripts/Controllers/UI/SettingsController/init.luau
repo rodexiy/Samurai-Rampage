@@ -6,6 +6,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local LightLoader = require(ReplicatedStorage.Shared.LightLoader)
 local Localization = require(ReplicatedStorage.Shared.Localization)
+local MenuNavigation = require(ReplicatedStorage.Shared.Utils.MenuNavigation)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local Theme = require(ReplicatedStorage.Shared.UIComponents.Theme)
 local Toggle = require(ReplicatedStorage.Shared.UIComponents.Toggle)
@@ -27,26 +28,11 @@ type Row = {
 	Control: Theme.Control,
 	View: SettingsLayout.Row,
 }
-type Direction = "Up" | "Down" | "Left" | "Right"
 
 local MENU_NAME = "Settings"
 local INPUT_PRIORITY = Enum.ContextActionPriority.High.Value + 20
 local SEND_DELAY = 0.35
-local REPEAT_DELAY = 0.4
-local REPEAT_INTERVAL = 0.08
-local STICK_THRESHOLD = 0.55
 local RESET_CONFIRM_TIME = 3
-
-local MOVE_INPUTS: { [Enum.KeyCode]: Direction } = {
-	[Enum.KeyCode.DPadUp] = "Up",
-	[Enum.KeyCode.DPadDown] = "Down",
-	[Enum.KeyCode.DPadLeft] = "Left",
-	[Enum.KeyCode.DPadRight] = "Right",
-	[Enum.KeyCode.Up] = "Up",
-	[Enum.KeyCode.Down] = "Down",
-	[Enum.KeyCode.Left] = "Left",
-	[Enum.KeyCode.Right] = "Right",
-}
 
 local Player = Players.LocalPlayer
 local SettingsService
@@ -64,8 +50,6 @@ local RowConnections: { RBXScriptConnection } = {}
 local Focus = 0
 local Pending: { [string]: SettingsConfig.Value } = {}
 local SendScheduled = false
-local HeldDirection: Direction? = nil
-local RepeatToken = 0
 local ResetArmedUntil = 0
 
 local function GetDevice(): SettingsConfig.Device
@@ -419,7 +403,7 @@ local function ResetTab()
 	end
 end
 
-local function Move(Direction: Direction)
+local function Move(Direction: MenuNavigation.Direction)
 	local Row = GetFocusedRow()
 	if Direction == "Up" or Direction == "Down" then
 		local Sign = if Direction == "Down" then 1 else -1
@@ -430,56 +414,6 @@ local function Move(Direction: Direction)
 	elseif Row then
 		Row.Control:Step(if Direction == "Right" then 1 else -1)
 	end
-end
-
--- Repeats a held direction until it is released or another one is pressed.
-local function ScheduleRepeat(Token: number, Delay: number)
-	task.delay(Delay, function()
-		if Token == RepeatToken and HeldDirection and Layout.Gui.Enabled then
-			Move(HeldDirection)
-			ScheduleRepeat(Token, REPEAT_INTERVAL)
-		end
-	end)
-end
-
-local function Hold(Direction: Direction?)
-	if Direction == HeldDirection then
-		return
-	end
-
-	HeldDirection = Direction
-	RepeatToken += 1
-	if Direction then
-		Move(Direction)
-		ScheduleRepeat(RepeatToken, REPEAT_DELAY)
-	end
-end
-
-local function GetStickDirection(Position: Vector3): Direction?
-	if math.abs(Position.Y) >= math.abs(Position.X) and math.abs(Position.Y) > STICK_THRESHOLD then
-		return if Position.Y > 0 then "Up" else "Down"
-	elseif math.abs(Position.X) > STICK_THRESHOLD then
-		return if Position.X > 0 then "Right" else "Left"
-	end
-
-	return nil
-end
-
-local function MoveInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
-	-- While a keybind waits for an input, every press belongs to it.
-	if KeybindPage.IsCapturing() then
-		return Enum.ContextActionResult.Sink
-	end
-
-	if Input.KeyCode == Enum.KeyCode.Thumbstick1 then
-		Hold(if State == Enum.UserInputState.Change then GetStickDirection(Input.Position) else nil)
-	elseif State == Enum.UserInputState.Begin then
-		Hold(MOVE_INPUTS[Input.KeyCode])
-	elseif MOVE_INPUTS[Input.KeyCode] == HeldDirection then
-		Hold(nil)
-	end
-
-	return Enum.ContextActionResult.Sink
 end
 
 local function TabInput(_Name: string, State: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
@@ -538,13 +472,11 @@ local function BackInput(_Name: string, State: Enum.UserInputState, _Input: Inpu
 	return Enum.ContextActionResult.Pass
 end
 
-local function BindInputs()
-	local Moves = { Enum.KeyCode.Thumbstick1 }
-	for KeyCode in MOVE_INPUTS do
-		table.insert(Moves, KeyCode)
-	end
+-- While a keybind waits for an input, every press belongs to it.
+local Navigation = MenuNavigation.new("SettingsMove", INPUT_PRIORITY, Move, KeybindPage.IsCapturing)
 
-	ContextActionService:BindActionAtPriority("SettingsMove", MoveInput, false, INPUT_PRIORITY, table.unpack(Moves))
+local function BindInputs()
+	Navigation:Bind()
 	ContextActionService:BindActionAtPriority(
 		"SettingsTab", TabInput, false, INPUT_PRIORITY,
 		Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1, Enum.KeyCode.Q, Enum.KeyCode.E
@@ -557,10 +489,10 @@ local function BindInputs()
 end
 
 local function UnbindInputs()
-	for _, Name in { "SettingsMove", "SettingsTab", "SettingsConfirm", "SettingsReset", "SettingsBack" } do
+	for _, Name in { "SettingsTab", "SettingsConfirm", "SettingsReset", "SettingsBack" } do
 		ContextActionService:UnbindAction(Name)
 	end
-	Hold(nil)
+	Navigation:Unbind()
 end
 
 local function OnEnabledChanged()

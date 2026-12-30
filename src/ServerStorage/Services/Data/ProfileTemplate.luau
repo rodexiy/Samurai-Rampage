@@ -43,6 +43,8 @@ return {
 		Waist = nil,
 		Prosthetic = nil,
 	},
+	-- Goes bare-chested instead of wearing the default shirt when no other is equipped.
+	Shirtless = false,
 
 	IntroCutsceneCompleted = false,
 	FirstMission = {},

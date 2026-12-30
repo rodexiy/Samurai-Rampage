@@ -1,6 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 
 --[[
@@ -15,10 +14,8 @@ local InteractionService = Knit.CreateService({
 })
 
 local DialogService
-local ItemService
-local TetsuService
-local InventoryService
-local AlertService
+local ItemPurchaseService
+local ClothingShopService
 local MissionBoardService
 local CarryService
 local DuelService
@@ -27,7 +24,6 @@ local PickableService
 local DoorService
 local LayerService
 local CraftingService
-local RaceTraitService
 
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -62,35 +58,15 @@ local callbacks = {
 	end,
 
 	["Buy"] = function(Player: Player, Prompt: ProximityPrompt)
-		local BasePrice = tonumber(Prompt:GetAttribute("Price"))
-		local Price = BasePrice and RaceTraits.GetPrice(Player.Character, BasePrice)
+		local Price = tonumber(Prompt:GetAttribute("Price"))
 		local ItemName = Prompt:GetAttribute("Item")
 		if Price and ItemName then
-			local ItemData = ItemService:GetItemData(ItemName)
-			if not ItemData then
-				return
-			end
-			if RaceTraitService:RefusesItem(Player, ItemName) then
-				return
-			end
-			if not InventoryService:CanReceiveItem(Player, { Name = ItemName, Stack = 1 }) then
-				AlertService:AlertPlayer(Player, "Not enough backpack space.", "Error")
-				return
-			end
-
-			if TetsuService:HaveTetsu(Player, Price) then
-				TetsuService:RemoveTetsu(Player, Price)
-				local Item = ItemService:CreateItem(ItemName, 1)
-				InventoryService:GiveItemToPlayer(Player, Item)
-				AlertService:AlertPlayer(
-					Player,
-					"You bought " .. ItemData.DisplayName .. " for " .. Price .. " Tetsu.",
-					"Success"
-				)
-			else
-				AlertService:AlertPlayer(Player, "You don't have enough Tetsu.", "Error")
-			end
+			ItemPurchaseService:Purchase(Player, ItemName, Price)
 		end
+	end,
+
+	OpenClothingShop = function(Player: Player, Prompt: ProximityPrompt)
+		ClothingShopService:Open(Player, Prompt)
 	end,
 
 	["OpenCityBoard"] = function(Player: Player, _Prompt: ProximityPrompt)
@@ -166,12 +142,9 @@ function InteractionService.Client:Interact(Player: Player, ProximityPrompt: Pro
 end
 
 function InteractionService.KnitInit()
-	RaceTraitService = Knit.GetService("RaceTraitService")
 	DialogService = Knit.GetService("DialogService")
-	ItemService = Knit.GetService("ItemService")
-	TetsuService = Knit.GetService("TetsuService")
-	InventoryService = Knit.GetService("InventoryService")
-	AlertService = Knit.GetService("AlertService")
+	ItemPurchaseService = Knit.GetService("ItemPurchaseService")
+	ClothingShopService = Knit.GetService("ClothingShopService")
 	MissionBoardService = Knit.GetService("MissionBoardService")
 	CarryService = Knit.GetService("CarryService")
 	DuelService = Knit.GetService("DuelService")

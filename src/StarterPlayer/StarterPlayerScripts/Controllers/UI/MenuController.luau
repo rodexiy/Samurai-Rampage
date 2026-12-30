@@ -42,6 +42,7 @@ local BoundMenus: { [ScreenGui]: RBXScriptConnection } = {}
 local StandaloneMenuNames = {
 	MainMenu = true,
 	BackpackUpgrade = true,
+	ClothingShop = true,
 }
 
 local TemporaryMenuNames = {

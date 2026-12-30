@@ -32,6 +32,8 @@ local CharacterReplacements: { [Model]: PartReplacements } = {}
 local EquipmentModels: { [string]: Instance } = {}
 local HiddenBodyTransparency: { [Instance]: number } = setmetatable({}, { __mode = "k" })
 local HiddenHairTransparency: { [Model]: { [BasePart]: number } } = {}
+-- What a character is trying on in each slot, shown instead of what it has equipped.
+local Previews: { [Model]: { [string]: string } } = {}
 
 local function GetEquipmentModel(EquipmentName: string): Instance?
 	local Model = EquipmentModels[EquipmentName]
@@ -42,12 +44,18 @@ local function GetEquipmentModel(EquipmentName: string): Instance?
 	return Model
 end
 
+local function GetEquipmentName(Character: Model, Type: string): string?
+	local Preview = Previews[Character]
+	local EquipmentName = Preview and Preview[Type] or Appearance.GetAttribute(Character, Type)
+	return if typeof(EquipmentName) == "string" then EquipmentName else nil
+end
+
 local function GetEquipmentLayout(Character: Model): ({ [string]: Instance }, PartReplacements)
 	local Models: { [string]: Instance } = {}
 	local Replacements: PartReplacements = {}
 	for _, Type in EquipmentTypes do
-		local EquipmentName = Appearance.GetAttribute(Character, Type)
-		local EquipmentModel = if typeof(EquipmentName) == "string" then GetEquipmentModel(EquipmentName) else nil
+		local EquipmentName = GetEquipmentName(Character, Type)
+		local EquipmentModel = if EquipmentName then GetEquipmentModel(EquipmentName) else nil
 		if not EquipmentModel then
 			continue
 		end
@@ -212,8 +220,8 @@ function EquipmentController:ApplyFlag(Character: Model)
 end
 
 local function LoadEquipmentSlot(Character: Model, Type: string, EquipmentModel: Instance?, Replacements: PartReplacements)
-	local EquipmentName = Appearance.GetAttribute(Character, Type)
-	if typeof(EquipmentName) ~= "string" then
+	local EquipmentName = GetEquipmentName(Character, Type)
+	if not EquipmentName then
 		return
 	end
 
@@ -330,6 +338,18 @@ function EquipmentController:LoadEquipment(Character: Model, Type: string)
 	self:LoadEquipments(Character, Type)
 end
 
+-- Shows the character wearing EquipmentName, only on this client, until it is called without a name.
+function EquipmentController:SetPreview(Character: Model, Type: string, EquipmentName: string?)
+	local Preview = Previews[Character] or {}
+	if Preview[Type] == EquipmentName then
+		return
+	end
+
+	Preview[Type] = EquipmentName
+	Previews[Character] = if next(Preview) then Preview else nil
+	self:LoadEquipment(Character, Type)
+end
+
 function EquipmentController:BindCharacter(Character: Model)
 	if CharacterConnections[Character] then
 		return
@@ -385,6 +405,7 @@ function EquipmentController:UnbindCharacter(Character: Model)
 
 	CharacterConnections[Character] = nil
 	CharacterReplacements[Character] = nil
+	Previews[Character] = nil
 	for _, Connection in Connections do
 		Connection:Disconnect()
 	end

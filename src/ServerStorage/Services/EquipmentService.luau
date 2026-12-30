@@ -1,5 +1,8 @@
 local Players = game:GetService("Players")
-local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local ClothingShopConfig = require(ReplicatedStorage.Shared.ClothingShopConfig)
 
 local EquipmentService = Knit.CreateService({
 	Name = "EquipmentService",
@@ -50,6 +53,25 @@ function EquipmentService:CheckForMetal(Character: Model)
 	Character:SetAttribute("HasMetalArmor", HasMetal)
 end
 
+-- What the player wears in the slot when nothing is equipped there.
+function EquipmentService:GetDefault(Player: Player, Type: string): string?
+	if Type == "Torso" and DataService:GetData(Player).Shirtless then
+		return nil
+	end
+
+	return ClothingShopConfig.Defaults[Type]
+end
+
+function EquipmentService:SetShirtless(Player: Player, Shirtless: boolean)
+	local PlayerData = DataService:GetData(Player)
+	PlayerData.Shirtless = Shirtless
+
+	local Character = Player.Character
+	if Character and not PlayerData.Equipped.Torso then
+		EquipmentService:UnloadEquipment(Character, "Torso")
+	end
+end
+
 function EquipmentService:UnloadEquipment(Character: Model, Type: string)
 	EquipmentService:SetEquipmentAttribute(Character, Type, nil)
 
@@ -57,12 +79,9 @@ function EquipmentService:UnloadEquipment(Character: Model, Type: string)
 
 	if Player then
 		local PlayerData = DataService:GetData(Player)
-		if not PlayerData.Equipped[Type] then
-			if Type == "Torso" then
-				EquipmentService:LoadEquipment(Character, "Torso", "VillagerShirt")
-			elseif Type == "Legs" then
-				EquipmentService:LoadEquipment(Character, "Legs", "VillagerPants")
-			end
+		local Default = EquipmentService:GetDefault(Player, Type)
+		if Default and not PlayerData.Equipped[Type] then
+			EquipmentService:LoadEquipment(Character, Type, Default)
 		end
 	end
 end
@@ -72,11 +91,11 @@ function EquipmentService:CheckForShirtOrPants(Character: Model)
 
 	if Player then
 		local PlayerData = DataService:GetData(Player)
-		if not PlayerData.Equipped.Torso then
-			EquipmentService:LoadEquipment(Character, "Torso", "VillagerShirt")
-		end
-		if not PlayerData.Equipped.Legs then
-			EquipmentService:LoadEquipment(Character, "Legs", "VillagerPants")
+		for Type in ClothingShopConfig.Defaults do
+			local Default = EquipmentService:GetDefault(Player, Type)
+			if Default and not PlayerData.Equipped[Type] then
+				EquipmentService:LoadEquipment(Character, Type, Default)
+			end
 		end
 	end
 end
@@ -87,6 +106,9 @@ function EquipmentService:LoadEquipment(Character: Model, Type: string, Equipmen
 	if Player then
 		local PlayerData = DataService:GetData(Player)
 		if PlayerData.Equipped[Type] then
+			if Type == "Torso" then
+				PlayerData.Shirtless = false
+			end
 			EquipmentService:UnloadEquipment(Character, Type)
 		end
 	end
