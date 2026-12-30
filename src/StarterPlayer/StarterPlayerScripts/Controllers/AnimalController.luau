@@ -90,8 +90,7 @@ local function Create(Root: BasePart)
 		return
 	end
 
-	Animator.Parent = CreateMeshHumanoid(Model)
-	Controller:Destroy()
+	CreateMeshHumanoid(Model, Controller, Animator)
 
 	local Species = Config.Species[Name]
 	local Frame = GetFrame(Root, Species)

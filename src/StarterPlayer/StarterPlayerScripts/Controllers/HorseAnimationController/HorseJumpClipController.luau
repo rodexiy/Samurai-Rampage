@@ -24,8 +24,8 @@ function HorseJumpClipController.Create(Model: Model, Original: Pose): State
 end
 
 local function LoadTracks(State: State): { [Phase]: AnimationTrack }?
-	local Controller = State.Model:FindFirstChildWhichIsA("AnimationController")
-	local Animator = Controller and Controller:FindFirstChildWhichIsA("Animator")
+	local Humanoid = State.Model:FindFirstChildWhichIsA("Humanoid")
+	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
 	if not Animator then
 		return nil
 	end

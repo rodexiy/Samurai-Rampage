@@ -24,11 +24,11 @@ local LastLook: Vector3? = nil
 local LookElapsed = 0
 local LastLookTime = -math.huge
 
--- The meshes have a model of their own, so the AnimationController of the horse keeps playing.
 local function KeepMeshTogether(Model: Model)
-	local Meshes = Model:FindFirstChild(HorseConfig.MeshModelName) :: Model?
-	if Meshes and not Meshes:FindFirstChildWhichIsA("Humanoid") then
-		CreateMeshHumanoid(Meshes)
+	local Controller = Model:FindFirstChildWhichIsA("AnimationController")
+	local Animator = Controller and Controller:FindFirstChildWhichIsA("Animator")
+	if Controller and Animator then
+		CreateMeshHumanoid(Model, Controller, Animator)
 	end
 end
 

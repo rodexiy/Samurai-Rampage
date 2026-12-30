@@ -30,8 +30,8 @@ local function GetTrack(State: State, Name: Clip): AnimationTrack?
 		return Track
 	end
 
-	local Controller = State.Model:FindFirstChildWhichIsA("AnimationController")
-	local Animator = Controller and Controller:FindFirstChildWhichIsA("Animator")
+	local Humanoid = State.Model:FindFirstChildWhichIsA("Humanoid")
+	local Animator = Humanoid and Humanoid:FindFirstChildWhichIsA("Animator")
 	if not Animator then
 		return nil
 	end
