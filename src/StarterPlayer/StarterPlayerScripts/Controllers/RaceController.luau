@@ -161,6 +161,18 @@ local function IsCoveredByClothing(Equipables: Instance?, PartName: string): boo
 	return IsHiddenByEquipment(Equipables, PartName)
 end
 
+-- Hats and masks say which race features they leave no room for with attributes such as HidesHorns.
+local function IsFeatureHidden(Equipables: Instance?, PartName: string, Feature: string): boolean
+	for _, Slot in if Equipables then Equipables:GetChildren() else {} do
+		local Visual = Slot:FindFirstChild(PartName)
+		if Visual and Visual:GetAttribute("Hides" .. Feature) then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function CacheOriginalBodyColors(Character: Model, NeedsOverride: boolean)
 	if OriginalBodyColors[Character] then
 		return
@@ -243,7 +255,8 @@ end
 
 -- Hides body tattoos and the race parts marked with HideUnderClothing, such as feathers and scales, while
 -- clothing covers their body part. The mark goes on the whole model, or on single parts when others stay
--- visible (a kappa's shell).
+-- visible (a kappa's shell). Parts with a Feature (Horns, Ears, Nose or Beard) hide under the hats and masks
+-- that have no room for them.
 function RaceController:UpdateCoveredParts(Character: Model)
 	local Assets = Character:FindFirstChild("Assets")
 	local Equipables = Assets and Assets:FindFirstChild("Equipables")
@@ -254,16 +267,21 @@ function RaceController:UpdateCoveredParts(Character: Model)
 		return
 	end
 
-	for _, RaceModel in RaceFolder:GetChildren() do
-		if not RaceModel:IsA("Model") then
-			continue
-		end
+	for _, RaceVisual in RaceFolder:GetChildren() do
+		local Root = if RaceVisual:IsA("Model") then RaceVisual.PrimaryPart else nil
+		local HidesAll = RaceVisual:GetAttribute("HideUnderClothing")
+		local IsCovered = IsCoveredByClothing(Equipables, RaceVisual.Name)
 
-		local HidesAll = RaceModel:GetAttribute("HideUnderClothing")
-		local Transparency = if IsCoveredByClothing(Equipables, RaceModel.Name) then 1 else 0
-		for _, Part: BasePart in RaceModel:QueryDescendants("BasePart") do
-			if Part ~= RaceModel.PrimaryPart and (HidesAll or Part:GetAttribute("HideUnderClothing")) then
-				Part.Transparency = Transparency
+		for _, Part: BasePart in RaceVisual:QueryDescendants("BasePart") do
+			if Part == Root then
+				continue
+			end
+
+			local Feature = Part:GetAttribute("Feature")
+			if typeof(Feature) == "string" then
+				Part.Transparency = if IsFeatureHidden(Equipables, RaceVisual.Name, Feature) then 1 else 0
+			elseif HidesAll or Part:GetAttribute("HideUnderClothing") then
+				Part.Transparency = if IsCovered then 1 else 0
 			end
 		end
 	end

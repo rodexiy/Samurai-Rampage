@@ -5,6 +5,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local DayNightCycleConfig = require(ReplicatedStorage.Shared.DayNightCycleConfig)
 local EnemyCatalog = require(ReplicatedStorage.Shared.EnemyCatalog)
+local InventoryStacks = require(ReplicatedStorage.Shared.Utils.InventoryStacks)
 local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 -- Applies the traits of a character's race (Utils/RaceTraits) to combat, healing, movement and items.
@@ -15,8 +16,10 @@ local RaceTraitService = Knit.CreateService({
 
 local AlertService
 local CrimeService
+local DataService
 local DayNightCycleService
 local EgoService
+local InventoryService
 local WeatherService
 
 local ShockRandom = Random.new()
@@ -121,6 +124,31 @@ function RaceTraitService:RefusesItem(Player: Player, ItemName: string): boolean
 	return true
 end
 
+-- True, and tells the player, when the item doesn't fit their race variant.
+function RaceTraitService:RefusesToWear(Player: Player, ItemName: string): boolean
+	if RaceTraits.CanWear(Player.Character, ItemName) then
+		return false
+	end
+
+	AlertService:AlertPlayer(Player, "This does not fit your face.", "Warn")
+	return true
+end
+
+-- Puts what no longer fits back in the backpack, after a race change.
+local function TakeOffUnwearable(Player: Player, Character: Model)
+	local PlayerData = if Player.Character == Character then DataService:GetData(Player) else nil
+	if not PlayerData then
+		return
+	end
+
+	for Slot, ItemId in InventoryStacks.Assignments(PlayerData, "Equipped") do
+		local Item = InventoryService:GetRawPlayerStack(Player, ItemId)
+		if Item and not RaceTraits.CanWear(Character, Item.Name) then
+			InventoryService:UnequipEquipmentSlot(Player, Slot, ItemId)
+		end
+	end
+end
+
 local function SetSpeedMultiplier(Character: Model, Name: string, Multiplier: number?)
 	if Character:GetAttribute(Name) ~= Multiplier then
 		Character:SetAttribute(Name, Multiplier)
@@ -185,7 +213,14 @@ local function TrackPlayer(Player: Player)
 			UpdateStormSpeed(Character, WeatherService:IsRaining())
 		end
 
+		-- The race and its variant change one after the other: wait for both.
+		local function UpdateWorn()
+			task.defer(TakeOffUnwearable, Player, Character)
+		end
+
 		Character:GetAttributeChangedSignal("Race"):Connect(UpdateSpeed)
+		Character:GetAttributeChangedSignal("Race"):Connect(UpdateWorn)
+		Character:GetAttributeChangedSignal("RaceVariant"):Connect(UpdateWorn)
 		UpdateSpeed()
 	end
 
@@ -198,8 +233,10 @@ end
 function RaceTraitService.KnitInit()
 	AlertService = Knit.GetService("AlertService")
 	CrimeService = Knit.GetService("CrimeService")
+	DataService = Knit.GetService("DataService")
 	DayNightCycleService = Knit.GetService("DayNightCycleService")
 	EgoService = Knit.GetService("EgoService")
+	InventoryService = Knit.GetService("InventoryService")
 	WeatherService = Knit.GetService("WeatherService")
 end
 

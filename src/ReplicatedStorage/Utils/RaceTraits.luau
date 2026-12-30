@@ -60,6 +60,8 @@ export type Traits = {
 local RaceTraits = {}
 
 local NoTraits: Traits = {}
+local RaceAssets = ReplicatedStorage.Assets.Races
+local Equipables = ReplicatedStorage.Assets.Equipables
 
 local function Find(RaceName: any): Traits
 	local Race = if typeof(RaceName) == "string" then Races[RaceName] else nil
@@ -78,6 +80,25 @@ end
 
 function RaceTraits.GetApparent(Character: Model?): Traits
 	return Find(RaceTraits.GetApparentRace(Character))
+end
+
+local function HasCustomFace(Character: Model): boolean
+	local Race = RaceAssets:FindFirstChild(tostring(Character:GetAttribute("Race")))
+	local Variant = Race and Race:FindFirstChild(tostring(Character:GetAttribute("RaceVariant")))
+	local Head = Variant and Variant:FindFirstChild("Head")
+
+	return Head ~= nil and Head:GetAttribute("CustomFace") == true
+end
+
+-- Nothing that covers the nose fits a race variant whose whole face is a model (CustomFace on its Head).
+function RaceTraits.CanWear(Character: Model?, ItemName: string): boolean
+	if not Character or not HasCustomFace(Character) then
+		return true
+	end
+
+	local Equipment = Equipables:FindFirstChild(ItemName, true)
+	local Head = Equipment and Equipment:FindFirstChild("Head")
+	return not Head or Head:GetAttribute("HidesNose") ~= true
 end
 
 -- What a shop charges the character for something that costs Price.

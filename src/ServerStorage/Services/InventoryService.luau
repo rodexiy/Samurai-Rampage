@@ -722,6 +722,9 @@ function InventoryService:EquipEquipmentSlot(Player: Player, SlotName: string, I
 	if Item and RaceTraitService:RefusesItem(Player, Item.Name) then
 		return false, "Your race cannot hold this item."
 	end
+	if Item and RaceTraitService:RefusesToWear(Player, Item.Name) then
+		return false, "This does not fit your face."
+	end
 
 	local Success, Reason = InventoryGridService:SetEquipment(Player, SlotName, ItemName)
 	if not Success then
