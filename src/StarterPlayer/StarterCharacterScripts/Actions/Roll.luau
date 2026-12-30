@@ -9,7 +9,7 @@ local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 local DashSlashConfig = require(ReplicatedStorage.Shared.DashSlashConfig)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
-local TeleportCharacter = require(ReplicatedStorage.Shared.Utils.TeleportCharacter)
+local PlaceCharacter = require(ReplicatedStorage.Shared.Utils.PlaceCharacter)
 local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local RollDirection = require(ReplicatedStorage.Shared.Utils.RollDirection)
 local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
@@ -304,7 +304,7 @@ local function StartRoll(WithDashSlash: boolean?)
 	if HasLightningDash then
 		local Hit = workspace:Raycast(RootPart.Position, Movement * 8, GetWallParams())
 		local Distance = if Hit then math.max(0, Hit.Distance - 0.5) else 8
-		TeleportCharacter(Character, Character:GetPivot() + Movement * Distance)
+		PlaceCharacter(Character, Character:GetPivot() + Movement * Distance)
 		return
 	end
 
