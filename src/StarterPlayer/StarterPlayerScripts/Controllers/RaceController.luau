@@ -12,6 +12,8 @@ local RaceAssets = ReplicatedStorage.Assets.Races
 
 -- Where body tattoos go. The face's are on the face layers (Misc/Blink).
 local TATTOO_PARTS = { "Torso", "Left Arm", "Right Arm" }
+local ROOT_NAME = "HumanoidRootPart"
+local WELD_NAME = "RaceWeld"
 
 local CharacterConnections = {}
 -- Body tattoos of each character, by body part.
@@ -117,6 +119,27 @@ local function GetRaceModel(Character: Model)
 	end
 
 	return Race:FindFirstChild(RaceVariant)
+end
+
+-- Race parts named after the root, such as a raijin's drums, stay steady while the body moves. On a horse
+-- the root goes to the saddle at once and only the torso plays the mounting, so they follow the torso.
+local function GetAttachPart(Character: Model, PartName: string): BasePart?
+	local IsRoot = PartName == ROOT_NAME
+	local Name = if IsRoot and Character:GetAttribute("InHorse") == true then "Torso" else PartName
+	local Part = Character:FindFirstChild(Name)
+
+	return if Part and Part:IsA("BasePart") then Part else nil
+end
+
+local function UpdateRootParts(Character: Model)
+	local Assets = Character:FindFirstChild("Assets")
+	local RaceFolder = Assets and Assets:FindFirstChild("Race")
+	local RootModel = RaceFolder and RaceFolder:FindFirstChild(ROOT_NAME)
+	local Weld = RootModel and RootModel:FindFirstChild(WELD_NAME, true) :: Weld?
+	local AttachPart = GetAttachPart(Character, ROOT_NAME)
+	if Weld and AttachPart then
+		Weld.Part0 = AttachPart
+	end
 end
 
 local function IsHiddenByEquipment(Equipables: Instance?, PartName: string): boolean
@@ -327,8 +350,8 @@ function RaceController:LoadRace(Character: Model)
 			continue
 		end
 
-		local CharacterPart = Character:FindFirstChild(Part.Name)
-		if not CharacterPart or not CharacterPart:IsA("BasePart") then
+		local CharacterPart = GetAttachPart(Character, Part.Name)
+		if not CharacterPart then
 			continue
 		end
 
@@ -342,7 +365,8 @@ function RaceController:LoadRace(Character: Model)
 			end
 		end
 
-		local Weld = Instance.new("WeldConstraint")
+		local Weld = Instance.new("Weld")
+		Weld.Name = WELD_NAME
 		Weld.Part0 = CharacterPart
 
 		if PartClone:IsA("Model") then
@@ -363,6 +387,9 @@ function RaceController:LoadRace(Character: Model)
 			CharacterPart.Transparency = 1
 		end
 
+		-- The pivots of the race part and of the body part stay together.
+		Weld.C0 = CharacterPart.PivotOffset
+		Weld.C1 = (Weld.Part1 :: BasePart).CFrame:ToObjectSpace(PartClone:GetPivot())
 		PartClone:PivotTo(CharacterPart:GetPivot())
 		PartClone.Parent = RaceFolder
 	end
@@ -396,6 +423,10 @@ function RaceController:BindCharacter(Character: Model)
 
 	table.insert(Connections, Character:GetAttributeChangedSignal(RaceTattoos.Attribute):Connect(function()
 		self:LoadTattoos(Character)
+	end))
+
+	table.insert(Connections, Character:GetAttributeChangedSignal("InHorse"):Connect(function()
+		UpdateRootParts(Character)
 	end))
 
 	table.insert(Connections, Character:GetAttributeChangedSignal("EyesColor"):Connect(function()
