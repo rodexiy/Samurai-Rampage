@@ -393,23 +393,30 @@ function PostureService:Deflected(Character: Model, Attacker: Model, Damage: num
 	return "Deflect"
 end
 
-function PostureService:Blocked(Character: Model, Attacker: Model, Damage: number, Data: { any })
+-- ByShell is a blow that lands on a shell. It sparks like any block, but the character doesn't react: no
+-- animation, no posture lost, no guard break, and it stays free to act.
+function PostureService:Blocked(Character: Model, Attacker: Model, Damage: number, Data: { any }, ByShell: boolean?)
 	DebounceService:AddDebounce(Attacker, "BeenBlocked", 0.15)
-	DebounceService:AddDebounce(Character, "HasBlocked", if TalentService:Has(Character, "Defensive Retreat") then Effects.BlockRecovery else 0.65)
+	if not ByShell then
+		DebounceService:AddDebounce(Character, "HasBlocked", if TalentService:Has(Character, "Defensive Retreat") then Effects.BlockRecovery else 0.65)
+	end
 
 	if Character:GetAttribute("ForceField") then
 		return
 	end
 
 	local CombatAnimations = WeaponService:GetCombatAnimationFolder(Character)
-	AnimationService:PlayAnimation(Character, CombatAnimations.BlockHit)
 
-	if Data.PostureBreak then
-		PostureService:PostureBreak(Character, Attacker)
-		return
+	if not ByShell then
+		AnimationService:PlayAnimation(Character, CombatAnimations.BlockHit)
+
+		if Data.PostureBreak then
+			PostureService:PostureBreak(Character, Attacker)
+			return
+		end
+		local Multiplier = if Data.Action == "StrongAttack" and TalentService:Has(Attacker, "Committed Attack") then Effects.HeavyPostureMultiplier else 1
+		PostureService:DealPostureDamage(Character, Damage * 2 * Multiplier + (Data.TalentPosture or 0), false, Attacker)
 	end
-	local Multiplier = if Data.Action == "StrongAttack" and TalentService:Has(Attacker, "Committed Attack") then Effects.HeavyPostureMultiplier else 1
-	PostureService:DealPostureDamage(Character, Damage * 2 * Multiplier + (Data.TalentPosture or 0), false, Attacker)
 	if not Character:GetAttribute("PostureBreak") then
 		TalentService:OnBlock(Character)
 	end
@@ -420,10 +427,14 @@ function PostureService:Blocked(Character: Model, Attacker: Model, Damage: numbe
 		AnimationService:PlayAnimation(Attacker, CombatAnimations.BlockHit)
 	end
 
+	local RayCFrame = Data.RayCFrame
+	if ByShell and not RayCFrame then
+		RayCFrame = Character:GetPivot() * CFrame.new(0, 0, 1)
+	end
 	RenderService:RenderNearby(
 		"Combat",
 		"Block",
-		{ Character = Character, Attacker = Attacker, RayCFrame = Data.RayCFrame, Ranged = Data.Ranged }
+		{ Character = Character, Attacker = Attacker, RayCFrame = RayCFrame, Ranged = Data.Ranged }
 	)
 
 	return "Block"

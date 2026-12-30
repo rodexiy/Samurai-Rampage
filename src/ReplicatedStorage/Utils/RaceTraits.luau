@@ -45,7 +45,7 @@ export type Traits = {
 	FightsToDeath: boolean?,
 	-- The white of the eyes is black.
 	BlackEyes: boolean?,
-	-- Blows from behind count as blocked.
+	-- Weapon blows and shots from behind count as blocked, and cost no posture.
 	GuardsBack: boolean?,
 	-- Bows back to a player who bows to it.
 	ReturnsBow: boolean?,

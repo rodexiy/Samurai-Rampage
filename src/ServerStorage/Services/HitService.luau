@@ -89,9 +89,15 @@ function HitService:IsGuardedFrom(Attacker: Model, Character: Model): boolean
 	return self:IsInFront(Attacker, Character) or CombatTurnService:IsGuardFacing(Character, Attacker)
 end
 
--- A race with a shell takes no blow from behind, as if it were always guarding there.
+-- A race with a shell takes no weapon blow or shot from behind, as if it were always guarding there, at
+-- no cost.
 function HitService:IsShieldedFrom(Attacker: Model, Character: Model): boolean
 	return RaceTraitService:GuardsBack(Character) and not self:IsInFront(Attacker, Character)
+end
+
+-- Kicks and storm skills go through a shell.
+local function CanShellStop(Data: { By: string?, Ranged: boolean? }): boolean
+	return Data.By == "Weapon" or Data.Ranged == true
 end
 
 local function CanLandMeleeHit(Character: Model, Attacker: Model): boolean
@@ -259,13 +265,16 @@ function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number,
 
 	local CanDeflect = Character:GetAttribute("DeflectTime")
 		or (Data.IsFirearm == true and PostureService:CanAutoParryShot(Character))
-	local IsBlocked = (Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character))
-		or (not Character:GetAttribute("RollIFrame") and HitService:IsShieldedFrom(Attacker, Character))
+	local IsBlocked = Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character)
+	local IsShielded = CanShellStop(Data) and not Character:GetAttribute("RollIFrame")
+		and HitService:IsShieldedFrom(Attacker, Character)
 	local Result
 	if CanDeflect and HitService:IsGuardedFrom(Attacker, Character) then
 		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
 	elseif IsBlocked then
 		Result = PostureService:Blocked(Character, Attacker, Damage, Data)
+	elseif IsShielded then
+		Result = PostureService:Blocked(Character, Attacker, Damage, Data, true)
 	elseif Character:GetAttribute("RollIFrame") then
 		Result = PostureService:Dodged(Character, Attacker)
 	else
