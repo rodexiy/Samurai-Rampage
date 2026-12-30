@@ -12,6 +12,7 @@ local Collector = require(ReplicatedStorage.Shared.Collector)
 local HorseConfig = require(ReplicatedStorage.Shared.HorseConfig)
 local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
+local SetAutoRotate = require(ReplicatedStorage.Shared.Utils.SetAutoRotate)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local Connections = Collector.new()
 
@@ -59,7 +60,6 @@ local LockOn = {}
 local enemyLocked: Model? = nil
 local PreviousMouseIconEnabled = true
 local PreviousMouseLocked: boolean? = nil
-local PreviousAutoRotate: boolean? = nil
 local SmoothedCameraPosition = Vector3.zero
 local SmoothedFocus = Vector3.zero
 local CombatZoomDistance = 8
@@ -230,11 +230,10 @@ Unlock = function()
 		then Enum.MouseBehavior.LockCenter
 		else Enum.MouseBehavior.Default
 	CursorController:SetEnabled(PreviousMouseIconEnabled)
-	if PreviousAutoRotate ~= nil then
-		if not HorseConfig.IsMounted(Character) then
-			Humanoid.AutoRotate = PreviousAutoRotate
-		end
-		PreviousAutoRotate = nil
+	-- Never back to what it was when the lock started: a talk, a roll or a vault may have been holding it
+	-- off just then, and the player would never turn again.
+	if not HorseConfig.IsMounted(Character) then
+		SetAutoRotate(Character, true)
 	end
 	if not Character:GetAttribute("CameraCutscene") then
 		CameraController:SetCombatZoomDistance(CombatZoomDistance)
@@ -307,7 +306,6 @@ LockOn.callback = function(
 			enemyLocked = ClosestEnemy
 			CameraController:ReleaseRotation()
 			if not HorseConfig.IsMounted(Character) then
-				PreviousAutoRotate = Humanoid.AutoRotate
 				Humanoid.AutoRotate = false
 			end
 			PreviousMouseIconEnabled = CursorController:IsEnabled()
@@ -449,12 +447,8 @@ LockOn.callback = function(
 					if HorseConfig.IsMounted(Character) then
 						return
 					end
-					if PreviousAutoRotate == nil then
-						PreviousAutoRotate = Humanoid.AutoRotate
-					end
 
-					if PreviousAutoRotate
-						and not Character:GetAttribute("Ragdoll")
+					if not Character:GetAttribute("Ragdoll")
 						and not Character:GetAttribute("PostureBreak")
 						and not Character:GetAttribute("HeavyDeflect")
 						and not RootPart:FindFirstChild("HeavyDeflectRotation")
