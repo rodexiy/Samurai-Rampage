@@ -22,6 +22,30 @@ local function HasVisual(Part: BasePart): boolean
 	return false
 end
 
+local function GetLength(Part: BasePart): number
+	return math.max(Part.Size.X, Part.Size.Y, Part.Size.Z)
+end
+
+-- Some swords have a piece of the blade that isn't named Blade. It is about as long as the blade,
+-- and nothing on the hilt gets to half of that.
+local function MarkBlades(Rig: Model)
+	local BladeLength = 0
+	for _, Part: BasePart in Rig:QueryDescendants("BasePart") do
+		if Part.Name == "Blade" then
+			BladeLength = math.max(BladeLength, GetLength(Part))
+		end
+	end
+	if BladeLength == 0 then
+		return
+	end
+
+	for _, Part: BasePart in Rig:QueryDescendants("BasePart") do
+		if Part.Name == "Blade" or GetLength(Part) > BladeLength / 2 then
+			Part:SetAttribute(WeaponVisuals.BladeAttribute, true)
+		end
+	end
+end
+
 local function BuildRig(Template: Model): Model
 	local Sources: { BasePart } = {}
 	for _, Part: BasePart in Template:QueryDescendants("BasePart") do
@@ -62,6 +86,7 @@ local function BuildRig(Template: Model): Model
 		Source.Parent = Part
 	end
 
+	MarkBlades(Rig)
 	return Rig
 end
 
