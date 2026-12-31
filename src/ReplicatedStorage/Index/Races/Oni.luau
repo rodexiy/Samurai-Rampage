@@ -10,6 +10,7 @@ return {
 	BareChested = true,
 	Traits = {
 		DevourHeal = 0.25,
+		DevourHungerRestore = 20,
 		StrongerFoeDamageMultiplier = 1.15,
 		LowHealthStrongAttackBonus = 0.1,
 		PresenceMultiplier = 1.25,

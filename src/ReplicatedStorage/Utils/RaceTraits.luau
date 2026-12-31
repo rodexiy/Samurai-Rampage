@@ -32,6 +32,7 @@ export type Traits = {
 	ServicePriceMultiplier: number?,
 	-- Part of the maximum health healed by devouring the fallen, which takes the place of executions.
 	DevourHeal: number?,
+	DevourHungerRestore: number?,
 	-- Damage dealt to anyone stronger than itself.
 	StrongerFoeDamageMultiplier: number?,
 	-- Extra strong attack damage when almost out of health; it grows as health falls.

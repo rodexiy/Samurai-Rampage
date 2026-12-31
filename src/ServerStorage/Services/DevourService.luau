@@ -1,3 +1,4 @@
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
@@ -34,6 +35,7 @@ local Meals: { [Model]: Meal } = {}
 local AnimationService
 local DebounceService
 local ExecutionService
+local HungerService
 local RenderService
 local SoundEffectService
 
@@ -128,7 +130,18 @@ local function Bite(Attacker: Model, Meal: Meal, Count: number)
 
 	if Count == BITES then
 		DevourService:Stop(Attacker)
-		ExecutionService:Execute(Attacker, Victim, false, RaceTraits.Get(Attacker).DevourHeal)
+
+		local Traits = RaceTraits.Get(Attacker)
+		local HungerRestore = Traits.DevourHungerRestore
+		local CanReward = not Victim:GetAttribute("NoRewards") and not Victim:GetAttribute("WisdomWorldMob")
+		local Executed = ExecutionService:Execute(Attacker, Victim, false, Traits.DevourHeal)
+		if Executed and CanReward and HungerRestore then
+			local Player = Players:GetPlayerFromCharacter(Attacker)
+			if Player then
+				HungerService:RestoreHunger(Player, HungerRestore)
+			end
+		end
+
 		SoundEffectService:PlayRandomFromFolder(SoundService.SoundServicePackage.Misc.Consumables, true, Attacker.PrimaryPart)
 		return
 	end
@@ -176,6 +189,7 @@ function DevourService.KnitInit()
 	AnimationService = Knit.GetService("AnimationService")
 	DebounceService = Knit.GetService("DebounceService")
 	ExecutionService = Knit.GetService("ExecutionService")
+	HungerService = Knit.GetService("HungerService")
 	RenderService = Knit.GetService("RenderService")
 	SoundEffectService = Knit.GetService("SoundEffectService")
 end

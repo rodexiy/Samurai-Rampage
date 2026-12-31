@@ -46,7 +46,7 @@ local function GetRecipe(ItemData: { [string]: any }?, RecipeType: string?): { [
 		CraftingRequirements = { [ItemData.Name] = 1 },
 		OutputName = COOKED_FISH,
 		AmountPerCraft = Amount,
-		UsesCookingPot = true,
+		CookingMethod = "Sticks",
 	}
 end
 

@@ -14,8 +14,8 @@ local RETRY_DELAY = 1
 
 -- Roles with tester access. Ids stay the same when a role is renamed or moved.
 local TesterRoles: { [number]: boolean } = {
-	[219438119] = true, -- Tester
-	[692823100] = true, -- Contributor
+	--[219438119] = true, -- Tester
+	--[692823100] = true, -- Contributor
 }
 
 -- Names in lower case.

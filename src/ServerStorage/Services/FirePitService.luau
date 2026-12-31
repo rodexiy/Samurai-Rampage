@@ -39,7 +39,7 @@ type CookingRecipe = {
 	OutputName: string?,
 	AmountPerCraft: number?,
 	CookingTime: number?,
-	UsesCookingPot: boolean?,
+	CookingMethod: ("Pot" | "Sticks")?,
 }
 
 local FirePits: { [Model]: FirePitState } = {}
@@ -218,13 +218,11 @@ function FirePitService:StartCooking(
 	Item:SetAttribute("RawItemName", RawItemName)
 	Item:SetAttribute("Amount", Recipe.AmountPerCraft or 1)
 	Item:SetAttribute("Duration", Duration)
+	Item:SetAttribute("CookingMethod", Recipe.CookingMethod)
 	Item:SetAttribute("ReadyAt", workspace:GetServerTimeNow() + Duration)
 	Item.Parent = State.CookingItems
 
 	State.ExpiresAt = os.clock() + BURN_TIME
-	if Recipe.UsesCookingPot then
-		FirePit:SetAttribute("HasPot", true)
-	end
 	return true
 end
 
@@ -275,7 +273,6 @@ local function CreateFirePit(Pivot: CFrame, OwnerUserId: number): (Model, FirePi
 	FirePit:SetAttribute("OwnerUserId", OwnerUserId)
 	FirePit:SetAttribute("Lit", true)
 	FirePit:SetAttribute("HasAsh", false)
-	FirePit:SetAttribute("HasPot", false)
 
 	-- The ash decal's top face is the placement reference plane.
 	local AshOffset = Pivot.UpVector * ASH_SURFACE_OFFSET

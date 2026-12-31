@@ -12,13 +12,109 @@ local FirePitController = Knit.CreateController({ Name = "FirePitController" })
 local Player = Players.LocalPlayer
 local VALID_COLOR = Color3.fromRGB(92, 208, 117)
 local INVALID_COLOR = Color3.fromRGB(229, 75, 59)
-local EffectConnections: { [Instance]: { RBXScriptConnection } } = {}
+local FISH_SPACING = 2
+local FISH_MOUNT_OVERLAP = 0.23
+-- MainStick's local Z is the fire pit's vertical axis.
+local FISH_MOUNT_ROTATION = CFrame.Angles(0, 0, math.pi / 2) * CFrame.Angles(math.pi / 2, 0, 0)
+local EffectCleanups: { [Instance]: () -> () } = {}
 local OwnedFirePit: Model?
 local Preview: Model?
 local PreviewConnection: RBXScriptConnection?
 
+type HangingFish = { Part: BasePart, Rotation: CFrame, Length: number }
+
+local function CloneHangingFish(Item: Instance): HangingFish?
+	local FishName = Item:GetAttribute("RawItemName")
+	if typeof(FishName) ~= "string" then
+		return nil
+	end
+
+	local Tool = ReplicatedStorage.Assets.Tools:FindFirstChild(FishName)
+	local Handle = Tool and Tool:FindFirstChild("Handle")
+	local Mesh = Tool and Tool:FindFirstChild("Fish")
+	if not Handle or not Handle:IsA("BasePart") or not Mesh or not Mesh:IsA("BasePart") then
+		return nil
+	end
+
+	local Fish = Mesh:Clone()
+	Fish.Name = FishName
+	Fish.Anchored = true
+	Fish.CanCollide = false
+	Fish.CanTouch = false
+	Fish.CanQuery = false
+
+	-- The tool handles give every species a common hanging axis.
+	return {
+		Part = Fish,
+		Rotation = FISH_MOUNT_ROTATION * Handle.CFrame:ToObjectSpace(Mesh.CFrame).Rotation,
+		Length = math.max(Mesh.Size.X, Mesh.Size.Y, Mesh.Size.Z),
+	}
+end
+
+local function BindCookingVisuals(FirePit: Model): () -> ()
+	local CookingItems = FirePit.CookingItems :: Folder
+	local PotParts = FirePit.Cooking.Pot:QueryDescendants("BasePart") :: { BasePart }
+	local Sticks = FirePit.Cooking.Sticks :: Folder
+	local StickParts = Sticks:QueryDescendants("BasePart") :: { BasePart }
+	local MainStick = Sticks.MainStick :: BasePart
+	local FishByItem: { [Instance]: HangingFish } = {}
+
+	local function UpdateCooking()
+		local HasPot, HasSticks = false, false
+		local FishOnStick: { HangingFish } = {}
+		for _, Item in CookingItems:GetChildren() do
+			local Method = Item:GetAttribute("CookingMethod")
+			if Method == "Sticks" then
+				HasSticks = true
+				local Fish = FishByItem[Item] or CloneHangingFish(Item)
+				if Fish then
+					FishByItem[Item] = Fish
+					table.insert(FishOnStick, Fish)
+				end
+			elseif Method == "Pot" then
+				HasPot = true
+			end
+		end
+
+		for _, Part in PotParts do
+			Part.Transparency = if HasPot and not HasSticks and Part.Name ~= "Part" then 0 else 1
+		end
+		for _, Part in StickParts do
+			Part.Transparency = if HasSticks then 0 else 1
+		end
+
+		-- MainStick's local Y runs along the rack and its local Z points up.
+		local Center = (#FishOnStick + 1) / 2
+		for Index, Fish in FishOnStick do
+			local AlongStick = (Index - Center) * FISH_SPACING
+			local BelowStick = (MainStick.Size.Z + Fish.Length) / 2 - FISH_MOUNT_OVERLAP
+			Fish.Part.CFrame = MainStick.CFrame * CFrame.new(0, AlongStick, -BelowStick) * Fish.Rotation
+			Fish.Part.Parent = MainStick
+		end
+	end
+
+	local Added = CookingItems.ChildAdded:Connect(UpdateCooking)
+	local Removed = CookingItems.ChildRemoved:Connect(function(Item: Instance)
+		local Fish = FishByItem[Item]
+		if Fish then
+			FishByItem[Item] = nil
+			Fish.Part:Destroy()
+		end
+		UpdateCooking()
+	end)
+	UpdateCooking()
+
+	return function()
+		Added:Disconnect()
+		Removed:Disconnect()
+		for _, Fish in FishByItem do
+			Fish.Part:Destroy()
+		end
+	end
+end
+
 local function BindEffects(Instance: Instance)
-	if not Instance:IsA("Model") or EffectConnections[Instance] then
+	if not Instance:IsA("Model") or EffectCleanups[Instance] then
 		return
 	end
 
@@ -39,7 +135,6 @@ local function BindEffects(Instance: Instance)
 	local Logs = FirePit.Logs:QueryDescendants("BasePart")
 	local AshParts = FirePit.Ash:QueryDescendants("BasePart") :: { BasePart }
 	local AshDecals = FirePit.Ash:QueryDescendants("Decal") :: { Decal }
-	local Pot = FirePit.Cooking.Pot:QueryDescendants("BasePart")
 
 	local function UpdateFire()
 		local Lit = FirePit:GetAttribute("Lit") == true
@@ -66,21 +161,17 @@ local function BindEffects(Instance: Instance)
 		end
 	end
 
-	local function UpdatePot()
-		local Visible = FirePit:GetAttribute("HasPot") == true
-		for _, Part in Pot do
-			Part.Transparency = if Visible and Part.Name ~= "Part" then 0 else 1
-		end
+	local FireChanged = FirePit:GetAttributeChangedSignal("Lit"):Connect(UpdateFire)
+	local AshChanged = FirePit:GetAttributeChangedSignal("HasAsh"):Connect(UpdateAsh)
+	local CleanupCooking = BindCookingVisuals(FirePit)
+	EffectCleanups[FirePit] = function()
+		FireChanged:Disconnect()
+		AshChanged:Disconnect()
+		CleanupCooking()
 	end
 
-	EffectConnections[FirePit] = {
-		FirePit:GetAttributeChangedSignal("Lit"):Connect(UpdateFire),
-		FirePit:GetAttributeChangedSignal("HasAsh"):Connect(UpdateAsh),
-		FirePit:GetAttributeChangedSignal("HasPot"):Connect(UpdatePot),
-	}
 	UpdateFire()
 	UpdateAsh()
-	UpdatePot()
 end
 
 local function UnbindEffects(Instance: Instance)
@@ -88,12 +179,10 @@ local function UnbindEffects(Instance: Instance)
 		OwnedFirePit = nil
 	end
 
-	local Connections = EffectConnections[Instance]
-	if Connections then
-		for _, Connection in Connections do
-			Connection:Disconnect()
-		end
-		EffectConnections[Instance] = nil
+	local Cleanup = EffectCleanups[Instance]
+	if Cleanup then
+		EffectCleanups[Instance] = nil
+		Cleanup()
 	end
 end
 

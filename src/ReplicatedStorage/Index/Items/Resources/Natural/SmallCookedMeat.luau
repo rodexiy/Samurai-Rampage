@@ -10,5 +10,5 @@ return {
 	RecipeType = "FirePit",
 	CookingTime = 10,
 	CraftingRequirements = { ["Small Raw Meat"] = 1 },
-	UsesCookingPot = true,
+	CookingMethod = "Pot",
 }

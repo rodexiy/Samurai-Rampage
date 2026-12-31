@@ -66,6 +66,19 @@ function HungerService:SetHunger(Player: Player, Value: number): (boolean, strin
 	return true
 end
 
+function HungerService:RestoreHunger(Player: Player, Amount: number)
+	local Data = DataService:GetData(Player)
+	if not Data then
+		return
+	end
+
+	local Hunger = GetHunger(Data)
+	if Hunger < HungerConfig.MaxHunger then
+		ActiveSeconds[Player] = nil
+		ApplyHunger(Player, Data, math.min(Hunger + Amount, HungerConfig.MaxHunger))
+	end
+end
+
 local function CanUseHunger(Player: Player, Character: Model): boolean
 	return Player.Character == Character
 		and Character:IsDescendantOf(workspace)
@@ -152,8 +165,7 @@ function HungerService:Eat(Player: Player, Character: Model)
 
 	DebounceService:AddDebounce(Character, "FoodDebounce", FOOD_COOLDOWN)
 	InventoryService:RemoveItemFromPlayer(Player, Stack.Name, 1, false, StackId)
-	ActiveSeconds[Player] = nil
-	ApplyHunger(Player, Data, math.min(Hunger + Item.HungerRestore, HungerConfig.MaxHunger))
+	self:RestoreHunger(Player, Item.HungerRestore)
 	RenderService:RenderForPlayer(Player, "Misc", "Eat", { Character = Character })
 end
 
