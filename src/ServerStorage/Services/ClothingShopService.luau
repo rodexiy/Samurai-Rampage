@@ -71,7 +71,7 @@ end
 
 local function GetOwned(Player: Player): { [string]: boolean }
 	local Owned = {}
-	for _, Default in ClothingShopConfig.Defaults do
+	for _, Default in EquipmentService:GetDefaults(Player) do
 		Owned[Default] = true
 	end
 	for _, Item in InventoryStackService:GetData(Player).Inventory do
@@ -107,6 +107,7 @@ local function GetState(Player: Player, Session: Session): State
 		Offers = Offers,
 		Owned = GetOwned(Player),
 		Worn = GetWorn(Player),
+		Defaults = EquipmentService:GetDefaults(Player),
 	}
 end
 
@@ -248,7 +249,7 @@ function ClothingShopService:Wear(Player: Player, ItemName: any): State?
 	local Slot = ItemData.Type
 	if GetWorn(Player)[Slot] ~= ItemName then
 		local Item = FindOwned(Player, ItemName)
-		if ClothingShopConfig.Defaults[Slot] == ItemName then
+		if EquipmentService:GetDefaults(Player)[Slot] == ItemName then
 			TakeOff(Player, Slot, false)
 		elseif Item then
 			InventoryService:EquipEquipmentSlot(Player, Slot, InventoryStacks.Key(Item))
@@ -265,7 +266,7 @@ function ClothingShopService:TakeOff(Player: Player, Slot: any): State?
 	end
 
 	local Worn = if ClothingShopConfig.IsClothing(Slot) then GetWorn(Player)[Slot] else nil
-	if Worn and ClothingShopConfig.CanTakeOff(Slot, Worn) then
+	if Worn and ClothingShopConfig.CanTakeOff(EquipmentService:GetDefaults(Player), Slot, Worn) then
 		TakeOff(Player, Slot, true)
 	end
 

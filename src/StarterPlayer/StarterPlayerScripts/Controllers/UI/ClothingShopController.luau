@@ -119,7 +119,7 @@ local function GetCategoryItems(State: State, Category: Category): { string }
 	end
 
 	for _, Slot in Category.Slots do
-		local Default = ClothingShopConfig.Defaults[Slot]
+		local Default = State.Defaults[Slot]
 		if Default then
 			Add(Default)
 		end
@@ -188,8 +188,8 @@ local function GetAction(State: State, ItemName: string): Action
 	if IsWorn(State, ItemName) then
 		return {
 			Text = if Slot == "Torso" then "TAKE OFF"
-				elseif ClothingShopConfig.CanTakeOff(Slot, ItemName) then "UNEQUIP" else "EQUIPPED",
-			Enabled = ClothingShopConfig.CanTakeOff(Slot, ItemName),
+				elseif ClothingShopConfig.CanTakeOff(State.Defaults, Slot, ItemName) then "UNEQUIP" else "EQUIPPED",
+			Enabled = ClothingShopConfig.CanTakeOff(State.Defaults, Slot, ItemName),
 			Run = function(): State?
 				return ClothingShopService:TakeOff(Slot)
 			end,

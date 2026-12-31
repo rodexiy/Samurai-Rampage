@@ -9,6 +9,8 @@ export type State = {
 	Owned: { [string]: boolean },
 	-- What the player has on in each slot, the default clothes included.
 	Worn: { [string]: string },
+	-- The player's default clothes by slot.
+	Defaults: { [string]: string },
 }
 
 -- Clothing shops are folders in the Workspace with the ClothingShop tag. Their Shop attribute names one
@@ -25,7 +27,7 @@ ClothingShopConfig.Categories = {
 	{ Name = "Extras", Slots = { "Face", "Eyes", "Back", "Waist" } },
 } :: { Category }
 
--- What everyone has for free, worn when nothing else is.
+-- What everyone has for free, worn when nothing else is. A race may have its own (DefaultClothes in Index/Races).
 ClothingShopConfig.Defaults = {
 	Torso = "VillagerShirt",
 	Legs = "VillagerPants",
@@ -80,8 +82,8 @@ ClothingShopConfig.Shops = {
 } :: { [string]: { Offer } }
 
 -- Shirts always come off; the default pants never do.
-function ClothingShopConfig.CanTakeOff(Slot: string, ItemName: string): boolean
-	return Slot == "Torso" or ClothingShopConfig.Defaults[Slot] ~= ItemName
+function ClothingShopConfig.CanTakeOff(Defaults: { [string]: string }, Slot: string, ItemName: string): boolean
+	return Slot == "Torso" or Defaults[Slot] ~= ItemName
 end
 
 function ClothingShopConfig.IsClothing(Slot: any): boolean

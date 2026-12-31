@@ -9,6 +9,7 @@ local RaceService = Knit.CreateService({
 local RewardService
 local SkillService
 local DataService
+local EquipmentService
 
 local Races = require(game.ReplicatedStorage.Shared.Index.Races)
 local RaceTattoos = require(game.ReplicatedStorage.Shared.Utils.RaceTattoos)
@@ -73,6 +74,7 @@ function RaceService:RollRandomRace(Player: Player)
 		Character:SetAttribute("Race", Race)
 
 		self:LoadRaceAssets(Character)
+		EquipmentService:RefreshDefaults(Player)
 	end
 
 	return Race
@@ -103,6 +105,7 @@ end
 function RaceService.KnitInit()
 	RewardService = Knit.GetService("RewardService")
 	DataService = Knit.GetService("DataService")
+	EquipmentService = Knit.GetService("EquipmentService")
 	SkillService = Knit.GetService("SkillService")
 end
 

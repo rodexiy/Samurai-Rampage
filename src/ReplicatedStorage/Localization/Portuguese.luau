@@ -304,6 +304,7 @@ return {
 	["Crimson Armor Legplate"] = "Perneiras da Armadura Carmesim",
 	["Shinobi Pants"] = "Calças de Shinobi",
 	["Villager Pants"] = "Calças de Aldeão",
+	["Yokai Pants"] = "Calças de Yokai",
 	["Prosthetic"] = "Prótese",
 	["Worn Prosthetic"] = "Prótese Gasta",
 	["Unlocks a grapple skill by reducing your stamina."] = "Libera uma habilidade de gancho em troca de vigor.",

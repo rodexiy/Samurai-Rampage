@@ -5,6 +5,9 @@ return {
 	BaseStats = {
 		MaxHealth = 100,
 	},
+	-- Worn when nothing else is (EquipmentService).
+	DefaultClothes = { Legs = "OniKappaPants" },
+	BareChested = true,
 	Traits = {
 		WaterRegeneration = 0.01,
 		WetDamageMultiplier = 1.15,

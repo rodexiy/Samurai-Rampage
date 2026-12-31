@@ -304,6 +304,7 @@ return {
 	["Crimson Armor Legplate"] = "深紅の脚鎧",
 	["Shinobi Pants"] = "忍びの袴",
 	["Villager Pants"] = "村人の袴",
+	["Yokai Pants"] = "妖怪の袴",
 	["Prosthetic"] = "義肢",
 	["Worn Prosthetic"] = "古びた義肢",
 	["Unlocks a grapple skill by reducing your stamina."] = "スタミナが減る代わりに、鉤縄の技が使えるようになる。",

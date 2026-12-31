@@ -45,6 +45,8 @@ return {
 	},
 	-- Goes bare-chested instead of wearing the default shirt when no other is equipped.
 	Shirtless = false,
+	-- For the races that go bare-chested by default: wears the default shirt anyway.
+	WearsDefaultShirt = false,
 
 	IntroCutsceneCompleted = false,
 	FirstMission = {},
