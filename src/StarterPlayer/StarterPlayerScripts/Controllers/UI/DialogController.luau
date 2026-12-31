@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local BubbleConfig = require(ReplicatedStorage.Shared.BubbleConfig)
+local ControlBindings = require(ReplicatedStorage.Shared.ControlBindings)
 local HyperText = require(ReplicatedStorage.Shared.Vendor.HyperText)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local SpeechText = require(ReplicatedStorage.Shared.Utils.SpeechText)
@@ -43,6 +44,7 @@ type DialogState = {
 	FirstAnswerIndex: number,
 	Answering: boolean,
 	AnswersReady: boolean,
+	ReadyAt: number,
 	Closing: boolean,
 	SkipTyping: boolean,
 	PreviousSelection: GuiObject?,
@@ -52,8 +54,15 @@ type DialogState = {
 	DistanceConnection: RBXScriptConnection?,
 }
 
+-- An answer button, with the input that picks it on the device in use.
+type Choice = { Button: ImageButton, Key: ImageLabel, Label: TextLabel, Binding: ControlBindings.Binding }
+
 local Player = Players.LocalPlayer
 local MAX_DIALOG_DISTANCE = 12
+local ANSWER_ACTION = "DialogAnswer"
+local INPUT_PRIORITY = Enum.ContextActionPriority.High.Value + 50
+-- The button that skips the text also picks an answer: right after they show up, it is still skipping.
+local SKIP_GRACE = 0.35
 local WAVES_ENTRANCE = TweenInfo.new(0.68, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local TEXT_ENTRANCE = TweenInfo.new(0.44, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, 0.08)
 local WAVES_EXIT = TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
@@ -65,6 +74,7 @@ local LOWER_ANSWERS_EXIT = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.Easin
 
 local DialogService
 local HotbarController
+local InputGlyphController
 local LocalizationController
 local CameraController
 local KanedaQuestController
@@ -84,10 +94,13 @@ local NPCNameLabel: TextLabel
 local Answer1: ImageButton
 local Answer2: ImageButton
 local Intimidate: ImageButton
-local EndConversation: ImageButton
+local LeaveButton: ImageButton
+local LeaveKey: ImageLabel
 local AnswerButtons: { ImageButton }
-local ReplyButtons: { ImageButton }
-local ReplyLabels: { TextLabel }
+-- The answers of the page shown, in order.
+local Replies: { Choice }
+local IntimidateChoice: Choice
+local MoreChoice: Choice
 local AnswerPositions: { [ImageButton]: UDim2 } = {}
 local ActiveDialog: DialogState?
 local ChooseAnswer: (DialogState, DialogAnswer?) -> ()
@@ -107,10 +120,7 @@ local function CancelTweens(State: DialogState)
 end
 
 local function HideAnswers()
-	local Selected = GuiService.SelectedObject
-	if Selected and Selected:IsDescendantOf(DialogueUI) then
-		GuiService.SelectedObject = nil
-	end
+	LeaveButton.Visible = false
 	for _, Button in AnswerButtons do
 		Button.Visible = false
 		Button.Interactable = false
@@ -249,10 +259,10 @@ local function FinishDialog(NotifyServer: boolean?)
 		return
 	end
 
-	local Selected = GuiService.SelectedObject
-	if not Selected or Selected:IsDescendantOf(DialogueUI) then
-		local Previous = State.PreviousSelection
-		GuiService.SelectedObject = if Previous and Previous.Parent then Previous else nil
+	ContextActionService:UnbindAction(ANSWER_ACTION)
+	local Previous = State.PreviousSelection
+	if not GuiService.SelectedObject and Previous and Previous.Parent then
+		GuiService.SelectedObject = Previous
 	end
 	ActiveDialog = nil
 	DialogueUI.Enabled = false
@@ -377,34 +387,40 @@ local function GetAnswerSlots(State: DialogState): number
 	return if State.IntimidationAnswer then 2 else 3
 end
 
-local function RenderAnswers(State: DialogState)
-	local Slots = GetAnswerSlots(State)
-	local HasMore = #State.Answers > Slots
-	Intimidate.Visible = State.IntimidationAnswer ~= nil
-	for Slot, Button in ReplyButtons do
-		local IsMore = HasMore and Slot == Slots
-		local Answer = State.Answers[State.FirstAnswerIndex + Slot - 1]
-		Button.Visible = Slot <= Slots and (IsMore or Answer ~= nil)
-		if Button.Visible then
-			ReplyLabels[Slot].Text = LocalizationController:Translate(if IsMore then "More options" else (Answer and Answer.text) or "")
-		end
-		Button.Interactable = State.AnswersReady and Button.Visible
-	end
+-- Draws the input of the device in use, or hides the icon when it has none (touch).
+local function DrawKey(Image: ImageLabel, Binding: ControlBindings.Binding)
+	local Inputs = InputGlyphController:GetInputs(Binding)
+	local Input = Inputs and Inputs[1]
+	Image.Visible = Input ~= nil and InputGlyphController:Apply(Image, Input, "Outline")
 end
 
-local function FocusAnswer(State: DialogState, Reset: boolean?)
-	if not State.AnswersReady or UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
-		return
+local function DrawKeys()
+	for _, Choice in Replies do
+		DrawKey(Choice.Key, Choice.Binding)
 	end
-	local Selected = GuiService.SelectedObject
-	if not Reset and Selected and Selected:IsDescendantOf(DialogueUI) and Selected.Visible then
-		return
-	end
-	for _, Button in { ReplyButtons[1], ReplyButtons[2], ReplyButtons[3], Intimidate, EndConversation } do
-		if Button.Visible and Button.Interactable then
-			GuiService.SelectedObject = Button
-			return
+	DrawKey(IntimidateChoice.Key, IntimidateChoice.Binding)
+	DrawKey(MoreChoice.Key, MoreChoice.Binding)
+	DrawKey(LeaveKey, ControlBindings.Dialog.Leave)
+end
+
+local function RenderAnswers(State: DialogState)
+	local Slots = GetAnswerSlots(State)
+	for Slot, Choice in Replies do
+		local Answer = if Slot <= Slots then State.Answers[State.FirstAnswerIndex + Slot - 1] else nil
+		Choice.Button.Visible = Answer ~= nil
+		Choice.Button.Interactable = State.AnswersReady and Answer ~= nil
+		if Answer then
+			Choice.Label.Text = LocalizationController:Translate(Answer.text or "")
 		end
+	end
+
+	Intimidate.Visible = State.IntimidationAnswer ~= nil
+
+	local Pages = math.ceil(#State.Answers / Slots)
+	MoreChoice.Button.Visible = Pages > 1
+	if Pages > 1 then
+		local Page = math.ceil(State.FirstAnswerIndex / Slots)
+		MoreChoice.Label.Text = `{LocalizationController:Translate("More options")} ({Page}/{Pages})`
 	end
 end
 
@@ -416,7 +432,7 @@ end
 
 local function RevealAnswers(State: DialogState, Body: DialogBody)
 	RenderAnswers(State)
-	EndConversation.Visible = not Body.hideExit
+	LeaveButton.Visible = not Body.hideExit
 
 	local LastTween: Tween?
 	for _, Button in AnswerButtons do
@@ -437,14 +453,15 @@ local function RevealAnswers(State: DialogState, Body: DialogBody)
 
 	table.clear(State.Tweens)
 	State.AnswersReady = true
+	State.ReadyAt = os.clock()
 	for _, Button in AnswerButtons do
 		Button.Interactable = Button.Visible
 	end
-	FocusAnswer(State)
 end
 
 local function RetractAnswers(State: DialogState): boolean
 	State.AnswersReady = false
+	LeaveButton.Visible = false
 	local LastTween: Tween?
 	for Index = #AnswerButtons, 1, -1 do
 		local Button = AnswerButtons[Index]
@@ -544,6 +561,96 @@ function ChooseAnswer(State: DialogState, Answer: DialogAnswer?)
 	end
 end
 
+local function PickReply(Slot: number)
+	local State = ActiveDialog
+	if State and Slot <= GetAnswerSlots(State) then
+		ChooseAnswer(State, State.Answers[State.FirstAnswerIndex + Slot - 1])
+	end
+end
+
+local function PickIntimidate()
+	local State = ActiveDialog
+	if State then
+		ChooseAnswer(State, State.IntimidationAnswer)
+	end
+end
+
+-- Goes to the next page of answers, and from the last one back to the first.
+local function ShowMoreAnswers()
+	local State = ActiveDialog
+	if not State or State.Answering or not State.AnswersReady then
+		return
+	end
+
+	local NextIndex = State.FirstAnswerIndex + GetAnswerSlots(State)
+	State.FirstAnswerIndex = if NextIndex <= #State.Answers then NextIndex else 1
+	RenderAnswers(State)
+end
+
+local function LeaveConversation()
+	local State = ActiveDialog
+	if not State or not State.AnswersReady or State.Answering or State.Body.hideExit then
+		return
+	end
+
+	if State.EndConversationAnswer then
+		ChooseAnswer(State, State.EndConversationAnswer)
+	elseif RetractAnswers(State) then
+		EndDialog(true)
+	end
+end
+
+local function IsBoundTo(Binding: ControlBindings.Binding, KeyCode: Enum.KeyCode): boolean
+	return (Binding.Keyboard ~= nil and table.find(Binding.Keyboard, KeyCode) ~= nil)
+		or (Binding.Gamepad ~= nil and table.find(Binding.Gamepad, KeyCode) ~= nil)
+end
+
+local function PickByInput(KeyCode: Enum.KeyCode)
+	if IsBoundTo(ControlBindings.Dialog.Leave, KeyCode) then
+		LeaveConversation()
+	elseif IsBoundTo(MoreChoice.Binding, KeyCode) then
+		ShowMoreAnswers()
+	elseif Intimidate.Visible and IsBoundTo(IntimidateChoice.Binding, KeyCode) then
+		PickIntimidate()
+	else
+		for Slot, Choice in Replies do
+			if IsBoundTo(Choice.Binding, KeyCode) then
+				PickReply(Slot)
+				return
+			end
+		end
+	end
+end
+
+local function OnAnswerInput(_: string, InputState: Enum.UserInputState, Input: InputObject): Enum.ContextActionResult
+	local State = ActiveDialog
+	if not State or InputState ~= Enum.UserInputState.Begin or GuiService.MenuIsOpen
+		or UserInputService:GetFocusedTextBox() then
+		return Enum.ContextActionResult.Pass
+	end
+
+	-- While the NPC talks, the skip input goes on to "SkipDialogText".
+	if not State.AnswersReady then
+		return Enum.ContextActionResult.Pass
+	end
+	if Input.KeyCode ~= Enum.KeyCode.ButtonA or os.clock() - State.ReadyAt >= SKIP_GRACE then
+		task.spawn(PickByInput, Input.KeyCode)
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function BindAnswerInputs()
+	local Inputs: { Enum.KeyCode } = {}
+	for _, Binding in ControlBindings.Dialog do
+		for _, Device in { Binding.Keyboard or {}, Binding.Gamepad or {} } do
+			for _, Input in Device do
+				table.insert(Inputs, Input :: Enum.KeyCode)
+			end
+		end
+	end
+	ContextActionService:BindActionAtPriority(ANSWER_ACTION, OnAnswerInput, false, INPUT_PRIORITY, table.unpack(Inputs))
+end
+
 local function StartDialog(Body: DialogBody)
 	if ActiveDialog then
 		if not ActiveDialog.Closing then
@@ -558,6 +665,7 @@ local function StartDialog(Body: DialogBody)
 		FirstAnswerIndex = 1,
 		Answering = false,
 		AnswersReady = false,
+		ReadyAt = 0,
 		Closing = false,
 		SkipTyping = false,
 		PreviousSelection = GuiService.SelectedObject,
@@ -565,6 +673,9 @@ local function StartDialog(Body: DialogBody)
 		Tweens = {},
 	}
 	ActiveDialog = State
+	-- The answers have buttons of their own, so nothing is left selected for the gamepad to press.
+	GuiService.SelectedObject = nil
+	BindAnswerInputs()
 	if Body.NPC == "Kaneda" and Player.Character then
 		KanedaQuestController:PreloadTurn(Player.Character)
 	end
@@ -592,6 +703,16 @@ local function StartDialog(Body: DialogBody)
 	HotbarController:SetDialogHidden(true)
 	CameraController:SetDialogTarget(NPC)
 	ShowDialogBody(State, Body, AnimateEntrance(State))
+end
+
+local function GetChoice(Button: ImageButton, Binding: ControlBindings.Binding): Choice
+	local Content = Button:WaitForChild("Content") :: Frame
+	return {
+		Button = Button,
+		Key = Content:WaitForChild("Key") :: ImageLabel,
+		Label = Content:WaitForChild("TextLabel") :: TextLabel,
+		Binding = Binding,
+	}
 end
 
 function DialogController:IsTalkingTo(Npc: string): boolean
@@ -633,17 +754,21 @@ function DialogController.KnitStart()
 	Answer2 = Holder:WaitForChild("Answer2") :: ImageButton
 	local Answer3 = Holder:WaitForChild("Answer3") :: ImageButton
 	Intimidate = Holder:WaitForChild("Intimidate") :: ImageButton
-	EndConversation = Holder:WaitForChild("EndConversation") :: ImageButton
-	ReplyButtons = { Answer1, Answer2, Answer3 }
-	ReplyLabels = {}
-	for Slot, Button in ReplyButtons do
-		ReplyLabels[Slot] = Button:WaitForChild("TextLabel") :: TextLabel
-	end
-	AnswerButtons = { Intimidate, Answer3, EndConversation, Answer1, Answer2 }
+	local MoreOptions = Holder:WaitForChild("MoreOptions") :: ImageButton
+	LeaveButton = NPCHeader:WaitForChild("Leave") :: ImageButton
+	LeaveKey = LeaveButton:WaitForChild("Key") :: ImageLabel
+	Replies = {
+		GetChoice(Answer1, ControlBindings.Dialog.Answer1),
+		GetChoice(Answer2, ControlBindings.Dialog.Answer2),
+		GetChoice(Answer3, ControlBindings.Dialog.Answer3),
+	}
+	-- Takes the place of the third answer.
+	IntimidateChoice = GetChoice(Intimidate, ControlBindings.Dialog.Answer3)
+	MoreChoice = GetChoice(MoreOptions, ControlBindings.Dialog.More)
+	AnswerButtons = { Intimidate, Answer3, MoreOptions, Answer1, Answer2 }
 	WavesPosition = WavesFrame.Position
 	HolderPosition = Holder.Position
 	for _, Button in AnswerButtons do
-		Button.Selectable = true
 		AnswerPositions[Button] = Button.Position
 		TextContainer.ZIndex = math.max(TextContainer.ZIndex, Button.ZIndex + 1)
 	end
@@ -653,50 +778,24 @@ function DialogController.KnitStart()
 
 	DialogService = Knit.GetService("DialogService")
 	HotbarController = Knit.GetController("HotbarController")
+	InputGlyphController = Knit.GetController("InputGlyphController")
 	LocalizationController = Knit.GetController("LocalizationController")
 	CameraController = Knit.GetController("CameraController")
 	KanedaQuestController = Knit.GetController("KanedaQuestController")
 	MenuController = Knit.GetController("MenuController")
 
-	for Slot, Button in ReplyButtons do
-		Button.Activated:Connect(function()
-			local State = ActiveDialog
-			if not State or State.Answering or not State.AnswersReady or not Button.Visible then
-				return
-			end
+	DrawKeys()
+	InputGlyphController.Changed:Connect(DrawKeys)
 
-			local Slots = GetAnswerSlots(State)
-			if Slot == Slots and #State.Answers > Slots then
-				local NextIndex = State.FirstAnswerIndex + Slots - 1
-				State.FirstAnswerIndex = if NextIndex <= #State.Answers then NextIndex else 1
-				RenderAnswers(State)
-				FocusAnswer(State, true)
-			else
-				ChooseAnswer(State, State.Answers[State.FirstAnswerIndex + Slot - 1])
-			end
+	for Slot, Choice in Replies do
+		Choice.Button.Activated:Connect(function()
+			PickReply(Slot)
 		end)
 	end
-	Intimidate.Activated:Connect(function()
-		local State = ActiveDialog
-		if State then
-			ChooseAnswer(State, State.IntimidationAnswer)
-		end
-	end)
-	MenuController:BindCloseButton(EndConversation, function()
-		local State = ActiveDialog
-		if not State or not State.AnswersReady or State.Answering or State.Body.hideExit then
-			return
-		end
-
-		if State.EndConversationAnswer then
-			task.spawn(ChooseAnswer, State, State.EndConversationAnswer)
-		else
-			task.spawn(function()
-				if RetractAnswers(State) then
-					EndDialog(true)
-				end
-			end)
-		end
+	Intimidate.Activated:Connect(PickIntimidate)
+	MoreOptions.Activated:Connect(ShowMoreAnswers)
+	MenuController:BindCloseButton(LeaveButton, function()
+		task.spawn(LeaveConversation)
 	end)
 
 	local SkipInput: Enum.UserInputType?
@@ -716,15 +815,10 @@ function DialogController.KnitStart()
 			return Enum.ContextActionResult.Sink
 		end
 		return Enum.ContextActionResult.Pass
-	end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.ButtonA)
+	end, false, INPUT_PRIORITY, Enum.KeyCode.ButtonA)
 	UserInputService.GamepadDisconnected:Connect(function(Gamepad: Enum.UserInputType)
 		if SkipInput == Gamepad then
 			SkipInput = nil
-		end
-	end)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-		if ActiveDialog then
-			FocusAnswer(ActiveDialog)
 		end
 	end)
 	Player:GetMouse().Button1Down:Connect(function()

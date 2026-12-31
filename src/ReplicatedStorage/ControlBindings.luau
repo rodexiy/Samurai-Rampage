@@ -144,6 +144,15 @@ local Menus: { [string]: Binding } = {
 	Back = { Label = "Back", Gamepad = { Enum.KeyCode.ButtonB } },
 }
 
+-- Talking to the main NPCs. The buttons follow the order of the villagers' options (SocialController).
+local Dialog: { [string]: Binding } = {
+	Answer1 = { Label = "Answer", Keyboard = { Enum.KeyCode.One }, Gamepad = { Enum.KeyCode.ButtonY } },
+	Answer2 = { Label = "Answer", Keyboard = { Enum.KeyCode.Two }, Gamepad = { Enum.KeyCode.ButtonX } },
+	Answer3 = { Label = "Answer", Keyboard = { Enum.KeyCode.Three }, Gamepad = { Enum.KeyCode.ButtonA } },
+	More = { Label = "More options", Keyboard = { Enum.KeyCode.Four }, Gamepad = { Enum.KeyCode.ButtonR1 } },
+	Leave = { Label = "Leave", Keyboard = { Enum.KeyCode.F }, Gamepad = { Enum.KeyCode.ButtonB } },
+}
+
 local function UseTool(Label: string, Hold: boolean?): Binding
 	return { Label = Label, Keyboard = { Enum.UserInputType.MouseButton1 }, Gamepad = { Enum.KeyCode.ButtonR2 }, Hold = Hold }
 end
@@ -207,6 +216,7 @@ return {
 	Tools = Tools,
 	Fishing = Fishing,
 	Combat = Combat,
+	Dialog = Dialog,
 	Realm = Realm,
 	Ranged = Ranged,
 	Movement = Movement,
