@@ -17,6 +17,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.SettingsConfig)
 -- On touch, whoever is in reach shows a button to tap instead (PromptController), and "Leave" ends the talk.
 -- Anyone lying beaten on the ground can be talked to the same way. Someone who waits for the player
 -- (a guard asking for their side) is the one focused, wherever the camera looks.
+-- A ronin met on the road is talked to the same way (RoninTalkService), even sword in hand.
 -- Letting go (or pressing again, in toggle mode) pauses the conversation: focusing the same NPC again
 -- shortly after picks it up where it was. The server (NpcSocialService) runs the conversation itself.
 -- An NPC may hand over a letter: it opens on the screen (LetterController) and the talk waits for the
@@ -125,6 +126,9 @@ local function CanTalk(Character: Model, Other: Model?): boolean
 	if Other and Other:GetAttribute("Downed") then
 		return not Character:GetAttribute("UnderAttack")
 	end
+	if Other and Other:GetAttribute("RoadTalk") then
+		return not Character:GetAttribute("InCombat")
+	end
 	-- The one fishing with the player doesn't mind the rod in their hands.
 	local Tool = Character:FindFirstChildWhichIsA("Tool")
 	local IsRod = Tool ~= nil and Tool.Name == FishingConfig.ToolName
@@ -151,7 +155,8 @@ local function IsTalkable(Other: Model): boolean
 		return Other:GetAttribute("WanderingNpc") == true or Other:GetAttribute("IsAI") == true
 			or Players:GetPlayerFromCharacter(Other) ~= nil
 	end
-	return Other:GetAttribute("WanderingNpc") == true and not Other:GetAttribute("InCombat")
+	return (Other:GetAttribute("WanderingNpc") == true or Other:GetAttribute("RoadTalk") == true)
+		and not Other:GetAttribute("InCombat")
 end
 
 -- Who is closest to where the camera looks, among those in reach in front of the player.

@@ -7,6 +7,7 @@ local Knit = require(ReplicatedStorage.Packages.Knit)
 local NameGenerator = require(ReplicatedStorage.Shared.Utils.NameGenerator)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local RoninConfig = require(ServerStorage.Services.Services.AIService.Configs.Ronin)
+local RoninTalk = require(ServerStorage.Services.Services.RoninTalkService)
 
 local RoninService = Knit.CreateService({ Name = "RoninService", Client = {} })
 
@@ -19,19 +20,18 @@ local SPAWN_AHEAD_MIN = 125
 local SPAWN_AHEAD_MAX = 175
 local RONIN_SPACING = 145
 local CHALLENGE_CHANCE = 0.2
-local TALK_DISTANCE = 8
-local DIALOG_DURATION = 20
+-- How close a traveler has to pass for the ronin to call out to them, and how far they can go before the
+-- talk is off.
+local CHALLENGE_DISTANCE = 8
+local LEAVE_DISTANCE = 18
+local TALK_DURATION = 20
+-- Set while the ronin can be talked to, for the player's client to offer it (SocialController).
+local OPEN_ATTRIBUTE = "RoadTalk"
 local CHASE_TIMEOUT = 120
 local ROAM_TIMEOUT = 180
 local EMPTY_ROAD_TIMEOUT = 35
 local Randomizer = Random.new()
 
-local DeclineLines = {
-	"Coward!",
-	"All that steel and no spine.",
-	"Keep walking, then.",
-	"I thought you'd have the courage.",
-}
 local DrawLines = {
 	"Draw your sword.",
 	"Show me your blade, traveler.",
@@ -68,10 +68,10 @@ local PlayerYieldLines = {
 }
 
 type Traveler = { Character: Model, Position: Vector3?, Travel: number, NextSpawn: number, NextChallenge: number }
+type TalkInfo = RoninTalk.TalkInfo
 type Recovery = { ReadyAt: number, Knockdown: boolean }
 type Encounter = {
 	Mob: Model,
-	Prompt: ProximityPrompt,
 	Target: ObjectValue,
 	Spawn: Vector3,
 	Goal: Vector3,
@@ -79,7 +79,9 @@ type Encounter = {
 	LastNearby: number,
 	LastHit: number,
 	Seen: { [number]: boolean },
+	-- Whoever it stopped for, and whether they turned to it yet (Talking) or it only called out to them.
 	Speaker: Player?,
+	Talking: boolean,
 	TalkUntil: number,
 	Opponent: Player?,
 	AwaitingDraw: Model?,
@@ -98,16 +100,17 @@ local AnimationService
 local BuffService
 local DamageService
 local DialogService
-local InteractionService
 local InCombatService
 local LayerService
 local MobService
 local NpcMemoryService
 local NpcPathService
+local NpcSocialService
 local PostureService
 local ReputationService
 local RagdollService
 local RenderService
+local RoninTalkService
 local StatService
 local ValuesService
 local WeaponService
@@ -167,11 +170,42 @@ local function GroundOnRoad(Guide: BasePart, Position: Vector3): Vector3?
 	return if Hit and Hit.Material ~= Enum.Material.Water and Hit.Normal.Y > 0.55 then Hit.Position else nil
 end
 
+local function GetAlign(Mob: Model): AlignOrientation?
+	local Root = Mob.PrimaryPart
+	return Root and Root:FindFirstChildWhichIsA("AlignOrientation")
+end
+
+-- Turned the same way the fight turns it to its target (AIService/Runners/Bandit).
+local function FaceSpeaker(State: Encounter)
+	local Character = State.Speaker and State.Speaker.Character
+	local Align = GetAlign(State.Mob)
+	if not Character or not Align or not Align.Attachment0 then
+		return
+	end
+
+	local Direction = Flat(Character:GetPivot().Position - State.Mob:GetPivot().Position)
+	if Direction.Magnitude > 0.1 then
+		Align.CFrame = CFrame.lookAlong(Vector3.zero, Direction) * Align.Attachment0.CFrame.Rotation
+		Align.Enabled = true
+	end
+end
+
+-- Ends the talk with whoever it stopped for, on their screen too.
 local function ClearSpeaker(State: Encounter)
 	local Speaker = State.Speaker
 	State.Speaker = nil
-	if Speaker then
-		DialogService:CloseModelDialog(Speaker, State.Mob)
+	State.Talking = false
+	if not Speaker then
+		return
+	end
+
+	local Align = GetAlign(State.Mob)
+	if Align then
+		Align.Enabled = false
+	end
+	RoninTalkService:Close(Speaker)
+	if Speaker.Parent == Players then
+		NpcSocialService:Dismiss(Speaker, State.Mob)
 	end
 end
 
@@ -212,7 +246,7 @@ local function EndFight(State: Encounter, Opponent: Model?, Knockdown: boolean?)
 	State.RoamUntil = math.max(State.RoamUntil, Now + EMPTY_ROAD_TIMEOUT)
 	State.Opponent = nil
 	State.Target.Value = nil
-	State.Prompt.Enabled = false
+	Mob:SetAttribute(OPEN_ATTRIBUTE, nil)
 	State.Duel = false
 	if EndedDuel then
 		Mob:SetAttribute("RoninAfterDuel", true)
@@ -303,7 +337,7 @@ local function BeginFight(State: Encounter, Player: Player, Character: Model, Du
 	State.LastHit = os.clock()
 	State.LastFightOutcome = nil
 	State.Duel = Duel
-	State.Prompt.Enabled = false
+	State.Mob:SetAttribute(OPEN_ATTRIBUTE, nil)
 	local Waiting = Duel and Character:GetAttribute("WeaponEquipped") ~= true
 	State.Target.Value = if Waiting then nil else Character
 	if Duel then
@@ -345,7 +379,6 @@ local function CanTalk(State: Encounter, Player: Player, Distance: number): Mode
 	local Character = GetFighter(Player)
 	if not Character or not LayerService:CanInteract(Player, State.Mob)
 		or State.Recovery or State.Opponent or State.Mob:GetAttribute("Downed") or State.Mob:GetAttribute("Ragdoll")
-		or NpcMemoryService:HasFlag(State.Mob, Player, "Dueled")
 		or State.Mob:GetAttribute("Died") or Duels[Player] or Player:GetAttribute("InCombat")
 		or Player:GetAttribute("InDojo") or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Character) then
 		return nil
@@ -359,52 +392,74 @@ local function CanTalk(State: Encounter, Player: Player, Distance: number): Mode
 	return Character
 end
 
-local function OfferDuel(State: Encounter, Player: Player, Auto: boolean): boolean
-	if State.Speaker or DialogService:IsInDialog(Player) or not CanTalk(State, Player, TALK_DISTANCE) then
+-- Stops for the player and turns to them, for as long as an answer may take.
+local function StopFor(State: Encounter, Player: Player)
+	State.Speaker = Player
+	State.Seen[Player.UserId] = true
+	State.TalkUntil = os.clock() + TALK_DURATION
+	NpcPathService:Cancel(State.Mob)
+	FaceSpeaker(State)
+end
+
+-- Calls out to a passing traveler, who answers by talking to it.
+local function ChallengeTraveler(State: Encounter, Player: Player): boolean
+	if State.Speaker or DialogService:IsInDialog(Player) or NpcSocialService:GetTalk(Player)
+		or NpcMemoryService:HasFlag(State.Mob, Player, "Dueled") or not CanTalk(State, Player, CHALLENGE_DISTANCE) then
 		return false
 	end
 
-	local Started = DialogService:StartModelDialog(Player, State.Mob, {
-		[1] = {
-			npcName = State.Mob:GetAttribute("DisplayName"),
-			npcText = if Auto then "Traveler, will you cross blades with me?" else "Would you like to duel?",
-			answers = {
-				[1] = { text = "Accept", callback = function(Speaker: Player)
-					local Character = CanTalk(State, Speaker, 12)
-					if State.Speaker == Speaker and Character and os.clock() < State.TalkUntil then
-						State.Speaker = nil
-						BeginFight(State, Speaker, Character, true)
-					end
-				end },
-				[2] = { text = "Decline", callback = function(Speaker: Player)
-					if State.Speaker == Speaker and os.clock() < State.TalkUntil then
-						SayTo(State.Mob, Speaker, DeclineLines)
-					end
-				end },
-			},
-		},
-	})
-	if Started then
-		State.Speaker = Player
-		State.Seen[Player.UserId] = true
-		State.TalkUntil = os.clock() + DIALOG_DURATION
-		NpcPathService:Cancel(State.Mob)
-	end
-	return Started
+	StopFor(State, Player)
+	RoninTalkService:CallOut(Player, State.Mob)
+	NpcSocialService:Summon(Player, State.Mob)
+	return true
 end
 
-function RoninService:Talk(Player: Player, Prompt: ProximityPrompt)
-	local Mob = Prompt.Parent
-	if not Mob or not Mob:IsA("Model") then
-		return
+-- Whether talking to it is up to this service: a ronin of the road, on its feet.
+function RoninService:IsTraveling(Mob: Model): boolean
+	return Encounters[Mob] ~= nil and not Mob:GetAttribute("Downed")
+end
+
+-- The player turned to the ronin (NpcSocialService).
+function RoninService:Focus(Player: Player, Mob: Model): TalkInfo?
+	local State = Encounters[Mob]
+	if not State or (State.Speaker and State.Speaker ~= Player) or not CanTalk(State, Player, LEAVE_DISTANCE) then
+		return nil
 	end
 
+	StopFor(State, Player)
+	State.Talking = true
+	return RoninTalkService:Open(Player, Mob)
+end
+
+-- The player said something to the ronin. Returns what they can say next, or nil once the talk is over.
+function RoninService:Answer(Player: Player, Mob: Model, Id: string): TalkInfo?
 	local State = Encounters[Mob]
-	if State and State.Prompt == Prompt and Prompt.Enabled then
-		if NpcMemoryService:HasFlag(Mob, Player, "Dueled") then
-			AlertService:AlertPlayer(Player, "You have already dueled this ronin.", "Warn")
-		else
-			OfferDuel(State, Player, false)
+	if not State or State.Speaker ~= Player or not State.Talking then
+		return nil
+	end
+
+	State.TalkUntil = os.clock() + TALK_DURATION
+	local Info, Outcome = RoninTalkService:Choose(Player, Mob, Id)
+	if Info then
+		State.TalkUntil = os.clock() + TALK_DURATION
+		return Info
+	elseif not Outcome then
+		return nil
+	end
+
+	local Character = CanTalk(State, Player, LEAVE_DISTANCE)
+	ClearSpeaker(State)
+	if Outcome == "Duel" and Character then
+		BeginFight(State, Player, Character, true)
+	end
+	return nil
+end
+
+-- The player let go of the ronin they were talking to: it goes on its way.
+function RoninService:LeaveTalk(Player: Player)
+	for _, State in Encounters do
+		if State.Speaker == Player and State.Talking then
+			ClearSpeaker(State)
 		end
 	end
 end
@@ -459,7 +514,7 @@ local function UpdateRecovery(State: Encounter, Recovery: Recovery, Now: number)
 
 	State.Recovery = nil
 	State.NextWalk = Now
-	State.Prompt.Enabled = true
+	Mob:SetAttribute(OPEN_ATTRIBUTE, true)
 	Mob:SetAttribute("RoninYielding", nil)
 	task.spawn(function()
 		WeaponService:Equip(Mob, false, 0)
@@ -544,8 +599,10 @@ local function UpdateEncounter(State: Encounter, Now: number)
 	end
 
 	local Speaker = State.Speaker
-	if Speaker and (Now >= State.TalkUntil or not DialogService:IsTalkingTo(Speaker, Mob) or Mob:GetAttribute("Downed")) then
+	if Speaker and (Now >= State.TalkUntil or not CanTalk(State, Speaker, LEAVE_DISTANCE)) then
 		ClearSpeaker(State)
+	elseif Speaker then
+		FaceSpeaker(State)
 	end
 	for Player, Traveler in Travelers do
 		local Character = if LayerService:CanSee(Player, Mob) then GetFighter(Player) else nil
@@ -553,10 +610,10 @@ local function UpdateEncounter(State: Encounter, Now: number)
 		if Distance and Distance < 105 then
 			State.LastNearby = Now
 		end
-		if Distance and Distance <= TALK_DISTANCE and not State.Speaker and not State.Seen[Player.UserId]
-			and Now >= Traveler.NextChallenge and CanTalk(State, Player, TALK_DISTANCE) then
+		if Distance and Distance <= CHALLENGE_DISTANCE and not State.Speaker and not State.Seen[Player.UserId]
+			and Now >= Traveler.NextChallenge and CanTalk(State, Player, CHALLENGE_DISTANCE) then
 			State.Seen[Player.UserId] = true
-			if Randomizer:NextNumber() < CHALLENGE_CHANCE and OfferDuel(State, Player, true) then
+			if Randomizer:NextNumber() < CHALLENGE_CHANCE and ChallengeTraveler(State, Player) then
 				Traveler.NextChallenge = Now + SPAWN_COOLDOWN
 			end
 		end
@@ -632,12 +689,10 @@ local function SpawnRonin(Spawn: Vector3, Goal: Vector3, Now: number, LayerId: n
 	local Target = Instance.new("ObjectValue")
 	Target.Name = "RoninTarget"
 	Target.Parent = Mob
-	local Prompt = InteractionService:CreateButton(Mob, Enum.KeyCode.F, "RoninDialog", "DialogPrompt", TALK_DISTANCE, "Talk")
-	Prompt.Style = Enum.ProximityPromptStyle.Custom
-	Prompt.ObjectText = Mob:GetAttribute("DisplayName")
+	Mob:SetAttribute(OPEN_ATTRIBUTE, true)
 	local State: Encounter = {
-		Mob = Mob, Prompt = Prompt, Target = Target, Spawn = Spawn, Goal = Goal, Seen = {},
-		RoamUntil = Now + ROAM_TIMEOUT, LastNearby = Now, LastHit = Now, TalkUntil = 0,
+		Mob = Mob, Target = Target, Spawn = Spawn, Goal = Goal, Seen = {},
+		RoamUntil = Now + ROAM_TIMEOUT, LastNearby = Now, LastHit = Now, Talking = false, TalkUntil = 0,
 		Duel = false, UnchallengedAttackers = {}, Walking = false, NextWalk = Now,
 	}
 	Encounters[Mob] = State
@@ -715,16 +770,17 @@ function RoninService.KnitInit()
 	BuffService = Knit.GetService("BuffService")
 	DamageService = Knit.GetService("DamageService")
 	DialogService = Knit.GetService("DialogService")
-	InteractionService = Knit.GetService("InteractionService")
 	InCombatService = Knit.GetService("InCombatService")
 	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
 	NpcMemoryService = Knit.GetService("NpcMemoryService")
 	NpcPathService = Knit.GetService("NpcPathService")
+	NpcSocialService = Knit.GetService("NpcSocialService")
 	PostureService = Knit.GetService("PostureService")
 	ReputationService = Knit.GetService("ReputationService")
 	RagdollService = Knit.GetService("RagdollService")
 	RenderService = Knit.GetService("RenderService")
+	RoninTalkService = Knit.GetService("RoninTalkService")
 	StatService = Knit.GetService("StatService")
 	ValuesService = Knit.GetService("ValuesService")
 	WeaponService = Knit.GetService("WeaponService")

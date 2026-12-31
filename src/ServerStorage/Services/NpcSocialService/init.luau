@@ -43,6 +43,9 @@ local ScenePacks: { Dialogue.Pack } = {
 -- there, asks the player about themselves now and then, and avoids repeating what it said lately.
 -- It addresses the player as {Sir}: "sir", "my lord", "honored sir", "swordsman" or their name, from
 -- who it is and what it thinks of them.
+--
+-- A ronin met on the road has a talk of its own (RoninTalkService): it goes through here like any other, but
+-- is RoninService's to run.
 local NpcSocialService = Knit.CreateService({
 	Name = "NpcSocialService",
 	Client = {
@@ -299,6 +302,7 @@ local NpcMemoryService
 local NpcNewsService
 local NpcRoninService
 local RoninCampService
+local RoninService
 local NpcSpeechService
 local NpcTemperService
 local ReputationService
@@ -2126,7 +2130,14 @@ local function Greet(Session: Session, Player: Player, Lines: { string }, Extra:
 end
 
 function NpcSocialService.Client:Focus(Player: Player, Target: Model?): FocusInfo?
-	if typeof(Target) ~= "Instance" or not Target:IsA("Model") or not CanTalk(Player, Target) then
+	if typeof(Target) ~= "Instance" or not Target:IsA("Model") then
+		return nil
+	end
+	if RoninService:IsTraveling(Target) then
+		EndSession(Player, false)
+		return RoninService:Focus(Player, Target)
+	end
+	if not CanTalk(Player, Target) then
 		return nil
 	end
 
@@ -2222,11 +2233,13 @@ function NpcSocialService.Client:Focus(Player: Player, Target: Model?): FocusInf
 end
 
 function NpcSocialService.Client:Unfocus(Player: Player)
+	RoninService:LeaveTalk(Player)
 	EndSession(Player, false)
 end
 
 -- The player let go of the NPC: the NPC waits a little in case they come back to it.
 function NpcSocialService.Client:Pause(Player: Player)
+	RoninService:LeaveTalk(Player)
 	local Session = Sessions[Player]
 	if not Session or Session.Paused then
 		return
@@ -2243,6 +2256,10 @@ function NpcSocialService.Client:Pause(Player: Player)
 end
 
 function NpcSocialService.Client:Choose(Player: Player, Target: Model?, Id: string?): ChoiceResult?
+	if typeof(Target) == "Instance" and Target:IsA("Model") and typeof(Id) == "string" and RoninService:IsTraveling(Target) then
+		return RoninService:Answer(Player, Target, Id)
+	end
+
 	local Session = Sessions[Player]
 	if not Session or Session.Npc ~= Target or Session.Busy or Session.Paused or typeof(Id) ~= "string" then
 		return nil
@@ -2321,7 +2338,17 @@ end
 -- The NPC came to the player for help: for that many Seconds, talking to it is about that.
 function NpcSocialService:AskForHelp(Player: Player, Npc: Model, Seconds: number)
 	NpcMemoryService:SetFlag(Npc, Player, "HelpRequest", Seconds)
+	NpcSocialService:Summon(Player, Npc)
+end
+
+-- Points the player at someone who waits for them to talk.
+function NpcSocialService:Summon(Player: Player, Npc: Model)
 	NpcSocialService.Client.Summoned:Fire(Player, Npc)
+end
+
+-- Closes the talk with the NPC on the player's screen, for talks run elsewhere (RoninService).
+function NpcSocialService:Dismiss(Player: Player, Npc: Model)
+	NpcSocialService.Client.Ended:Fire(Player, Npc)
 end
 
 -- Ends the player's talk, telling their client.
@@ -2347,6 +2374,7 @@ function NpcSocialService.KnitInit()
 	NpcNewsService = Knit.GetService("NpcNewsService")
 	NpcRoninService = Knit.GetService("NpcRoninService")
 	RoninCampService = Knit.GetService("RoninCampService")
+	RoninService = Knit.GetService("RoninService")
 	NpcSpeechService = Knit.GetService("NpcSpeechService")
 	NpcTemperService = Knit.GetService("NpcTemperService")
 	TetsuService = Knit.GetService("TetsuService")
