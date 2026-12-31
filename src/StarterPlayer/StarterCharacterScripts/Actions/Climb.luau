@@ -428,6 +428,11 @@ function Climb.Start()
 			StopClimb(true)
 		end
 	end)
+	Character:GetAttributeChangedSignal("Downed"):Connect(function()
+		if Character:GetAttribute("Downed") then
+			StopClimb(true)
+		end
+	end)
 end
 
 return Climb

@@ -1,17 +1,4 @@
--- How 3D audio reacts to where it plays and to what it is.
--- Reverb, occlusion and nearby reflections come from Roblox's acoustic simulation
--- (SoundService.AcousticSimulationEnabled). On top of it, sounds in the open get a late echo
--- rolling back from far hills, which the simulation can't hear; each sound's category says how
--- loud that echo is.
-export type EffectProperties = { [string]: any }
-export type Environment = {
-	-- AudioEcho properties, or nil for no added echo.
-	Echo: EffectProperties?,
-}
-export type Category = {
-	-- dB added to the environment's echo wet level, or false for no echo.
-	Echo: number | false,
-}
+-- Indoor acoustic probe settings and categories for sound templates.
 export type Rule = { Category: string, Words: { string } }
 
 local AudioConfig = {}
@@ -21,51 +8,14 @@ AudioConfig.LoopedCategory = "Ambience"
 -- Sounds with this AudioCategory attribute keep playing through the old Sound object.
 AudioConfig.NativeCategory = "Native"
 
--- Surroundings probe around the sound: a roof check above and a ring of rays around it.
+-- Indoor probe: a roof check above and a ring of rays around the position.
 AudioConfig.Probe = {
-	-- Raised from the sound's position so sounds at the feet don't hit the floor.
-	Height = 2,
 	RoofDistance = 60,
 	WallDistance = 80,
 	WallRays = 12,
-	-- Share of ring rays that must hit for the place to count as enclosed.
+	-- Share of wall rays that must hit beneath a roof for the area to count as indoor.
 	EnclosedRatio = 0.5,
-	-- Most ring rays a place may have hitting buildings and still count as open field. Terrain
-	-- (hills, cliffs) doesn't count: that is what sends the echo back. Streets and squares
-	-- between buildings fail this, so they get no added echo.
-	OpenRatio = 0.2,
-	-- Results are shared by sounds in the same cell for a few seconds.
-	CellSize = 6,
-	CacheTime = 4,
 }
-
--- Added echo for each kind of place. Levels are in dB. Under a roof, between walls or among
--- buildings the simulation already reflects sound off the real geometry, so nothing is added.
-AudioConfig.Environments = {
-	Indoor = {},
-	Enclosed = {},
-	Open = {
-		Echo = { DelayTime = 0.55, Feedback = 0.3, DryLevel = 0, WetLevel = -10 },
-	},
-} :: { [string]: Environment }
-
-AudioConfig.Categories = {
-	-- Only loud sounds that carry far are heard coming back from distant hills.
-	Gunshot = { Echo = 4 },
-	Thunder = { Echo = 2 },
-	-- A whistle or a shout meant to be heard far away.
-	Signal = { Echo = 0 },
-	-- Everything else only gets the acoustic simulation.
-	Impact = { Echo = false },
-	Magic = { Echo = false },
-	Voice = { Echo = false },
-	Weapon = { Echo = false },
-	Effect = { Echo = false },
-	Interaction = { Echo = false },
-	Footstep = { Echo = false },
-	Ambience = { Echo = false },
-	Weather = { Echo = false },
-} :: { [string]: Category }
 
 -- Picks a category from a sound's name (or its folder's name). The first rule with a word
 -- found in the name wins, so more specific rules come first. Words are matched in lowercase.

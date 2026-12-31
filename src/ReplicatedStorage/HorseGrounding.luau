@@ -110,12 +110,14 @@ function HorseGrounding.Create(Model: Model): State?
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = Filter
 	Params.RespectCanCollide = true
+	Params.IgnoreWater = true
 	-- The probes must see the floor even though the horse's collision group ignores it.
 	Params.CollisionGroup = "Default"
 	local ObstacleParams = RaycastParams.new()
 	ObstacleParams.FilterType = Enum.RaycastFilterType.Exclude
 	ObstacleParams.FilterDescendantsInstances = Filter
 	ObstacleParams.RespectCanCollide = true
+	ObstacleParams.IgnoreWater = true
 	ObstacleParams.CollisionGroup = if PhysicsService:IsCollisionGroupRegistered(Settings.ObstacleQueryGroup)
 		then Settings.ObstacleQueryGroup else "Default"
 
@@ -163,7 +165,7 @@ local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: num
 	-- Skip invalid faces/upper layers; a ceiling must not hide the floor below it.
 	for _ = 1, if Recovery then 6 else 3 do
 		local Hit = workspace:Raycast(Origin, -Vector3.yAxis * (Origin.Y - Bottom), State.Params)
-		if (Hit and Hit.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Point, Drop, Hit) then
+		if Water.GetWaveSurfaceY(Point, Drop, Hit) then
 			return Best, true
 		end
 		if not Hit then
@@ -191,7 +193,7 @@ local function CastSurface(State: State, Point: Vector3, Rise: number, Drop: num
 	return Best
 end
 
--- The surface that can hold the horse around a point, and whether there is water there instead.
+-- The surface that can hold the horse around a point, and whether the ocean covers it.
 function HorseGrounding.CastGround(State: State, Point: Vector3, Rise: number, Drop: number): (RaycastResult?, boolean)
 	local Surface, IsWater = CastSurface(State, Point, Rise, Drop, false)
 
@@ -552,6 +554,7 @@ local function CastObstacle(State: State, Frame: CFrame, Travel: Vector3, Minimu
 		NextParams.FilterType = Enum.RaycastFilterType.Exclude
 		NextParams.FilterDescendantsInstances = Filter
 		NextParams.RespectCanCollide = true
+		NextParams.IgnoreWater = true
 		NextParams.CollisionGroup = State.ObstacleParams.CollisionGroup
 		Params = NextParams
 	end
@@ -571,7 +574,7 @@ local function GetSteepNormal(State: State, Travel: Vector3): Vector3?
 	Point = Vector3.new(Point.X, HorseGrounding.GetHeight(Point, State.PlanePoint, State.Normal, 0), Point.Z)
 	local Hit = workspace:Raycast(Point + Vector3.yAxis * Settings.StepHeight,
 		-Vector3.yAxis * (Settings.StepHeight + Settings.DropDistance), State.Params)
-	if (Hit and Hit.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Point, Settings.DropDistance, Hit) then
+	if Water.GetWaveSurfaceY(Point, Settings.DropDistance, Hit) then
 		return -Direction
 	end
 	if Hit then
@@ -612,7 +615,7 @@ function HorseGrounding.ScanMovement(State: State, Direction: Vector3, Distance:
 			Surface = FindGapSupport(State, Feet, Settings.DropDistance)
 			if not Surface then
 				local Below = workspace:Raycast(Feet + Vector3.yAxis * Rise, -Vector3.yAxis * (Rise + 12), State.Params)
-				if (Below and Below.Material == Enum.Material.Water) or Water.GetWaveSurfaceY(Feet, 12, Below) then
+				if Water.GetWaveSurfaceY(Feet, 12, Below) then
 					return Traveled, -Heading, false
 				end
 			end

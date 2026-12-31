@@ -44,6 +44,8 @@ local NextToken = 0
 local Rng = Random.new()
 local InventoryService
 local ItemService
+local RenderService
+local ToolService
 
 local WaterParams = RaycastParams.new()
 WaterParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -259,6 +261,7 @@ function FishingService:Finish(
 	end
 
 	local Elapsed = os.clock() - Session.ReelStartedAt
+	local Surface = Session.Character:GetAttribute("FishingBobber")
 	self:Stop(Player)
 
 	local Fish, Seed = Session.Fish, Session.Seed
@@ -281,8 +284,32 @@ function FishingService:Finish(
 	end
 
 	local DisplayName = ItemService:GetItemData(Fish.Name).DisplayName
-	local AmountAdded = InventoryService:GiveItemToPlayer(Player, Item)
+	local Character = Session.Character
+	local Rod = GetRod(Character)
+	local AmountAdded, StackId = InventoryService:GiveItemToPlayer(Player, Item)
 	Caught:Fire(Player, DisplayName)
+	if AmountAdded == 1 and typeof(Surface) == "Vector3" and Player.Character == Session.Character then
+		RenderService:RenderNearby("Misc", "FishingCatch", {
+			Character = Session.Character,
+			FishName = Fish.Name,
+			Surface = Surface,
+		}, Surface)
+	end
+
+	if AmountAdded == 1 and StackId and Rod and Rod.Parent == Character then
+		local Switched = false
+		local Connection = Rod.Unequipped:Once(function()
+			Switched = true
+		end)
+		task.delay(FishingConfig.CatchDisplayTime, function()
+			Connection:Disconnect()
+			if not Switched and Player.Character == Character and GetRod(Character) == Rod
+				and not Sessions[Player] and CanFish(Character) then
+				ToolService:EquipInventoryStack(Player, StackId)
+			end
+		end)
+	end
+
 	return if AmountAdded == 1 then "Caught" else "InventoryFull", DisplayName
 end
 
@@ -326,6 +353,8 @@ end
 function FishingService.KnitInit()
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")
+	RenderService = Knit.GetService("RenderService")
+	ToolService = Knit.GetService("ToolService")
 end
 
 function FishingService.KnitStart()

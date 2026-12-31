@@ -9,6 +9,7 @@ local MAX_ROUTINE_DRIFT = 0.3
 
 local Collector = require(ReplicatedStorage.Shared.Collector)
 local CharacterLookController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.CharacterLookController)
+local CrawlController = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.CrawlController)
 local AIConnections = {}
 type Binding = {
 	RootPart: BasePart,
@@ -20,6 +21,7 @@ type Binding = {
 	NeedsRebind: boolean?,
 	Update: (string, number?) -> (),
 	CurrentAnim: AnimationTrack?,
+	StopCrawl: (() -> ())?,
 }
 
 local TrackedAIs: { [Instance]: Binding } = {}
@@ -118,6 +120,9 @@ local function UnbindAI(Character: Model)
 	end
 	TrackedAIs[Character] = nil
 	CharacterLookController.StopNpcGlance(Character)
+	if Tracked.StopCrawl then
+		Tracked.StopCrawl()
+	end
 
 	local Connections = AIConnections[Character]
 	if Connections then
@@ -316,6 +321,15 @@ local function ReconcileAI(Character: Model)
 		UnbindAI(Character)
 		BindAI(Character, Root, Animator)
 		Tracked = TrackedAIs[Character]
+	end
+
+	local Crawling = Character:GetAttribute("Crawling") and not Character:GetAttribute("Carried")
+		and not Character:GetAttribute("Died") and not Character:GetAttribute("Ragdoll")
+	if Crawling and not Tracked.StopCrawl then
+		Tracked.StopCrawl = CrawlController.StartNpc(Character, Animator)
+	elseif not Crawling and Tracked.StopCrawl then
+		Tracked.StopCrawl()
+		Tracked.StopCrawl = nil
 	end
 
 	local RoutineId = Character:GetAttribute("RoutineAnimation")

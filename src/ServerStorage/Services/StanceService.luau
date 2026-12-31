@@ -228,6 +228,11 @@ function StanceService:ExitDualWield(Player: Player, Equipped: { [string]: strin
 end
 
 function StanceService:EquipStance(Player: Player, StanceName: string): (boolean?, string?)
+	local Character = Player.Character
+	if Character and Character:GetAttribute("Downed") then
+		return false, "You cannot change equipment right now."
+	end
+
 	local PlayerData = DataService:GetData(Player)
 	if not PlayerData or not table.find(PlayerData.Stances, StanceName) then
 		return

@@ -3,10 +3,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local EnemyCatalog = require(ReplicatedStorage.Shared.EnemyCatalog)
 local IntroCutsceneConfig = require(ReplicatedStorage.Shared.IntroCutsceneConfig)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local TreeCuttingConfig = require(ReplicatedStorage.Shared.TreeCuttingConfig)
 local Appearance = require(ReplicatedStorage.Shared.Utils.ShapeshiftAppearance)
+local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local CharacterService = Knit.CreateService({
 	Name = "CharacterService",
@@ -44,6 +46,7 @@ local HorseService
 local HungerService
 local LayerService
 local RaceTraitService
+local DialogService
 
 local CachedParts = {}
 local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
@@ -266,13 +269,61 @@ local UpdateBothAttributes = {
 	"SkillLockMovement",
 }
 
+local function IsHumanNpc(Character: Model): boolean
+	if not Character:GetAttribute("IsAI") or Character:GetAttribute("HitboxType") ~= "R6"
+		or Character:GetAttribute("IsDummy") or Character:GetAttribute("IsGhost") then
+		return false
+	end
+
+	local Enemy = EnemyCatalog.Enemies[Character:GetAttribute("MobName")]
+	return not Enemy or not Enemy.Yokai
+end
+
+local function StartCrawling(Character: Model, Player: Player?)
+	Character:SetAttribute("Crawling", true)
+	Character:SetAttribute("Running", false)
+	Character:SetAttribute("Blocking", false)
+	Character:SetAttribute("Meditating", false)
+
+	if Player then
+		DialogService:CloseDialog(Player)
+		HorseService:Dismount(Player)
+	end
+
+	CarryService:ReleaseCharacter(Character)
+	local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+	if Humanoid then
+		Humanoid.Sit = false
+		if Player then
+			Humanoid:UnequipTools()
+		else
+			Humanoid:Move(Vector3.zero)
+		end
+	end
+
+	if Character:GetAttribute("WeaponEquipped") or Character:GetAttribute("Weapon") or Character:GetAttribute("LeftWeapon") then
+		WeaponService:SwordTrailsEnabled(Character, false)
+		WeaponService:SetEquippedState(Character, false)
+	end
+
+	CharacterShared:UpdateBoth(Character)
+	if Character:GetAttribute("Ragdoll") then
+		RagdollService:Unragdoll(Character)
+	end
+end
+
 function CharacterService:BindEvents(Character: Model, Owner: Player?)
 	if Owner then
 		TrackedCharacters[Owner] = Character
+		local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+		if Humanoid then
+			CharacterShared:BindPlayerJumpState(Character, Humanoid)
+		end
 	end
 
 	Character:GetAttributeChangedSignal("Died"):Connect(function()
 		if Character:GetAttribute("Died") then
+			Character:SetAttribute("Crawling", nil)
 			local Player = Players:GetPlayerFromCharacter(Character)
 			if not Player and Owner and PendingRespawns[Owner] == Character then
 				Player = Owner
@@ -341,13 +392,30 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 	Character:GetAttributeChangedSignal("Downed"):Connect(function()
 		local Player = Players:GetPlayerFromCharacter(Character)
 		if Character:GetAttribute("Downed") then
-			--InteractionService:CreateButton(Character, Enum.KeyCode.C, "Carry", "CarryPrompt", nil, 2, "Carry")
-			RagdollService:Ragdoll(Character)
+			if (Player or IsHumanNpc(Character)) and not Character:GetAttribute("Died")
+				and not RaceTraits.Get(Character).FightsToDeath then
+				StartCrawling(Character, Player)
+			else
+				RagdollService:Ragdoll(Character)
+			end
+
 			if Player then
 				FirstMission:OnPlayerDefeated(Player, Character)
 				CharacterService.Client.CharacterDowned:Fire(Player)
 			end
 		else
+			if Character:GetAttribute("Crawling") then
+				Character:SetAttribute("Crawling", nil)
+				CharacterShared:UpdateWalkspeed(Character)
+				CharacterShared:UpdateJumpPower(Character)
+
+				local Humanoid = Character:FindFirstChildWhichIsA("Humanoid")
+				local WalkSpeed = Character:GetAttribute("TargetWalkSpeed")
+				if Player and Humanoid and typeof(WalkSpeed) == "number" then
+					Humanoid.WalkSpeed = WalkSpeed
+				end
+			end
+
 			if Character:FindFirstChild("CarryPrompt") then
 				Character:FindFirstChild("CarryPrompt"):Destroy()
 			end
@@ -416,20 +484,31 @@ function CharacterService:BindEvents(Character: Model, Owner: Player?)
 		end
 	end
 
-	Character:GetAttributeChangedSignal("Health"):Connect(function()
+	local function TryGetUp()
 		local MinHealthToGetUp = Character:GetAttribute("MaxHealth") * 0.2
 		if
 			Character:GetAttribute("Downed")
+			and not Character:GetAttribute("Died")
 			and Character:GetAttribute("Health") >= MinHealthToGetUp
 			and not Character:GetAttribute("Carried")
 		then
 			Character:SetAttribute("Downed", false)
-			RagdollService:Unragdoll(Character)
 		end
+	end
 
+	Character:GetAttributeChangedSignal("Health"):Connect(function()
+		TryGetUp()
 		UpdateRunningSpeed()
 	end)
 
+	Character:GetAttributeChangedSignal("Carried"):Connect(function()
+		if not Character:GetAttribute("Carried") then
+			TryGetUp()
+			if Character:GetAttribute("Crawling") and Character:GetAttribute("Ragdoll") then
+				RagdollService:Unragdoll(Character)
+			end
+		end
+	end)
 	Character:GetAttributeChangedSignal("MaxHealth"):Connect(UpdateRunningSpeed)
 
 	for _, att in UpdateBothAttributes do
@@ -895,6 +974,7 @@ end
 
 function CharacterService.KnitInit()
 	RaceTraitService = Knit.GetService("RaceTraitService")
+	DialogService = Knit.GetService("DialogService")
 	PhysicsService:RegisterCollisionGroup("ForceField")
 	PhysicsService:RegisterCollisionGroup("Entity")
 	PhysicsService:RegisterCollisionGroup("BigEntity")

@@ -4,8 +4,6 @@ local Chain = {}
 export type Effect = { ClassName: string, Properties: { [string]: any }? }
 export type Nodes = {
 	Player: AudioPlayer,
-	-- Effect instances by class name, so their settings can be changed later.
-	Effects: { [string]: Instance },
 }
 
 local function Wire(Source: Instance, Target: Instance, Parent: Instance)
@@ -26,30 +24,18 @@ function Chain.Build(Effects: { Effect }, Target: Instance, Container: Instance)
 	local Player = Instance.new("AudioPlayer")
 	Player.Parent = Container
 
-	local Nodes: Nodes = { Player = Player, Effects = {} }
 	local Previous: Instance = Player
 	for _, Effect in Effects do
 		local Node = Instance.new(Effect.ClassName)
 		Chain.SetProperties(Node, Effect.Properties)
 		Node.Parent = Container
-		Nodes.Effects[Effect.ClassName] = Node
 		Wire(Previous, Node, Container)
 		Previous = Node
 	end
 
 	Wire(Previous, Target, Container)
 
-	return Nodes
-end
-
--- Copies new settings onto effects built earlier with the same classes.
-function Chain.UpdateEffects(Nodes: Nodes, Effects: { Effect })
-	for _, Effect in Effects do
-		local Node = Nodes.Effects[Effect.ClassName]
-		if Node then
-			Chain.SetProperties(Node, Effect.Properties)
-		end
-	end
+	return { Player = Player }
 end
 
 -- Plays as soon as the asset has loaded. Gives up after Timeout seconds. Returns a function

@@ -147,7 +147,12 @@ local function RaiseGuard(Character: Model, Parry: boolean): boolean
 end
 
 function EnemyReactionService:Parry(Character: Model): boolean
-	return RaiseGuard(Character, true)
+	if not Validate:CanBlock(Character) then
+		return false
+	end
+
+	PostureService:OpenParryWindow(Character)
+	return true
 end
 
 -- A blow is about to land: parries it, blocks it or takes it, by the chances DrawDefense drew. False for

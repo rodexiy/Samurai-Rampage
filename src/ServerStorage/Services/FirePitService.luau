@@ -1,11 +1,13 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local FirePitPlacement = require(ReplicatedStorage.Shared.FirePitPlacement)
 local RainExposure = require(ReplicatedStorage.Shared.Utils.RainExposure)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
+local TerrainGroundPatch = require(ServerStorage.Services.Services.TerrainGroundPatch)
 
 local FirePitService = Knit.CreateService({
 	Name = "FirePitService",
@@ -361,7 +363,15 @@ function FirePitService:Place(Player: Player)
 	end
 
 	local FirePit, State = CreateFirePit(Pivot, OwnerUserId)
-	InventoryService:RemoveItemFromPlayer(Player, Stack.Name, 1, false, StackId)
+	if InventoryService:RemoveItemFromPlayer(Player, Stack.Name, 1, false, StackId) ~= 1 then
+		FirePit:Destroy()
+		return
+	end
+
+	local Ash = FirePit.Ash:FindFirstChildWhichIsA("BasePart")
+	if Ash then
+		FirePit.Destroying:Once(TerrainGroundPatch.Apply(Ash, Query.Ray))
+	end
 
 	PreviousFirePit = FirePitsByOwner[OwnerUserId]
 	FirePitsByOwner[OwnerUserId] = FirePit

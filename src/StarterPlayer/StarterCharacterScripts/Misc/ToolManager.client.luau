@@ -7,9 +7,11 @@ Knit.OnStart():await()
 local Player = Players.LocalPlayer
 local Character = Player.Character or Player.CharacterAdded:Wait()
 local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
+Humanoid:WaitForChild("Animator")
 
-local CurrentTool = nil
-local ActivatedConnection = nil
+local CurrentTool: Tool?
+local IdleTrack: AnimationTrack?
+local ActivatedConnection: RBXScriptConnection?
 
 local ToolService = Knit.GetService("ToolService")
 local AnimationController = Knit.GetController("AnimationController")
@@ -21,7 +23,7 @@ local function CallToolClientFunction(tool: Tool, Function: string)
 	end
 end
 
-function toolEquipped(tool: Tool)
+local function toolEquipped(tool: Tool)
 	local toolType = tool:GetAttribute("Class")
 	if toolType == "Skill" and tool:GetAttribute("EquipBeforeUse") then
 		CallToolClientFunction(tool, "Equipped")
@@ -34,11 +36,11 @@ function toolEquipped(tool: Tool)
 		end,
 
 		Skill = function()
-			repeat
-				task.wait()
-			until tool.Parent == Character
-
-			Humanoid:UnequipTools()
+			task.defer(function()
+				if tool.Parent == Character then
+					Humanoid:UnequipTools()
+				end
+			end)
 		end,
 	}
 
@@ -59,18 +61,18 @@ function toolEquipped(tool: Tool)
 		end)
 	end
 
-	local IdleAnimation = game.ReplicatedStorage.Assets.Animations.Tools.DefaultIdle
-	if tool:FindFirstChild("Animations") then
-		IdleAnimation = tool.Animations:FindFirstChild("Idle")
-			or game.ReplicatedStorage.Assets.Animations.Tools.DefaultIdle
+	local Animations = tool:FindFirstChild("Animations")
+	local Idle = Animations and Animations:FindFirstChild("Idle")
+	local Animation = if Idle and Idle:IsA("Animation") then Idle else ReplicatedStorage.Assets.Animations.Tools.DefaultIdle
+	local Track = AnimationController:PlayAnimation(Character, Animation)
+	if Track then
+		Track.Looped = true
+		Track.Name = "TOOL_IDLE"
+		IdleTrack = Track
 	end
-
-	local Track = AnimationController:PlayAnimation(Character, IdleAnimation)
-	Track.Looped = true
-	Track.Name = "TOOL_IDLE"
 end
 
-function ToolUnequipped(tool)
+local function ToolUnequipped(tool: Tool)
 	local toolType = tool:GetAttribute("Class")
 	local ToolTypes = {
 		Usable = function()
@@ -88,10 +90,9 @@ function ToolUnequipped(tool)
 		ToolTypes[toolType]()
 	end
 
-	AnimationController:StopAnimationFind(Character, "TOOL_IDLE")
 end
 
-function toolActivated(tool)
+local function toolActivated(tool: Tool)
 	local toolType = tool:GetAttribute("Class")
 
 	local ToolTypes = {
@@ -115,27 +116,40 @@ function toolActivated(tool)
 	end
 end
 
-function unbindTool()
-	if CurrentTool then
-		if ActivatedConnection then
-			ActivatedConnection:Disconnect()
-		end
+local function unbindTool(tool: Tool)
+	if CurrentTool ~= tool then
+		return
 	end
+	CurrentTool = nil
+	if ActivatedConnection then
+		ActivatedConnection:Disconnect()
+		ActivatedConnection = nil
+	end
+	if IdleTrack then
+		IdleTrack:Stop()
+		IdleTrack:Destroy()
+		IdleTrack = nil
+	end
+	ToolUnequipped(tool)
 end
 
-function bindTool(tool)
+local function bindTool(tool: Tool)
+	if CurrentTool == tool or tool.Parent ~= Character then
+		return
+	end
 	if CurrentTool then
-		unbindTool()
+		unbindTool(CurrentTool)
 	end
 
 	CurrentTool = tool
 	ActivatedConnection = tool.Activated:Connect(function()
 		toolActivated(tool)
 	end)
+	toolEquipped(tool)
 end
 
-for _, ToolModule in game.ReplicatedStorage.Shared.ToolClient:GetChildren() do
-	ToolsClient[ToolModule.Name] = require(ToolModule)
+for _, ToolModule in ReplicatedStorage.Shared.ToolClient:GetChildren() do
+	ToolsClient[ToolModule.Name] = require(ReplicatedStorage.Shared.ToolClient[ToolModule.Name])
 end
 
 Character.ChildAdded:Connect(function(child)
@@ -143,7 +157,6 @@ Character.ChildAdded:Connect(function(child)
 		return
 	end
 
-	toolEquipped(child)
 	bindTool(child)
 end)
 
@@ -151,6 +164,10 @@ Character.ChildRemoved:Connect(function(child)
 	if not child:IsA("Tool") then
 		return
 	end
-	ToolUnequipped(child)
-	unbindTool()
+	unbindTool(child)
 end)
+
+local Equipped = Character:FindFirstChildWhichIsA("Tool")
+if Equipped then
+	bindTool(Equipped)
+end

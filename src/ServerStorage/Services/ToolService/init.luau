@@ -17,7 +17,7 @@ local Tools = {}
 
 function ToolService:ToolInput(Character: Model, Input: string, Data: { any })
 	if not Character or (Input ~= "Unequipped" and Input ~= "Deactivated"
-		and (Character:GetAttribute("CounterLocked") or Water.BlocksActions(Character))) then
+		and (Character:GetAttribute("CounterLocked") or Character:GetAttribute("Downed") or Water.BlocksActions(Character))) then
 		return
 	end
 	local Player = Players:GetPlayerFromCharacter(Character)
@@ -71,10 +71,10 @@ end
 function ToolService:GiveToolToPlayer(
 	Player: Player,
 	ToolName: string,
-	index: number,
+	index: number?,
 	ignoreCheck: boolean,
 	StackId: string?
-)
+): Tool?
 	local Data = DataService:GetData(Player)
 	local FullItemData = ItemService:GetItemData(ToolName)
 	if not FullItemData then
@@ -112,6 +112,31 @@ function ToolService:GiveToolToPlayer(
 	Tool:SetAttribute("Id", StackId)
 
 	Tool.Parent = Player.Backpack
+	return Tool
+end
+
+function ToolService:EquipInventoryStack(Player: Player, StackId: string)
+	local Character = Player.Character
+	local Humanoid = Character and Character:FindFirstChildWhichIsA("Humanoid")
+	local Stack = InventoryService:GetPlayerStack(Player, StackId)
+	if not Humanoid or not Stack or Character:GetAttribute("Downed") or Character:GetAttribute("Died") then
+		return
+	end
+
+	local Tool = self:GetToolFromPlayer(Player, Stack.Name, StackId)
+	if not Tool then
+		Tool = self:GiveToolToPlayer(Player, Stack.Name, nil, false, StackId)
+		if not Tool then
+			return
+		end
+		-- An item held directly from inventory has no hotbar slot to return to.
+		local HeldTool = Tool
+		HeldTool.Unequipped:Once(function()
+			HeldTool:Destroy()
+		end)
+	end
+
+	Humanoid:EquipTool(Tool)
 end
 
 function ToolService:LoadPlayerTools(Player: Player)

@@ -344,6 +344,10 @@ local function LoadWeaponModel(Character: Model, WeaponFolder: Instance, WeaponN
 end
 
 function WeaponService:SetEquippedState(Character: Model, State: boolean)
+	if State and Character:GetAttribute("Downed") then
+		return
+	end
+
 	Character:SetAttribute("WeaponEquipped", State)
 	if not State then
 		Character:SetAttribute("Blocking", false)
@@ -477,6 +481,7 @@ function WeaponService:Equip(Character: Model, State: boolean, _UnequipDelay: nu
 end
 function WeaponService.Client:Equip(Player: Player, State: boolean)
 	if not Player.Character or Player.Character:GetAttribute("CounterLocked")
+		or Player.Character:GetAttribute("Downed")
 		or Player:GetAttribute("InIntroCutscene") or Water.BlocksActions(Player.Character) then
 		return
 	end
@@ -692,7 +697,7 @@ function WeaponService:SwordTrailsEnabled(Character: Model, State: boolean, Weap
 end
 
 function WeaponService:WeaponInput(Character: Model, Action: string, Data: { any })
-	if Character:GetAttribute("CounterLocked") then
+	if Character:GetAttribute("CounterLocked") or Character:GetAttribute("Downed") then
 		return
 	end
 

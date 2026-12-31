@@ -27,7 +27,6 @@ return {
 		KickDistance = 3.75,
 		KickChance = 23,
 		StrongAttackChance = 18,
-		DodgeChance = 18,
 
 		AttackInterval = 1.35,
 		FirstAttackDelay = 1,
@@ -35,8 +34,8 @@ return {
 		FirstSkillDelay = 3,
 		SkillRecovery = 1.2,
 
-		Defense = { Parry = NumberRange.new(27, 32), BlockMargin = NumberRange.new(3, 5) },
-		KickReaction = { ActionChance = 55, DeflectChance = 35, RollChance = 45, Actions = { "Roll" } },
+		ParryChance = 60,
+		DodgeChance = 10,
 		HitStunSeconds = 0.24,
 		RecoveryGuardDuration = 1.1,
 		RecoveryParryCooldown = 3,

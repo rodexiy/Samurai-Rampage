@@ -6,10 +6,12 @@ local SkillTreeConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
 
 local Shared = {}
+Shared.CrawlWalkSpeed = 3
 
 local NO_WEAPON_WALK_SPEED_MULTIPLIER = 1.2
 local LOW_HEALTH_RUN_THRESHOLD = 0.2
 local LOW_HEALTH_RUN_MULTIPLIER = 0.75
+local COMBAT_JUMP_COOLDOWN = 1
 local M1MovementOverrides = {
 	"PostureBreak",
 	"Meditating",
@@ -70,6 +72,17 @@ function Shared:ChangeWalkSpeed(Character: Model, amount: number?, overwrite: st
 	if not humanoid then
 		return
 	end
+
+	if Character:GetAttribute("Crawling") then
+		if Character:GetAttribute("IsAI") then
+			humanoid.WalkSpeed = 0
+			return
+		end
+		Character:SetAttribute("TargetWalkSpeed", Shared.CrawlWalkSpeed)
+		humanoid.WalkSpeed = Shared.CrawlWalkSpeed
+		return
+	end
+
 	local function SetWalkSpeed(Speed: number)
 		if Character:GetAttribute("EgoCutscene") then
 			Speed = 0
@@ -195,6 +208,70 @@ function Shared:UpdateWalkspeed(Character: Model)
 	Shared:ChangeWalkSpeed(Character)
 end
 
+-- Humanoid state permissions are local to each simulation. Bind on the server and owning client.
+function Shared:BindPlayerJumpState(Character: Model, Humanoid: Humanoid)
+	local Jumping = Enum.HumanoidStateType.Jumping
+	local PreviousEnabled: boolean? = nil
+	local UnlockTask: thread? = nil
+	local FloorConnection: RBXScriptConnection? = nil
+
+	local function UpdateJumpState()
+		if UnlockTask or (Character:GetAttribute("Crawling") and not Character:GetAttribute("Died")) then
+			if PreviousEnabled == nil then
+				PreviousEnabled = Humanoid:GetStateEnabled(Jumping)
+				Humanoid:SetStateEnabled(Jumping, false)
+			end
+			Humanoid.Jump = false
+		elseif PreviousEnabled ~= nil then
+			Humanoid:SetStateEnabled(Jumping, PreviousEnabled)
+			PreviousEnabled = nil
+		end
+	end
+
+	local function StopTimer()
+		if UnlockTask then
+			task.cancel(UnlockTask)
+			UnlockTask = nil
+		end
+	end
+
+	local function UpdateCombat()
+		if not Character:GetAttribute("InCombat") then
+			if FloorConnection then
+				FloorConnection:Disconnect()
+				FloorConnection = nil
+			end
+			StopTimer()
+			UpdateJumpState()
+			return
+		end
+
+		if FloorConnection then
+			return
+		end
+		local WasAirborne = Humanoid.FloorMaterial == Enum.Material.Air
+		FloorConnection = Humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+			local Airborne = Humanoid.FloorMaterial == Enum.Material.Air
+			if WasAirborne and not Airborne then
+				StopTimer()
+				UnlockTask = task.delay(COMBAT_JUMP_COOLDOWN, function()
+					UnlockTask = nil
+					UpdateJumpState()
+				end)
+				UpdateJumpState()
+			end
+			WasAirborne = Airborne
+		end)
+	end
+
+	Character:GetAttributeChangedSignal("Crawling"):Connect(UpdateJumpState)
+	Character:GetAttributeChangedSignal("Died"):Connect(UpdateJumpState)
+	Character:GetAttributeChangedSignal("InCombat"):Connect(UpdateCombat)
+	Humanoid.Destroying:Once(StopTimer)
+	UpdateCombat()
+	UpdateJumpState()
+end
+
 function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: string?)
 	local humanoid = Character:FindFirstChildWhichIsA("Humanoid")
 	if not humanoid then
@@ -202,6 +279,7 @@ function Shared:ChangeJumpPower(Character: Model, amount: number?, overwrite: st
 	end
 	local Player = Players:GetPlayerFromCharacter(Character)
 	if (Player and Player:GetAttribute("InIntroCutscene"))
+		or Character:GetAttribute("Downed")
 		or Character:GetAttribute("InDialog")
 		or Character:GetAttribute("EgoCutscene")
 		or Character:GetAttribute("SkillLockMovement") or Character:GetAttribute("Emoting")

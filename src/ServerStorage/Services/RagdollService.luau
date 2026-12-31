@@ -69,7 +69,7 @@ local function CanRecover(Character: Model): boolean
 
 	return Character:IsDescendantOf(workspace)
 		and Character:GetAttribute("Ragdoll") == true
-		and not Character:GetAttribute("Downed")
+		and (not Character:GetAttribute("Downed") or Character:GetAttribute("Crawling") == true)
 		and not Character:GetAttribute("Carried")
 		and not Character:GetAttribute("Died")
 		and Humanoid ~= nil

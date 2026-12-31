@@ -56,6 +56,7 @@ local function CanChangeEquippedItems(Character: Model?): boolean
 		or Character:GetAttribute("BeenHitted")
 		or Character:GetAttribute("Blocking")
 		or Character:GetAttribute("BeenDeflected")
+		or Character:GetAttribute("Downed")
 		or Character:GetAttribute("Ragdoll")
 	)
 end
@@ -1041,7 +1042,10 @@ function InventoryService:HandleInventoryAction(Player: Player, Request: any)
 
 	local Layout = self:GetInventoryLayout(Player)
 	local Success, Reason = false, "Inventory changed. Try again."
-	if Water.BlocksActions(Player.Character) then
+	local Character = Player.Character
+	if Character and Character:GetAttribute("Downed") then
+		Reason = "You cannot use your inventory while downed."
+	elseif Water.BlocksActions(Character) then
 		Reason = "You cannot use your inventory while swimming."
 	elseif Player:GetAttribute("InIntroCutscene")
 		and (Request.Kind == "Equip" or Request.Kind == "Unequip")

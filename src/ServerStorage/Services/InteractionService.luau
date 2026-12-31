@@ -113,7 +113,8 @@ function InteractionService.ButtonTriggered(ProximityPrompt: ProximityPrompt, Pl
 	end
 
 	local Character = Player.Character
-	if not Character or Character:GetAttribute("CounterLocked") or Water.BlocksActions(Character) then
+	if not Character or Character:GetAttribute("CounterLocked") or Character:GetAttribute("Downed")
+		or Water.BlocksActions(Character) then
 		return
 	end
 

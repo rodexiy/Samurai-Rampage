@@ -10,8 +10,7 @@ local FishingRodRig = require(ReplicatedStorage.Shared.Utils.FishingRodRig)
 local Water = require(ReplicatedStorage.Shared.Utils.Water)
 local WaveFunction = require(ReplicatedStorage.Shared.WaveFunction)
 
--- Draws player fishing effects from the attributes FishingService replicates:
--- FishingBobber (where it landed) and FishingPhase (how it should move).
+-- Draws fishing lines and bobbers, and shows confirmed catches in the angler's hand.
 local FishingBobberController = Knit.CreateController({ Name = "FishingBobberController" })
 
 local AudioController
@@ -32,6 +31,15 @@ type Visual = {
 	WaveOrigin: Vector3?,
 }
 
+type CatchVisual = {
+	Fish: BasePart,
+	Hand: BasePart,
+	GripOffset: CFrame,
+	Origin: Vector3,
+	ArcHeight: number,
+	StartedAt: number,
+}
+
 local BOBBER_SIZE = 0.6
 local CAP_OFFSET = Vector3.new(0, BOBBER_SIZE * 0.32, 0)
 local ARC_HEIGHT = 7
@@ -50,10 +58,12 @@ local RIPPLE_INFO = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirecti
 local RIPPLE_START = 0.6
 local RIPPLE_END = 4.5
 local NPC_CAST_DISTANCE = 12
+local CATCH_FLIGHT_TIME = 0.45
 -- On an NPC for as long as it fishes with a player (NpcFishingTripService).
 local FISHING_NPC_TAG = "FishingNpc"
 
 local Visuals: { [Model]: Visual } = {}
+local Catches: { [Model]: CatchVisual } = {}
 local NpcRods: { [Model]: Model } = {}
 local NpcConnections: { [Instance]: { RBXScriptConnection } } = {}
 local Container: Folder
@@ -218,10 +228,51 @@ local function UpdateVisual(Visual: Visual, Now: number)
 	Visual.Line.CurveSize1 = -Sag * 0.3
 end
 
+local function StopRenderingIfIdle()
+	if next(Visuals) == nil and next(Catches) == nil and RenderConnection then
+		RenderConnection:Disconnect()
+		RenderConnection = nil
+	end
+end
+
+local function RemoveCatch(Character: Model)
+	local Catch = Catches[Character]
+	if Catch then
+		Catches[Character] = nil
+		Catch.Fish:Destroy()
+		StopRenderingIfIdle()
+	end
+end
+
+local function UpdateCatch(Character: Model, Catch: CatchVisual, Now: number)
+	local Elapsed = Now - Catch.StartedAt
+	if Elapsed >= FishingConfig.CatchDisplayTime or not Character:IsDescendantOf(workspace)
+		or not Catch.Hand:IsDescendantOf(Character) or Character:GetAttribute("Died")
+		or Character:GetAttribute("Downed") or Character:GetAttribute("Ragdoll") then
+		RemoveCatch(Character)
+		return
+	end
+
+	local Target = Catch.Hand.CFrame * Catch.GripOffset
+	local Alpha = math.min(Elapsed / CATCH_FLIGHT_TIME, 1)
+	local Lift = 4 * Catch.ArcHeight * Alpha * (1 - Alpha)
+	local Position = Catch.Origin:Lerp(Target.Position, Alpha) + Vector3.yAxis * Lift
+	Catch.Fish.CFrame = CFrame.new(Position) * Target.Rotation
+end
+
 local function RenderStep()
 	local Now = os.clock()
 	for _, Visual in Visuals do
 		UpdateVisual(Visual, Now)
+	end
+	for Character, Catch in Catches do
+		UpdateCatch(Character, Catch, Now)
+	end
+end
+
+local function StartRendering()
+	if not RenderConnection then
+		RenderConnection = RunService.RenderStepped:Connect(RenderStep)
 	end
 end
 
@@ -234,19 +285,57 @@ local function RemoveVisual(Character: Model)
 	Visuals[Character] = nil
 	Visual.Tip:Destroy()
 	Visual.Folder:Destroy()
-	if next(Visuals) == nil and RenderConnection then
-		RenderConnection:Disconnect()
-		RenderConnection = nil
-	end
+	StopRenderingIfIdle()
 end
 
 local function ShowVisual(Character: Model, Surface: Vector3, Landed: boolean): Visual
 	local Visual = BuildVisual(Character, Surface, Landed)
 	Visuals[Character] = Visual
-	if not RenderConnection then
-		RenderConnection = RunService.RenderStepped:Connect(RenderStep)
-	end
+	StartRendering()
 	return Visual
+end
+
+function FishingBobberController:ShowCatch(Character: Model, FishName: string, Surface: Vector3)
+	if not Container or not Character:IsDescendantOf(workspace) then
+		return
+	end
+
+	local Hand = Character:FindFirstChild("LeftHand") or Character:FindFirstChild("Left Arm")
+	local Tool = ReplicatedStorage.Assets.Tools:FindFirstChild(FishName)
+	if not Hand or not Hand:IsA("BasePart") or not Tool or not Tool:IsA("Tool") then
+		return
+	end
+
+	local Handle = Tool:FindFirstChild("Handle")
+	local Mesh = Tool:FindFirstChild("Fish")
+	if not Handle or not Handle:IsA("BasePart") or not Mesh or not Mesh:IsA("BasePart") then
+		return
+	end
+
+	local Grip = Hand:FindFirstChild("LeftGripAttachment")
+	local GripFrame = if Grip and Grip:IsA("Attachment") then Grip.CFrame else CFrame.new(0, -Hand.Size.Y * 0.5, 0)
+	local Offset = GripFrame * Tool.Grip:Inverse() * Handle.CFrame:ToObjectSpace(Mesh.CFrame)
+	local Bobber = Visuals[Character]
+	local Origin = if Bobber and Bobber.Surface == Surface then Bobber.Bobber.Position else Surface
+
+	RemoveCatch(Character)
+	local Fish = Mesh:Clone()
+	Fish.Name = "FishingCatch"
+	Fish.Anchored = true
+	Fish.CanCollide = false
+	Fish.CanQuery = false
+	Fish.CanTouch = false
+	Fish.CFrame = CFrame.new(Origin) * (Hand.CFrame * Offset).Rotation
+	Fish.Parent = Container
+	Catches[Character] = {
+		Fish = Fish,
+		Hand = Hand,
+		GripOffset = Offset,
+		Origin = Origin,
+		ArcHeight = math.clamp((Origin - Hand.Position).Magnitude * 0.18, 2, 5),
+		StartedAt = os.clock(),
+	}
+	StartRendering()
 end
 
 local function Refresh(Character: Model)
@@ -271,10 +360,12 @@ local function WatchCharacter(Character: Model)
 	end)
 	Character.Destroying:Connect(function()
 		RemoveVisual(Character)
+		RemoveCatch(Character)
 	end)
 	Character.AncestryChanged:Connect(function()
 		if not Character:IsDescendantOf(workspace) then
 			RemoveVisual(Character)
+			RemoveCatch(Character)
 		end
 	end)
 	if Character:GetAttribute("FishingBobber") then

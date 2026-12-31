@@ -6,7 +6,6 @@ local ServerStorage = game:GetService("ServerStorage")
 local Knit = require(ReplicatedStorage.Packages.Knit)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local RaceTraits = require(ReplicatedStorage.Shared.Utils.RaceTraits)
-local Validate = require(ReplicatedStorage.Shared.Validate)
 local Config = require(ServerStorage.Services.Services.AIService.Configs.YagyuTraining)
 
 local Tuition = 1200
@@ -20,7 +19,6 @@ local YagyuTrainingService = Knit.CreateService({ Name = "YagyuTrainingService",
 local PublicLayer = LayerUtil.PublicLayerId
 local StandAnimation = ReplicatedStorage.Assets.Animations.Emotes.Sitting.Start :: Animation
 local DrawAnimation = ReplicatedStorage.Assets.Animations.Combat.Default.EquipDraw :: Animation
-local Rolls = Random.new()
 
 type Progress = { Paid: boolean, Completed: number, RewardPending: boolean }
 type ReturnState = { Health: number, Stamina: number, Posture: number, ForceField: boolean }
@@ -32,7 +30,7 @@ type Fight = {
 	Fighter: Model?,
 	Return: ReturnState?,
 	PlayerDamageScale: number,
-	RecoveryGuardUntil: number,
+	CombatStep: ((number, BasePart, BasePart) -> ())?,
 	Phase: "Preparing" | "Waiting" | "Fighting",
 	Outcome: ("Won" | "Lost")?,
 	Update: RBXScriptConnection?,
@@ -44,14 +42,11 @@ local Combatants: { [Model]: Fight } = {}
 local AIService
 local AlertService
 local CharacterService
-local CombatTurnService
 local DamageService
 local DataService
 local DebounceService
 local DialogService
-local EnemyReactionService
 local HitboxService
-local HitService
 local InCombatService
 local InventoryService
 local ItemService
@@ -272,79 +267,6 @@ function YagyuTrainingService:AdjustDamage(Victim: Model, Amount: number): numbe
 	return Amount
 end
 
-local function IsCommitted(Fighter: Model): boolean
-	return Fighter:GetAttribute("SkillState") ~= nil or Fighter:GetAttribute("Attacking") == true
-		or Fighter:GetAttribute("Attack") == true or Fighter:GetAttribute("StrongAttack") == true
-		or Fighter:GetAttribute("Kicking") == true or Fighter:GetAttribute("Rolling") == true
-end
-
-local function BindDefense(Fight: Fight, Fighter: Model)
-	local Detection = Fighter:FindFirstChild("HitboxDetected") :: BindableEvent
-	EnemyReactionService:DrawDefense(Fighter, Combat.Defense)
-	local NextRecoveryParry = 0
-	Fighter:GetAttributeChangedSignal("BeenHitted"):Connect(function()
-		if Fight.Phase ~= "Fighting" or Fight.Outcome or not Fighter:GetAttribute("BeenHitted") then
-			return
-		end
-		local Now = workspace:GetServerTimeNow()
-		if Now >= NextRecoveryParry then
-			Fight.RecoveryGuardUntil = Now + Combat.RecoveryGuardDuration
-			NextRecoveryParry = Now + Combat.RecoveryParryCooldown
-		end
-	end)
-
-	Detection.Event:Connect(function(Attacker: Model, Data: { Action: string?, TimeUntilHit: number?, DodgeOnly: boolean? })
-		if Attacker ~= Fight.Character or Fight.Outcome or Combatants[Fighter] ~= Fight or IsCommitted(Fighter)
-			or not Fighter.PrimaryPart or Fighter.PrimaryPart.Anchored or Fighter:GetAttribute("BeenHitted")
-			or Fighter:GetAttribute("Clashed")
-			or not DamageService:CanDamage(Fighter, Attacker) then
-			return
-		end
-
-		if Data.Action == "Kick" then
-			EnemyReactionService:ReactToKick(Fighter, Attacker, Combat.KickReaction, Data.TimeUntilHit or 0)
-			return
-		end
-
-		if not HitService:IsInFront(Attacker, Fighter) then
-			return
-		end
-		if not Data.DodgeOnly and workspace:GetServerTimeNow() < Fight.RecoveryGuardUntil and Validate:CanBlock(Fighter)
-			and EnemyReactionService:Parry(Fighter) then
-			Fight.RecoveryGuardUntil = 0
-			return
-		end
-		if Rolls:NextNumber(0, 100) < Combat.DodgeChance then
-			EnemyReactionService:Dodge(Fighter)
-			if Fighter:GetAttribute("Rolling") then
-				return
-			end
-		end
-		if not Data.DodgeOnly and Validate:CanBlock(Fighter) then
-			EnemyReactionService:Defend(Fighter)
-		end
-	end)
-end
-
-local function TryWeaponAction(Fighter: Model, Opponent: Model, Distance: number): boolean
-	local Guarding = Opponent:GetAttribute("Blocking")
-	if Distance <= Combat.KickDistance and (Guarding or Rolls:NextNumber(0, 100) < Combat.KickChance)
-		and Validate:CanKick(Fighter) then
-		KickService:Kick(Fighter)
-		return true
-	end
-
-	if (Guarding or Rolls:NextNumber(0, 100) < Combat.StrongAttackChance) and Validate:CanStrongAttack(Fighter) then
-		WeaponService:WeaponInput(Fighter, "StrongAttack", { RootCFrame = Fighter:GetPivot() })
-		return true
-	end
-	if Validate:CanAttack(Fighter) then
-		WeaponService:WeaponInput(Fighter, "Attack", { RootCFrame = Fighter:GetPivot() })
-		return true
-	end
-	return false
-end
-
 local function HasDrawnSword(Character: Model): boolean
 	return Character:GetAttribute("WeaponType") == "Katana" and Character:GetAttribute("WeaponEquipped") == true
 end
@@ -362,10 +284,7 @@ end
 local function RunFight(Fight: Fight, Humanoid: Humanoid)
 	local Fighter = Humanoid.Parent :: Model
 	local Character = Fight.Character
-	local NextAttack = 0
 	local Deadline = 0
-	local NextTechnique = 0
-	local NextSkill = 1
 	local Elapsed = 0
 
 	Fight.Update = RunService.Heartbeat:Connect(function(Delta: number)
@@ -386,8 +305,7 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 		end
 
 		local Now = workspace:GetServerTimeNow()
-		local Offset = PlayerRoot.Position - FighterRoot.Position
-		local Distance = Offset.Magnitude
+		local Distance = (PlayerRoot.Position - FighterRoot.Position).Magnitude
 		if Distance >= Duel.LeaveDistance then
 			Cleanup(Fight)
 			AlertService:AlertPlayer(Fight.Player, "You went too far from Yagyu. The duel was canceled.", "Warn")
@@ -403,8 +321,6 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			Fighter:AddTag("Boss")
 			ValuesService:RestoreCombatResources(Character)
 			InCombatService:SetInCombat(Character, true, Fighter)
-			NextAttack = Now + Combat.FirstAttackDelay
-			NextTechnique = Now + Combat.FirstSkillDelay
 			Deadline = Now + Duel.Timeout
 		end
 		if Fight.Phase ~= "Fighting" then
@@ -415,49 +331,8 @@ local function RunFight(Fight: Fight, Humanoid: Humanoid)
 			return
 		end
 
-		if FighterRoot.Anchored or IsCommitted(Fighter) or Fighter:GetAttribute("Ragdoll")
-			or Fighter:GetAttribute("Blocking") or Fighter:GetAttribute("Clashed") or Fighter:GetAttribute("BeenHitted")
-			or Fighter:GetAttribute("PostureBreak") or Fighter:GetAttribute("HeavyDeflect") then
-			return
-		end
-		if Distance > Combat.AttackDistance then
-			Humanoid:MoveTo(PlayerRoot.Position)
-			return
-		end
-		Humanoid:Move(Vector3.zero)
-		local Direction = Offset * Vector3.new(1, 0, 1)
-		if Direction.Magnitude < 0.01 then
-			return
-		end
-		if FighterRoot.CFrame.LookVector:Dot(Direction.Unit) < 0.995 then
-			Fighter:PivotTo(CFrame.lookAlong(FighterRoot.Position, Direction) * FighterRoot.CFrame:ToObjectSpace(Fighter:GetPivot()))
-		end
-		if Now < Fight.RecoveryGuardUntil then
-			return
-		end
-		local CounterStarted = CombatTurnService:TryParryCounter(Fighter, Character, Combat.AttackDistance)
-		if CounterStarted ~= nil then
-			if CounterStarted then
-				NextAttack = Now + Combat.AttackInterval
-			end
-			return
-		end
-		if Now < NextAttack then
-			return
-		end
-
-		if Now >= NextTechnique then
-			local Skill = Lessons[NextSkill].Item
-			DebounceService:RemoveDebounce(Fighter, Skill .. "Debounce")
-			if SkillService:UseSkill(Fighter, Skill, { InputState = Enum.UserInputState.Begin, MousePosition = PlayerRoot.Position }) then
-				NextSkill = NextSkill % Fight.Lesson + 1
-				NextTechnique = Now + Combat.SkillInterval
-				NextAttack = Now + Combat.SkillRecovery
-				return
-			end
-		end
-		if TryWeaponAction(Fighter, Character, Distance) then
-			NextAttack = Now + Combat.AttackInterval
+		if Fight.CombatStep then
+			Fight.CombatStep(Now, FighterRoot, PlayerRoot)
 		end
 	end)
 end
@@ -482,16 +357,12 @@ local function PrepareFighter(Fight: Fight, StartFrame: CFrame): Model
 	Fighter:SetAttribute("DisableNpcRoutine", true)
 	Fighter:SetAttribute("YagyuTrainingFighter", true)
 	Fighter:SetAttribute("HitStunSeconds", Combat.HitStunSeconds)
-	Fighter:SetAttribute("Lifes", 1)
-	Fighter:SetAttribute("TotalLifes", 1)
 	Fighter:SetAttribute("HideName", false)
 	Fighter:SetAttribute("InCombat", true)
 	local Target = Instance.new("ObjectValue")
 	Target.Name = "RoninTarget"
 	Target.Value = Fight.Character
 	Target.Parent = Fighter
-	AIService:PrepareMob(Fighter)
-	BindDefense(Fight, Fighter)
 	Fighter:PivotTo(StartFrame)
 	return Fighter
 end
@@ -548,6 +419,7 @@ local function PrepareDuel(Fight: Fight, Fighter: Model, Humanoid: Humanoid, Med
 
 	WeaponService:Equip(Fighter, true)
 	assert(Fighter:GetAttribute("WeaponEquipped"), "Yagyu could not draw his sword")
+	assert(Fight.CombatStep, "Yagyu's combat runner did not start")
 	NpcRoutineService:SetAnimation(Fighter, "WaitingForDuel")
 	local Line = if HasDrawnSword(Fight.Character) then "Come closer when you're ready."
 		else "Draw your sword when you're ready."
@@ -585,7 +457,6 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		Layer = LayerService:CreateLayer("Yagyu Training"),
 		Lesson = Lesson,
 		PlayerDamageScale = 1,
-		RecoveryGuardUntil = 0,
 		Phase = "Preparing",
 	}
 	Fights[Player] = Fight
@@ -603,9 +474,15 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		local Strength = DamageService:GetMultiplierTotalFromEquipments(Character, "WeaponStrength") / 100
 		local HealthScale = PlayerMaxHealth / Duel.ReferenceHealth
 		Fight.PlayerDamageScale = HealthScale * BaseDamage / math.max(BaseDamage, WeaponDamage * (1 + Strength))
-		Fighter:SetAttribute("OutgoingDamageMultiplier", HealthScale)
-		Fighter:SetAttribute("MaxHealth", FighterMaxHealth)
-		Fighter:SetAttribute("Health", FighterMaxHealth)
+		AIService:AddAI(Fighter, "Yagyu", {
+			Lifes = { ["1"] = { Health = FighterMaxHealth } },
+			OutgoingDamageMultiplier = HealthScale,
+			Opponent = Character,
+			Lesson = Lesson,
+			BindStep = function(Step: (number, BasePart, BasePart) -> ())
+				Fight.CombatStep = Step
+			end,
+		})
 
 		assert(LayerService:HideSharedEntityForLayer(Teacher, Fight.Layer))
 		Fight.Return = {
@@ -655,14 +532,11 @@ function YagyuTrainingService.KnitInit()
 	AIService = Knit.GetService("AIService")
 	AlertService = Knit.GetService("AlertService")
 	CharacterService = Knit.GetService("CharacterService")
-	CombatTurnService = Knit.GetService("CombatTurnService")
 	DamageService = Knit.GetService("DamageService")
 	DataService = Knit.GetService("DataService")
 	DebounceService = Knit.GetService("DebounceService")
 	DialogService = Knit.GetService("DialogService")
-	EnemyReactionService = Knit.GetService("EnemyReactionService")
 	HitboxService = Knit.GetService("HitboxService")
-	HitService = Knit.GetService("HitService")
 	InCombatService = Knit.GetService("InCombatService")
 	InventoryService = Knit.GetService("InventoryService")
 	ItemService = Knit.GetService("ItemService")

@@ -3,17 +3,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
-local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 local Chain = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Chain)
 local Environment = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Environment)
 local Muffler = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Muffler)
 local Occluders = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Occluders)
 local SoundMirror = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.SoundMirror)
 
--- Plays audio with Roblox's audio API. 3D audio gets reverb and occlusion from the acoustic
--- simulation, plus a distant echo in the open scaled by its category (see AudioConfig). Any
--- Sound playing in the world is also played through here by SoundMirror, so older code that
--- creates Sounds gets the same treatment.
+-- Plays audio with Roblox's audio API. The camera listener uses acoustic simulation indoors.
 local AudioController = Knit.CreateController({ Name = "AudioController" })
 
 export type Effect = Chain.Effect
@@ -22,9 +18,7 @@ export type PlayOptions = {
 	Volume: number?,
 	PlaybackSpeed: number?,
 	Looping: boolean?,
-	-- AudioConfig category; decides how loud the distant echo is. 3D only.
-	Category: string?,
-	-- Replaces the automatic echo with these effects, in order.
+	-- Effects in playback order. For 3D audio, reverb and echo are limited to indoor spaces.
 	Effects: { Effect }?,
 	-- 3D only: overrides acoustic simulation on this sound's emitter.
 	AcousticSimulationEnabled: boolean?,
@@ -68,17 +62,30 @@ local function GetWorldPosition(Parent: BasePart | Attachment): Vector3
 	return if Parent:IsA("Attachment") then Parent.WorldPosition else Parent.Position
 end
 
+local function Get3DEffects(Effects: { Effect }?, Parent: BasePart | Attachment): { Effect }
+	local Filtered: { Effect } = {}
+	local Indoor: boolean?
+	for _, Effect in Effects or {} do
+		if Effect.ClassName == "AudioReverb" or Effect.ClassName == "AudioEcho" then
+			if Indoor == nil then
+				local Camera = workspace.CurrentCamera
+				Indoor = Camera ~= nil and Environment.IsIndoor(Camera.CFrame.Position)
+					and Environment.IsIndoor(GetWorldPosition(Parent))
+			end
+			if not Indoor then
+				continue
+			end
+		end
+		table.insert(Filtered, Effect)
+	end
+	return Filtered
+end
+
 -- Plays audio from a part or attachment in the world. Returns the AudioPlayer.
 function AudioController:Play3D(Asset: string, Parent: BasePart | Attachment, Options: PlayOptions?): AudioPlayer
 	local Settings = Options or {}
 
-	local Effects, Tail = Settings.Effects, Settings.Tail
-	if not Effects then
-		local Automatic, AutomaticTail = Environment.GetEffects(Settings.Category or AudioConfig.DefaultCategory,
-			GetWorldPosition(Parent))
-		Effects = Automatic
-		Tail = Tail or AutomaticTail
-	end
+	local Effects = Get3DEffects(Settings.Effects, Parent)
 
 	local Emitter = Instance.new("AudioEmitter")
 	Emitter.Name = "OneShotAudio"
@@ -93,7 +100,7 @@ function AudioController:Play3D(Asset: string, Parent: BasePart | Attachment, Op
 	local Nodes = Chain.Build(Effects, Emitter, Emitter)
 	Configure(Nodes.Player, Asset, Settings)
 	Emitter.Parent = Parent
-	CleanUpAfter(Nodes.Player, Emitter, Tail or DEFAULT_TAIL)
+	CleanUpAfter(Nodes.Player, Emitter, Settings.Tail or (if #Effects > 0 then DEFAULT_TAIL else 0))
 	Chain.PlayWhenReady(Nodes.Player, LOAD_TIMEOUT)
 
 	return Nodes.Player
@@ -132,6 +139,7 @@ end
 
 function AudioController.KnitStart()
 	Occluders.Start()
+	Environment.Start()
 	SoundMirror.Start(Knit.GetController("AudioSettingsController"):GetMusicGroup())
 end
 

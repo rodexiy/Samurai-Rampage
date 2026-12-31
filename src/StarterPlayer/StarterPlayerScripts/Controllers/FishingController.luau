@@ -34,7 +34,6 @@ local HINT_CONTEXT = "Fishing"
 local HINT_PRIORITY = 2
 -- Point of the cast animation where the rod is drawn back, held while charging.
 local CAST_WINDUP_TIME = 0.22
-local RESULT_HOLD = 1.2
 local FAIL_HINT_TIME = 1.6
 local REEL_SPEED_HOLDING = 1.4
 local REEL_SPEED_IDLE = 0.6
@@ -239,7 +238,7 @@ local function ShowCatchResult(Token: number, Outcome: FishingMinigame.CatchOutc
 	FishingUIController:ShowResult(Outcome, Name)
 	PlaySound(if Outcome == "Caught" then "Catch" else "Bad")
 
-	task.delay(RESULT_HOLD, function()
+	task.delay(FishingConfig.CatchDisplayTime, function()
 		if Current == Generation then
 			ResetToReady()
 		end

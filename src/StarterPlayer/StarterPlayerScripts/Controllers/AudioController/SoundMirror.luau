@@ -6,25 +6,20 @@ local SoundService = game:GetService("SoundService")
 local AudioConfig = require(ReplicatedStorage.Shared.AudioConfig)
 local LayerUtil = require(ReplicatedStorage.Shared.Utils.LayerUtil)
 local Chain = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Chain)
-local Environment = require(Players.LocalPlayer.PlayerScripts.Client.Controllers.AudioController.Environment)
 
--- Plays every Sound in the 3D world through the audio API instead, so it gets the acoustic
--- simulation and the distant echo for its category. The Sound itself keeps running muted, so
--- code and replication that drive it (Play, Stop, Volume, Ended, server-played sounds) keep
--- working unchanged.
+-- Plays positional Sounds through the audio API. The original Sound keeps running muted so
+-- its playback controls, events, and replication still work.
 local SoundMirror = {}
 
 type Mirror = {
 	Sound: Sound,
-	Category: string,
-	-- Where the audio is emitted from. Lives in Terrain so the echo tail survives the source.
+	-- Lives in Terrain so a sound can finish after its source is removed.
 	Anchor: Attachment?,
 	Emitter: AudioEmitter?,
 	Nodes: Chain.Nodes?,
 	OriginalGroup: SoundGroup?,
 	-- Whether the Sound sat in the 3D world when last checked.
 	Positional: boolean,
-	Tail: number,
 	LastStart: number,
 	-- Cancels a play still waiting for its asset to load.
 	CancelPlay: (() -> ())?,
@@ -136,9 +131,6 @@ local function EnsureChain(State: Mirror, Position: Vector3)
 		return
 	end
 
-	local Effects, Tail = Environment.GetEffects(State.Category, Position, true)
-	State.Tail = Tail
-
 	local Anchor = Instance.new("Attachment")
 	Anchor.Name = "SoundMirror"
 	Anchor.WorldPosition = Position
@@ -146,7 +138,7 @@ local function EnsureChain(State: Mirror, Position: Vector3)
 	Emitter.Parent = Anchor
 	State.Anchor = Anchor
 	State.Emitter = Emitter
-	State.Nodes = Chain.Build(Effects, Emitter, Emitter)
+	State.Nodes = Chain.Build({}, Emitter, Emitter)
 	SyncAttenuation(State)
 	SyncSettings(State)
 	Anchor.Parent = workspace.Terrain
@@ -172,11 +164,6 @@ local function Start(State: Mirror)
 	EnsureChain(State, Position)
 	local Anchor = State.Anchor :: Attachment
 	local Nodes = State.Nodes :: Chain.Nodes
-
-	-- Reused sounds (footsteps, hits) can move between plays: refresh the surroundings.
-	local Effects, Tail = Environment.GetEffects(State.Category, Position, true)
-	Chain.UpdateEffects(Nodes, Effects)
-	State.Tail = Tail
 
 	Anchor.WorldPosition = Position
 	SyncSettings(State)
@@ -223,7 +210,7 @@ local function OnPlayingChanged(State: Mirror)
 	end
 end
 
--- Lets what is still playing finish with its tail, then removes the chain.
+-- Lets what is still playing finish, then removes the chain.
 local function Release(State: Mirror)
 	local Sound = State.Sound
 	Mirrors[Sound] = nil
@@ -248,7 +235,7 @@ local function Release(State: Mirror)
 	end
 
 	Following[State] = nil
-	task.delay(Remaining + State.Tail, function()
+	task.delay(Remaining, function()
 		Anchor:Destroy()
 	end)
 end
@@ -260,13 +247,12 @@ local function PlayOnRemove(State: Mirror)
 		return
 	end
 
-	local Effects, Tail = Environment.GetEffects(State.Category, Position)
 	local Anchor = Instance.new("Attachment")
 	Anchor.Name = "SoundMirrorRemoved"
 	Anchor.WorldPosition = Position
 	local Emitter = Instance.new("AudioEmitter")
 	Emitter.Parent = Anchor
-	local Nodes = Chain.Build(Effects, Emitter, Emitter)
+	local Nodes = Chain.Build({}, Emitter, Emitter)
 	State.Emitter = Emitter
 	SyncAttenuation(State)
 	Nodes.Player.Asset = Sound.SoundId
@@ -274,9 +260,7 @@ local function PlayOnRemove(State: Mirror)
 	Nodes.Player.PlaybackSpeed = GetSpeed(Sound)
 	Anchor.Parent = workspace.Terrain
 	Nodes.Player.Ended:Once(function()
-		task.delay(Tail, function()
-			Anchor:Destroy()
-		end)
+		Anchor:Destroy()
 	end)
 	task.delay(LOAD_TIMEOUT, function()
 		if Anchor.Parent and not Nodes.Player.IsReady then
@@ -332,10 +316,8 @@ local function Track(Sound: Sound)
 
 	local State: Mirror = {
 		Sound = Sound,
-		Category = AudioConfig.GetCategory(Sound),
 		OriginalGroup = Sound.SoundGroup,
 		Positional = false,
-		Tail = 0,
 		LastStart = -math.huge,
 		Connections = {},
 	}

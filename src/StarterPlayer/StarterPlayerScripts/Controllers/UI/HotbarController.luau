@@ -536,7 +536,8 @@ function HotbarController:LoadHotbar(ShowEmpty: boolean, Selected: boolean?)
 end
 
 function HotbarController:HandleEquip()
-	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene") then
+	if not Character or Character:GetAttribute("Downed") or Character:GetAttribute("RealmEditing")
+		or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene") then
 		return
 	end
 
@@ -567,7 +568,8 @@ function HotbarController:HandleEquip()
 end
 
 function HotbarController:SelectConsoleSlot(Index: number?, Gamepad: Enum.UserInputType?)
-	if not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene")
+	if not Character or Character:GetAttribute("Downed") or Character:GetAttribute("RealmEditing")
+		or Water.BlocksActions(Character) or Player:GetAttribute("InIntroCutscene")
 		or DialogHidden or Player:GetAttribute("InDialog") or InventoryController:IsOpen() then
 		return
 	end
@@ -770,7 +772,8 @@ function HotbarController.OnKeyPress(value: number?, state: Enum.UserInputState,
 	end
 	if not value or not Character or Character:GetAttribute("RealmEditing") or Water.BlocksActions(Character)
 		or (state == Enum.UserInputState.Begin
-			and (Player:GetAttribute("InIntroCutscene") or Character:GetAttribute("CounterLocked"))) then
+			and (Player:GetAttribute("InIntroCutscene") or Character:GetAttribute("CounterLocked")
+				or Character:GetAttribute("Downed"))) then
 		return
 	end
 
@@ -899,12 +902,13 @@ function HotbarController:BindCharacter()
 		end
 	end)
 
-	Character:GetAttributeChangedSignal("Ragdoll"):Connect(function()
-		if not Character:GetAttribute("Ragdoll") then
-			return
-		end
-		ClearMouseLock()
-	end)
+	for _, Attribute in { "Ragdoll", "Downed" } do
+		BoundCharacter:GetAttributeChangedSignal(Attribute):Connect(function()
+			if Character == BoundCharacter and BoundCharacter:GetAttribute(Attribute) then
+				ClearMouseLock()
+			end
+		end)
+	end
 end
 
 function HotbarController.KnitInit()

@@ -1,14 +1,16 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Knit = require(ReplicatedStorage.Packages.Knit)
+local CharacterShared = require(ReplicatedStorage.Shared.CharacterShared)
 
 local Character = script.Parent
 local Humanoid = Character:WaitForChild("Humanoid") :: Humanoid
 Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+CharacterShared:BindPlayerJumpState(Character, Humanoid)
 
 Knit.OnStart():await()
 
-local RootPart = Character:WaitForChild("HumanoidRootPart")
+Character:WaitForChild("HumanoidRootPart")
 
 local Controllers = {}
 
@@ -28,14 +30,14 @@ repeat
 	task.wait()
 until #game.StarterPlayer.StarterCharacterScripts.Client:GetDescendants() <= #Character.Client:GetDescendants()
 
-for i, controller in script:GetDescendants() do
+for _, controller in script:GetDescendants() do
 	if not controller:IsA("ModuleScript") then
 		continue
 	end
 	Controllers[controller.Name] = require(controller)
 end
 
-for i, controller in Controllers do
+for _, controller in Controllers do
 	if controller.Init then
 		controller.Init(Controllers)
 	end

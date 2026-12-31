@@ -79,7 +79,9 @@ function Water.GetWaveContactY(Position: Vector3, Params: RaycastParams, Depth: 
 	if Ground and Ground.Material ~= Enum.Material.Water and Ground.Position.Y >= math.min(RestY, SurfaceY) then
 		return nil
 	end
-	return SurfaceY
+
+	-- Terrain water can overlap the procedural sea level, including when the probe starts submerged.
+	return if Water.GetSurfaceY(Position, TerrainParams, Depth) then nil else SurfaceY
 end
 
 return Water

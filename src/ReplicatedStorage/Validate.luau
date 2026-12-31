@@ -14,6 +14,7 @@ local GeneralCantAttributes = {
 	"IntroOpening",
 	"Mounted",
 	"Died",
+	"Downed",
 	"Ragdoll",
 	"PostureBreak",
 	"HeavyDeflect",
@@ -64,7 +65,7 @@ function Validate:IsInDialog(Character: Model): boolean
 end
 
 function Validate:CanPerformIntroAction(Character: Model, Action: string): boolean
-	if Character:GetAttribute("CounterLocked") then
+	if Character:GetAttribute("CounterLocked") or (Action ~= "Move" and Character:GetAttribute("Downed")) then
 		return false
 	end
 

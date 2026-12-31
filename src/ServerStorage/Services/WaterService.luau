@@ -11,7 +11,7 @@ local SAMPLE_INTERVAL = 0.15
 local NPC_INTERVAL = 0.3
 local OCEAN_ENTRY_DEPTH = 1.25
 local OCEAN_EXIT_DEPTH = 5.5
-local MOUNTED_WATER_DEPTH = 0.25
+local MOUNTED_OCEAN_DEPTH = 0.25
 local MOUNTED_GROUND_DEPTH = 12
 local RAGDOLL_WATER_DRAG = 0.65
 
@@ -21,21 +21,16 @@ local NPCs: { [Model]: NPCState } = {}
 local Floats: { [Model]: AlignPosition } = setmetatable({}, { __mode = "k" })
 local Params = RaycastParams.new()
 Params.RespectCanCollide = true
+Params.IgnoreWater = true
 
-local function GetSurface(Character: Model, Part: BasePart, Depth: number, WaveDepth: number, GroundDepth: number, Horse: Model?): (number?, boolean)
+local function GetOceanSurface(Character: Model, Part: BasePart, Depth: number, GroundDepth: number, Horse: Model?): number?
 	local Entities = workspace:FindFirstChild("Entity")
 	local Excluded: { Instance } = if Entities then { Character, Entities } else { Character }
 	if Horse then
 		table.insert(Excluded, Horse)
 	end
 	Params.FilterDescendantsInstances = Excluded
-	local Position = Part.Position
-	local Surface = Water.GetSurfaceY(Position, Params, Depth)
-	if Surface then
-		return Surface, false
-	end
-	Surface = Water.GetWaveContactY(Position, Params, WaveDepth, GroundDepth)
-	return Surface, Surface ~= nil
+	return Water.GetWaveContactY(Part.Position, Params, Depth, GroundDepth)
 end
 
 function WaterService:TrackNPC(Character: Model, OnWater: WaterHandler?)
@@ -67,7 +62,7 @@ local function RecoverNPC(Character: Model, State: NPCState)
 		return
 	end
 	State.LastPosition = Root.Position
-	if not GetSurface(Character, Root, 2, OCEAN_ENTRY_DEPTH, 4) then
+	if not GetOceanSurface(Character, Root, OCEAN_ENTRY_DEPTH, 4) then
 		return
 	end
 	if State.OnWater and State.OnWater() then
@@ -212,25 +207,24 @@ local function UpdatePlayer(Player: Player, Character: Model)
 		and not Character:GetAttribute("RealmTeleporting")
 	local Horse = HorseService:GetMountedHorse(Player)
 	local Surface: number?
-	local Ocean = false
 	if Active then
 		local WaveDepth = if WasSwimming or Floats[Character] then OCEAN_EXIT_DEPTH else OCEAN_ENTRY_DEPTH
 		local LegHeight = if Humanoid.RigType == Enum.HumanoidRigType.R6 then Root.Size.Y else 0
 		local GroundDepth = if Ragdoll then Body.Size.Y * 0.5 + 0.75
 			else Root.Size.Y * 0.5 + Humanoid.HipHeight + LegHeight + 0.35
 		if Horse then
-			Surface, Ocean = GetSurface(Character, Body, MOUNTED_WATER_DEPTH, MOUNTED_WATER_DEPTH, MOUNTED_GROUND_DEPTH, Horse)
+			Surface = GetOceanSurface(Character, Body, MOUNTED_OCEAN_DEPTH, MOUNTED_GROUND_DEPTH, Horse)
 		else
-			Surface, Ocean = GetSurface(Character, Body, if Ragdoll then 0.75 else 1.5, WaveDepth, GroundDepth)
+			Surface = GetOceanSurface(Character, Body, WaveDepth, GroundDepth)
 		end
 	end
 
-	local Wet = Active and (Surface ~= nil or Humanoid:GetState() == Enum.HumanoidStateType.Swimming)
-	if Wet and Horse then
+	local InOcean = Surface ~= nil
+	if InOcean and Horse then
 		HorseService:Dismount(Player, "Water")
 	end
-	SetInWater(Player, Character, Humanoid, Wet)
-	local Swimming = Ocean and not Ragdoll and not Character:GetAttribute("RagdollRecoveryId") and not Humanoid.SeatPart
+	SetInWater(Player, Character, Humanoid, InOcean)
+	local Swimming = InOcean and not Ragdoll and not Character:GetAttribute("RagdollRecoveryId") and not Humanoid.SeatPart
 	if Swimming ~= WasSwimming then
 		Character:SetAttribute("OceanSwimming", Swimming == true)
 	end

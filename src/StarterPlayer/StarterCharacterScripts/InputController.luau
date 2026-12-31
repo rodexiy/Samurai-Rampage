@@ -70,6 +70,10 @@ function InputController:FireAction(input: InputObject | Enum.UserInputType, sta
 	if not self.Ready or Player.Character ~= Character then
 		return
 	end
+	if state == Enum.UserInputState.Begin and Character and Character:GetAttribute("Downed") then
+		return
+	end
+
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 		and (input == Enum.UserInputType.MouseButton1 or input == Enum.UserInputType.MouseButton2) then
 		return
@@ -168,6 +172,14 @@ local function BindKeys()
 	table.insert(Connections, UserInputService.TextBoxFocused:Connect(CancelHeld))
 	table.insert(Connections, GuiService.MenuOpened:Connect(CancelHeld))
 	table.insert(Connections, KeybindController.Changed:Connect(CancelHeld))
+	if Character then
+		table.insert(Connections, Character:GetAttributeChangedSignal("Downed"):Connect(function()
+			if Character:GetAttribute("Downed") then
+				CancelHeld()
+			end
+		end))
+	end
+
 	for _, Attribute in { "InDialog", "ActionWheelOpen", "ConsoleHotbarOpen", "EditingMobileControls" } do
 		table.insert(Connections, Player:GetAttributeChangedSignal(Attribute):Connect(function()
 			if Player:GetAttribute(Attribute) then

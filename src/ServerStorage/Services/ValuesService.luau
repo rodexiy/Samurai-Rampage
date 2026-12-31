@@ -58,7 +58,7 @@ function ValuesService:GetEquipmentAttributeValue(Character: Model, AttributeNam
 end
 
 function ValuesService:UpdateRegeneration(Character: Model)
-	Character:SetAttribute("Regeneration", 0.01 + StatService:GetLevel(Character, "Spirit") * Progression.Bonuses.Spirit.Regeneration)
+	Character:SetAttribute("Regeneration", 0.005 + StatService:GetLevel(Character, "Spirit") * Progression.Bonuses.Spirit.Regeneration)
 end
 
 local function NormalizeWeaponSide(WeaponSide: string?): string

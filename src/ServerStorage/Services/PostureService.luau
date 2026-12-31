@@ -495,6 +495,11 @@ function PostureService:RecoverPostureDamage(Character: Model, Amount: number)
 	)
 end
 
+-- A parry can expire without leaving a standing guard.
+function PostureService:OpenParryWindow(Character: Model)
+	DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
+end
+
 -- NoParry raises the guard without a parry window: blows are blocked, not deflected.
 function PostureService:Block(Character: Model, State: boolean, NoParry: boolean?): boolean
 	if State then
@@ -521,7 +526,7 @@ function PostureService:Block(Character: Model, State: boolean, NoParry: boolean
 			if not CanRefreshParry and not IsAI and TimeSinceRelease < 0.07 then
 				Character:SetAttribute("AppliedPenality", true)
 			else
-				DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
+				self:OpenParryWindow(Character)
 			end
 		end
 

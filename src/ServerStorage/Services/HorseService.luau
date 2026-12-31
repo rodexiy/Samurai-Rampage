@@ -17,8 +17,8 @@ local HorseService = Knit.CreateService({
 	},
 })
 
-local WATER_CHECK_INTERVAL = 0.15
-local WATER_CONTACT_DEPTH = 0.25
+local OCEAN_CHECK_INTERVAL = 0.15
+local OCEAN_CONTACT_DEPTH = 0.25
 
 type PartState = { CanCollide: boolean, Massless: boolean }
 type DismountMode = "Knockback" | "Water"
@@ -81,6 +81,7 @@ local function GetGroundParams(Character: Model): RaycastParams
 	Params.FilterType = Enum.RaycastFilterType.Exclude
 	Params.FilterDescendantsInstances = GetObstacleFilter(Character)
 	Params.RespectCanCollide = true
+	Params.IgnoreWater = true
 
 	return Params
 end
@@ -194,13 +195,13 @@ local function CreatePhysics(Model: Model): (BasePart, LinearVelocity, AlignOrie
 	return Root, Velocity, Orientation, Size
 end
 
--- Drops the horse onto dry, walkable ground at Position, facing Direction, if its box fits there.
+-- Drops the horse onto walkable ground outside the ocean if its box fits there.
 local function TryPlace(Model: Model, Size: Vector3, Character: Model, Position: Vector3, Direction: Vector3,
 	ProbeHeight: number, ProbeDepth: number): boolean
 	local Params = GetGroundParams(Character)
 	local Ground = workspace:Raycast(Position + Vector3.yAxis * ProbeHeight, -Vector3.yAxis * (ProbeHeight + ProbeDepth), Params)
-	if not Ground or Ground.Material == Enum.Material.Water or not HorseGrounding.IsWalkable(Ground.Normal)
-		or Water.GetWaveSurfaceY(Ground.Position, WATER_CONTACT_DEPTH, Ground) then
+	if not Ground or not HorseGrounding.IsWalkable(Ground.Normal)
+		or Water.GetWaveSurfaceY(Ground.Position, OCEAN_CONTACT_DEPTH, Ground) then
 		return false
 	end
 
@@ -805,16 +806,10 @@ function HorseService:Summon(Player: Player)
 	end
 end
 
-local function IsInWater(State: HorseState): boolean
+local function IsInOcean(State: HorseState): boolean
 	local Frame = State.Root.CFrame
 	local Feet = Frame:PointToWorldSpace(Vector3.new(0, -State.Grounding.Clearance, 0))
-	local Params = State.Grounding.Params
-	if Water.GetSurfaceY(Feet, Params, WATER_CONTACT_DEPTH) then
-		return true
-	end
-
-	local Ground = workspace:Raycast(Feet + Vector3.yAxis, -Vector3.yAxis * 2.5, Params)
-	return Water.GetWaveSurfaceY(Feet, WATER_CONTACT_DEPTH, Ground) ~= nil
+	return Water.GetWaveContactY(Feet, State.Grounding.Params, OCEAN_CONTACT_DEPTH, 1.5) ~= nil
 end
 
 local function IsOccupantPresent(Occupant: RiderState): boolean
@@ -995,7 +990,7 @@ function HorseService.KnitStart()
 		LastWhistles[Player] = nil
 	end)
 
-	local Elapsed, WaterElapsed = 0, 0
+	local Elapsed, OceanElapsed = 0, 0
 	RunService.PreSimulation:Connect(function(DeltaTime: number)
 		for _, State in Horses do
 			if not State.Rider and State.Root:IsDescendantOf(workspace) then
@@ -1039,17 +1034,17 @@ function HorseService.KnitStart()
 
 	RunService.Heartbeat:Connect(function(DeltaTime: number)
 		Elapsed += DeltaTime
-		WaterElapsed += DeltaTime
+		OceanElapsed += DeltaTime
 		local ShouldValidate = Elapsed >= HorseConfig.ValidationInterval
-		local ShouldCheckWater = WaterElapsed >= WATER_CHECK_INTERVAL
-		if not ShouldValidate and not ShouldCheckWater then
+		local ShouldCheckOcean = OceanElapsed >= OCEAN_CHECK_INTERVAL
+		if not ShouldValidate and not ShouldCheckOcean then
 			return
 		end
 		if ShouldValidate then
 			Elapsed = 0
 		end
-		if ShouldCheckWater then
-			WaterElapsed %= WATER_CHECK_INTERVAL
+		if ShouldCheckOcean then
+			OceanElapsed %= OCEAN_CHECK_INTERVAL
 		end
 
 		local Now = os.clock()
@@ -1058,7 +1053,7 @@ function HorseService.KnitStart()
 				HorseService:Despawn(Player)
 				continue
 			end
-			if ShouldCheckWater and IsInWater(State) then
+			if ShouldCheckOcean and IsInOcean(State) then
 				HorseService:Despawn(Player)
 				continue
 			end

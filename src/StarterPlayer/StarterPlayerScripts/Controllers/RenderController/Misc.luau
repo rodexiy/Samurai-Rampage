@@ -95,7 +95,7 @@ function Misc.Eat(RenderData: { Character: Model })
 	end
 end
 
-function Misc.LevelUp(RenderData)
+function Misc.LevelUp(RenderData: { Character: Model })
 	local CharacterToRender = RenderData.Character
 
 	local LevelUp = MiscVFX.LevelUp:Clone()
@@ -105,7 +105,9 @@ function Misc.LevelUp(RenderData)
 
 	RenderController:EmitParticles(LevelUp)
 
-	SoundEffectController:PlaySoundEffect("LevelUp", true, CharacterToRender.PrimaryPart)
+	RenderController:ExecuteForCharacter(CharacterToRender, function()
+		SoundEffectController:PlaySoundEffect("LevelUp", true, SoundService)
+	end)
 	Knit.GetController("HapticsController"):PlayForCharacter(CharacterToRender, "LevelUp")
 
 	Debris:AddItem(LevelUp, 3)
@@ -148,6 +150,10 @@ function Misc.MeditateNewRug(RenderData)
 	RenderController:EmitParticles(LevelUp)
 
 	Debris:AddItem(LevelUp, 3)
+end
+
+function Misc.FishingCatch(RenderData: { Character: Model, FishName: string, Surface: Vector3 })
+	Knit.GetController("FishingBobberController"):ShowCatch(RenderData.Character, RenderData.FishName, RenderData.Surface)
 end
 
 return Misc

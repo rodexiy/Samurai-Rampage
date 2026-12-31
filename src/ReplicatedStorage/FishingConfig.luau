@@ -34,6 +34,7 @@ local Sounds: { read [SoundName]: string } = {
 FishingConfig.Sounds = Sounds
 
 FishingConfig.ToolName = "FishingRod"
+FishingConfig.CatchDisplayTime = 1.2
 -- The visible rod part holds the attachment where the line leaves the rod.
 FishingConfig.RodPartName = "Main"
 FishingConfig.LineAttachmentName = "End"

@@ -190,6 +190,11 @@ function vault.Start()
 			StopVault()
 		end
 	end)
+	Character:GetAttributeChangedSignal("Downed"):Connect(function()
+		if Character:GetAttribute("Downed") and Vaulting then
+			StopVault()
+		end
+	end)
 end
 
 return vault

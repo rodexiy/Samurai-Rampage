@@ -384,6 +384,24 @@ function Roll.Start(_Services: any)
 			State.StopDashMovement()
 		end
 	end)
+	Character:GetAttributeChangedSignal("Downed"):Connect(function()
+		local State = ActiveRoll
+		if not State or not Character:GetAttribute("Downed") then
+			return
+		end
+
+		State.CanConvert = false
+		Character:SetAttribute("Rolling", false)
+		if State.StopRollMovement then
+			State.StopRollMovement()
+		end
+		if State.StopDashMovement then
+			State.StopDashMovement()
+		end
+		if State.Animation then
+			State.Animation:Stop(0.05)
+		end
+	end)
 	Character.Destroying:Once(function()
 		RollRejection:Disconnect()
 		DashSlashConnection:Disconnect()

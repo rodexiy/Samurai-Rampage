@@ -16,6 +16,11 @@ Character:GetAttributeChangedSignal("TargetWalkSpeed"):Connect(function()
 end)
 
 RunService.RenderStepped:Connect(function(DeltaTime: number)
+	if Character:GetAttribute("Crawling") then
+		Humanoid.WalkSpeed = CharacterShared.CrawlWalkSpeed
+		return
+	end
+
 	if Validate:IsInDialog(Character) then
 		Humanoid.WalkSpeed = 0
 		return
