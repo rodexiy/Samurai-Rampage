@@ -12,12 +12,16 @@ local WeatherService = Knit.CreateService({
 -- Each 30-minute slot independently has a 20% chance of precipitation.
 local WEATHER_INTERVAL = 30 * 60
 local RAIN_CHANCE = 0.2
+-- How long before the rain starts it can be felt coming (see IsRainComing).
+local RAIN_NOTICE = 10 * 60
 
 local WeatherRandom = Random.new()
 local CurrentHumidity = 0.5
 local WeatherOverride: string? = nil
 local SeasonalSnow = false
 local WeatherTimer: thread? = nil
+local NextHasPrecipitation = false
+local NextWeatherAt = 0
 
 local Presets = {
 	clear = "Clear",
@@ -40,10 +44,19 @@ local function changeWeather(HasPrecipitation: boolean)
 	WeatherService.Client.HumidityChanged:FireAll(CurrentHumidity, getWeatherOverride())
 end
 
-local function checkWeather()
-	changeWeather(WeatherRandom:NextNumber() < RAIN_CHANCE)
+local function rollPrecipitation(): boolean
+	return WeatherRandom:NextNumber() < RAIN_CHANCE
+end
 
-	WeatherTimer = task.delay(WEATHER_INTERVAL, checkWeather)
+-- The next slot is decided as soon as the current one starts, so that it can be foretold.
+local function scheduleWeather()
+	NextHasPrecipitation = rollPrecipitation()
+	NextWeatherAt = os.clock() + WEATHER_INTERVAL
+
+	WeatherTimer = task.delay(WEATHER_INTERVAL, function()
+		changeWeather(NextHasPrecipitation)
+		scheduleWeather()
+	end)
 end
 
 function WeatherService.Client:GetHumidity(_Player: Player): number
@@ -61,6 +74,12 @@ function WeatherService:IsRaining(): boolean
 	end
 
 	return CurrentHumidity > 0.8 and workspace:GetAttribute("Season") ~= "Winter"
+end
+
+-- Whether it is dry now but will rain soon.
+function WeatherService:IsRainComing(): boolean
+	return WeatherTimer ~= nil and NextHasPrecipitation and NextWeatherAt - os.clock() <= RAIN_NOTICE
+		and self:GetWeather() == "Clear" and workspace:GetAttribute("Season") ~= "Winter"
 end
 
 -- What falls from the sky right now: "Clear", "Rain" or "Snow", the same way the clients decide it.
@@ -97,7 +116,8 @@ function WeatherService:SetSeasonalSnow(Enabled: boolean)
 	if Enabled then
 		changeWeather(true)
 	else
-		checkWeather()
+		changeWeather(rollPrecipitation())
+		scheduleWeather()
 	end
 end
 
@@ -106,7 +126,7 @@ function WeatherService:BindWeather()
 	WeatherOverride = nil
 	changeWeather(SeasonalSnow)
 	if not SeasonalSnow then
-		WeatherTimer = task.delay(WEATHER_INTERVAL, checkWeather)
+		scheduleWeather()
 	end
 end
 

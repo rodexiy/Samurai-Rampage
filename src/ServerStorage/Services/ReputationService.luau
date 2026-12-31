@@ -10,6 +10,8 @@ local ReputationService = Knit.CreateService({
 	},
 })
 
+local NEUTRAL_REPUTATION = 50
+
 local Changes = {
 	QuestCompleted = 5,
 	FavorCompleted = 3,
@@ -32,6 +34,11 @@ function ReputationService:LoadPlayer(Player: Player)
 
 	Data.Reputation = math.clamp(Data.Reputation, 0, 100)
 	Player:SetAttribute("Reputation", Data.Reputation)
+end
+
+function ReputationService:GetReputation(Player: Player): number
+	local Data = DataService:GetData(Player)
+	return if Data then Data.Reputation else NEUTRAL_REPUTATION
 end
 
 function ReputationService:RecordAction(Player: Player, Action: Action)
