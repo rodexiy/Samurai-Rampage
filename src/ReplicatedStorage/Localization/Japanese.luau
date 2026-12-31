@@ -162,7 +162,7 @@ return {
 	["The sea rolls with waves. Low updates them less often far away. Off keeps the sea flat for the best performance."] = "海が波打つ。「低」は遠くの波の更新を減らす。オフは海が平らになり、最も軽い。",
 	["Birds"] = "鳥",
 	["Screen Particles"] = "画面の粒子",
-	["Rain, dust and sparks drawn over the screen."] = "画面に重ねて描く雨、砂ぼこり、火の粉。",
+	["Screen effects for hits, burning and shocks."] = "被弾、燃焼、感電の画面エフェクト。",
 	["Blood Effects"] = "流血表現",
 	["Cloth & Hair Physics"] = "布と髪の物理",
 	["Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close. Off keeps them still for the best performance."] = "髪、服、尾、旗が動きや風で揺れる。「低」は更新を減らし、近くだけにする。オフは静止し、最も軽い。",

@@ -66,12 +66,6 @@
       "ServerAssets": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
-        "IntroCutscene": {
-          "$className": "Folder",
-          "Ship": {
-            "$path": "assets/intro/Ship.rbxm"
-          }
-        },
         "RealmTemplate": {
           "$className": "Folder",
           "$ignoreUnknownInstances": true,

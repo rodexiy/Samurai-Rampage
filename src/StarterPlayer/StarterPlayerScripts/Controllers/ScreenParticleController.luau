@@ -13,6 +13,7 @@ local WhisperTemplate: Sound
 local Player = Players.LocalPlayer
 local ScreenParticles = ReplicatedStorage.Assets.VFX.Screen
 local RENDER_BINDING = "ScreenParticleController"
+local FEAR_PARTICLE = "Fear"
 local RenderBound = false
 local Character: Model?
 local BurnConnection: RBXScriptConnection?
@@ -137,7 +138,7 @@ end
 
 function ScreenParticleController:EmitParticle(ParticleName: string, Duration: number?): ((BasePart | Model)?, string?)
 	local Camera = workspace.CurrentCamera
-	if not Player:GetAttribute("ScreenParticles") or not Camera then
+	if not Camera or (ParticleName ~= FEAR_PARTICLE and not Player:GetAttribute("ScreenParticles")) then
 		return nil, nil
 	end
 
@@ -171,7 +172,7 @@ function ScreenParticleController:EmitParticle(ParticleName: string, Duration: n
 		RenderController:EmitParticles(Particle)
 	end
 
-	if ParticleName == "Fear" then
+	if ParticleName == FEAR_PARTICLE then
 		local Whisper = WhisperTemplate:Clone()
 		Entry.Whisper = Whisper
 		Whisper.Parent = SoundService
@@ -191,7 +192,7 @@ end
 
 function ScreenParticleController:EmitBurst(ParticleName: string, Duration: number)
 	local Camera = workspace.CurrentCamera
-	if not Player:GetAttribute("ScreenParticles") or not Camera then
+	if not Camera or (ParticleName ~= FEAR_PARTICLE and not Player:GetAttribute("ScreenParticles")) then
 		return
 	end
 
@@ -256,13 +257,13 @@ local function RefreshCharacter()
 	RefreshStatus("Electrified", CollectionService:HasTag(Character, "Electrified"))
 
 	local Fear = Player:GetAttribute("Fear") or 0
-	RefreshStatus("Fear", Fear >= 75)
+	RefreshStatus(FEAR_PARTICLE, Fear >= 75)
 
 	local Intensity = math.clamp((Fear - 75) / 25, 0, 1)
 	local Rate = 0.1 + 0.9 * Intensity
 	local Volume = 0.5 + 0.5 * Intensity
 	for _, Entry in Particles do
-		if Entry.Stopping or Entry.Particle.Name ~= "Fear" then
+		if Entry.Stopping or Entry.Particle.Name ~= FEAR_PARTICLE then
 			continue
 		end
 
@@ -317,8 +318,13 @@ function ScreenParticleController.KnitStart()
 	Player:GetAttributeChangedSignal("ScreenParticles"):Connect(function()
 		if Player:GetAttribute("ScreenParticles") then
 			RefreshCharacter()
-		else
-			ScreenParticleController:ClearAllParticles()
+			return
+		end
+
+		for _, Entry in Particles do
+			if Entry.Particle.Name ~= FEAR_PARTICLE then
+				DestroyParticle(Entry, true)
+			end
 		end
 	end)
 

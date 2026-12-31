@@ -162,7 +162,7 @@ return {
 	["The sea rolls with waves. Low updates them less often far away. Off keeps the sea flat for the best performance."] = "O mar se move em ondas. Baixo atualiza menos vezes ao longe. Desligado deixa o mar liso para o melhor desempenho.",
 	["Birds"] = "Pássaros",
 	["Screen Particles"] = "Partículas na Tela",
-	["Rain, dust and sparks drawn over the screen."] = "Chuva, poeira e faíscas desenhadas sobre a tela.",
+	["Screen effects for hits, burning and shocks."] = "Efeitos de tela para golpes, queimaduras e choques.",
 	["Blood Effects"] = "Efeitos de Sangue",
 	["Cloth & Hair Physics"] = "Física de Tecido e Cabelo",
 	["Hair, clothes, tails and banners sway with movement and wind. Low updates them less often and only up close. Off keeps them still for the best performance."] = "Cabelo, roupas, caudas e estandartes balançam com o movimento e o vento. Baixo atualiza menos vezes e só de perto. Desligado os deixa parados para o melhor desempenho.",

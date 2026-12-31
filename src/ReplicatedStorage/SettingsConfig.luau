@@ -233,7 +233,7 @@ SettingsConfig.Tabs = {
 			{
 				Key = "ScreenParticles",
 				Label = "Screen Particles",
-				Description = "Rain, dust and sparks drawn over the screen.",
+				Description = "Screen effects for hits, burning and shocks.",
 				Kind = "Toggle",
 				Default = true,
 			},
