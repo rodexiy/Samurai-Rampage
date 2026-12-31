@@ -37,6 +37,7 @@ local SLIDE = 0.02
 local COLUMNS = 2
 -- How much of the box each number of option rows fills, from none to two.
 local BOX_HEIGHTS = { 0.42, 0.71, 1 }
+local CORNER_BORDER_INSET = 48
 local TITLE_COLOR = "#A8A8A8"
 local TEXT_COLOR = Color3.fromRGB(241, 241, 241)
 local PICKED_COLOR = Color3.fromRGB(225, 183, 116)
@@ -187,6 +188,19 @@ local function BindSlot(Index: number, Button: ImageButton)
 	end)
 end
 
+local function FitBoxCorner(Corner: ImageLabel)
+	Corner.AnchorPoint = Vector2.new(0.5, 0.5)
+	Corner.Position = UDim2.fromScale(0.5, 0.5)
+
+	local function Resize()
+		local Padding = 2 * CORNER_BORDER_INSET * Corner.SliceScale
+		Corner.Size = UDim2.new(1, Padding, 1, Padding)
+	end
+
+	Corner:GetPropertyChangedSignal("SliceScale"):Connect(Resize)
+	Resize()
+end
+
 -- The screen arrives with the first character, so this waits for it.
 local function FindGui()
 	local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
@@ -195,6 +209,7 @@ local function FindGui()
 	Box = Holder:WaitForChild("Box") :: Frame
 	ShownPosition = Holder.Position
 	Gui.Enabled = false
+	FitBoxCorner(Box:WaitForChild("Corner") :: ImageLabel)
 
 	local Content = Holder:WaitForChild("Content") :: Frame
 	local Header = Content:WaitForChild("Header") :: Frame
