@@ -89,8 +89,7 @@ function HitService:IsGuardedFrom(Attacker: Model, Character: Model): boolean
 	return self:IsInFront(Attacker, Character) or CombatTurnService:IsGuardFacing(Character, Attacker)
 end
 
--- A race with a shell takes no weapon blow or shot from behind, as if it were always guarding there, at
--- no cost.
+-- The shell blocks weapon blows and shots from behind, taking reduced posture damage.
 function HitService:IsShieldedFrom(Attacker: Model, Character: Model): boolean
 	return RaceTraitService:GuardsBack(Character) and not self:IsInFront(Attacker, Character)
 end

@@ -393,8 +393,7 @@ function PostureService:Deflected(Character: Model, Attacker: Model, Damage: num
 	return "Deflect"
 end
 
--- ByShell is a blow that lands on a shell. It sparks like any block, but the character doesn't react: no
--- animation, no posture lost, no guard break, and it stays free to act.
+-- The shell takes one third of the posture damage and skips the normal block reaction.
 function PostureService:Blocked(Character: Model, Attacker: Model, Damage: number, Data: { any }, ByShell: boolean?)
 	DebounceService:AddDebounce(Attacker, "BeenBlocked", 0.15)
 	if not ByShell then
@@ -414,9 +413,12 @@ function PostureService:Blocked(Character: Model, Attacker: Model, Damage: numbe
 			PostureService:PostureBreak(Character, Attacker)
 			return
 		end
-		local Multiplier = if Data.Action == "StrongAttack" and TalentService:Has(Attacker, "Committed Attack") then Effects.HeavyPostureMultiplier else 1
-		PostureService:DealPostureDamage(Character, Damage * 2 * Multiplier + (Data.TalentPosture or 0), false, Attacker)
 	end
+
+	local Multiplier = if Data.Action == "StrongAttack" and TalentService:Has(Attacker, "Committed Attack") then Effects.HeavyPostureMultiplier else 1
+	local PostureDamage = Damage * 2 * Multiplier + (Data.TalentPosture or 0)
+	PostureService:DealPostureDamage(Character, if ByShell then PostureDamage / 3 else PostureDamage, false, Attacker)
+
 	if not Character:GetAttribute("PostureBreak") then
 		TalentService:OnBlock(Character)
 	end
