@@ -80,7 +80,7 @@ function Barrage.Release(Attacker: Model, Data: { any })
 				Layer = Data.Layer,
 			}, function(Character: Model)
 				task.delay(LagCompensationService:GetCompensation(Character), function()
-					local Damage = DamageService:CalculateDamage(Attacker, Character, 35, { "Weapon" }) / AttacksAmount
+					local Damage = DamageService:CalculateWeaponSkillDamage(Attacker, Character, 28) / AttacksAmount
 					HitService:NormalHit(
 						Character,
 						Attacker,

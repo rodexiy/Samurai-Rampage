@@ -36,6 +36,7 @@ local SkillTreeService
 local InteractionService
 local HitboxService
 local InCombatService
+local PostureRecoveryService
 local PrisonService
 local KillStreakService
 local RugService
@@ -890,6 +891,8 @@ function CharacterService:LoadHairByUserId(Character: Model, UserId: number)
 end
 
 function CharacterService:BindRegeneration(Character: Model)
+	PostureRecoveryService:Bind(Character)
+
 	local Player = Players:GetPlayerFromCharacter(Character)
 	task.spawn(function()
 		local Elapsed = 0
@@ -903,8 +906,6 @@ function CharacterService:BindRegeneration(Character: Model)
 			local Health = Character:GetAttribute("Health") or MaxHealth
 			local MaxStamina = Character:GetAttribute("MaxStamina") or 100
 			local Stamina = Character:GetAttribute("Stamina") or MaxStamina
-			local MaxPosture = Character:GetAttribute("MaxPosture") or 100
-			local Posture = Character:GetAttribute("Posture") or MaxPosture
 			local Regen = Character:GetAttribute("Regeneration") or 0
 			local Downed = Character:GetAttribute("Downed")
 			local InCombat = Character:GetAttribute("InCombat")
@@ -953,17 +954,6 @@ function CharacterService:BindRegeneration(Character: Model)
 				local newStamina = math.clamp(Stamina + MaxStamina * 0.05 * Multiplier, 0, MaxStamina)
 				if newStamina ~= Stamina then
 					Character:SetAttribute("Stamina", newStamina)
-				end
-			end
-
-			-- Posture recovery
-			if Posture > 0 then
-				local Bonus = if not Attacking and not Character:GetAttribute("Blocking")
-					and not Character:GetAttribute("BeenHitted") and SkillTreeService:IsSkillUnlocked(Character, "Recompose Guard")
-					then TalentConfig.Effects.GuardRecoveryBonus else 0
-				local newPosture = math.clamp(Posture - MaxPosture * (Regen + 0.01 + Bonus), 0, MaxPosture)
-				if newPosture ~= Posture then
-					Character:SetAttribute("Posture", newPosture)
 				end
 			end
 
@@ -1017,6 +1007,7 @@ function CharacterService.KnitInit()
 	InteractionService = Knit.GetService("InteractionService")
 	HitboxService = Knit.GetService("HitboxService")
 	InCombatService = Knit.GetService("InCombatService")
+	PostureRecoveryService = Knit.GetService("PostureRecoveryService")
 	PrisonService = Knit.GetService("PrisonService")
 	KillStreakService = Knit.GetService("KillStreakService")
 	RugService = Knit.GetService("RugService")

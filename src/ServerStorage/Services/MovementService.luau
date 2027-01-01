@@ -16,6 +16,7 @@ local BuffService
 local QuestService
 local StatService
 local DashSlashService
+local HitService
 local Progression = require(ReplicatedStorage.Shared.StatProgression)
 local TalentConfig = require(ReplicatedStorage.Shared.SkillTreeConfig)
 local TalentService
@@ -144,7 +145,14 @@ function MovementService:Roll(Character: Model, Direction: string, StartCFrame: 
 	AnimationService:StopAttackAnimations(Character)
 	local Player = Players:GetPlayerFromCharacter(Character)
 	local RollCost = TalentService:GetRollCost(Character)
-	if Direction == "Forward" and Id then
+	local Escaped = Player and HitService:TryEscapeRoll(Character)
+
+	if Escaped then
+		DashSlashService:CancelConversion(Character)
+		if not Character:GetAttribute("BeenHitted") then
+			AnimationService:StopAnimationFind(Character, "Hit_")
+		end
+	elseif Direction == "Forward" and Id then
 		DashSlashService:OpenRollWindow(Player, Character, Id, RollCost)
 	end
 
@@ -209,6 +217,7 @@ function MovementService.KnitInit()
 	StatService = Knit.GetService("StatService")
 	TalentService = Knit.GetService("TalentService")
 	DashSlashService = Knit.GetService("DashSlashService")
+	HitService = Knit.GetService("HitService")
 end
 
 function MovementService.KnitStart()

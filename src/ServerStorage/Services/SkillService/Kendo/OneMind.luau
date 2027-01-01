@@ -1,5 +1,4 @@
 local CollectionService = game:GetService("CollectionService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -14,7 +13,6 @@ local DebounceService = Knit.GetService("DebounceService")
 local HitboxService = Knit.GetService("HitboxService")
 local HitService = Knit.GetService("HitService")
 local LagCompensationService = Knit.GetService("LagCompensationService")
-local PartyService = Knit.GetService("PartyService")
 local RenderService = Knit.GetService("RenderService")
 local SkillService = Knit.GetService("SkillService")
 local StaminaService = Knit.GetService("StaminaService")
@@ -27,6 +25,9 @@ local COOLDOWN = 25
 local CAST_TIMEOUT = 6
 local RUN_SKIP_TIME = 1.30
 local RUN_MAX_ACCELERATION = 2000
+local BASE_DAMAGE = 24
+local SLASH_DAMAGE_SHARE = 1 / 6
+local FINAL_SLASH_DAMAGE_SHARE = 1 / 3
 local BARRAGE_INTERVAL = 0.35
 local SLASH_SIZE = Vector3.new(1.5, 9, 11)
 local BARRAGE_SIZE = Vector3.new(7, 22, 22)
@@ -52,7 +53,7 @@ local function Strike(
 	Attacker: Model,
 	Frame: CFrame,
 	Size: Vector3,
-	BaseDamage: number,
+	DamageShare: number,
 	Final: boolean,
 	Layer: number?,
 	Shape: Enum.PartType?
@@ -65,7 +66,7 @@ local function Strike(
 		IgnoreCheck = true,
 		Layer = Layer,
 	}, function(Target: Model)
-		local Damage = DamageService:CalculateDamage(Attacker, Target, BaseDamage, { "Weapon" })
+		local Damage = DamageService:CalculateWeaponSkillDamage(Attacker, Target, BASE_DAMAGE) * DamageShare
 		task.delay(LagCompensationService:GetCompensation(Target), function()
 			if Attacker:IsDescendantOf(workspace) and not Attacker:GetAttribute("Died") then
 				HitService:NormalHit(Target, Attacker, Damage, { By = "Weapon", DontApplyForce = not Final })
@@ -212,13 +213,11 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 		local Params = OverlapParams.new()
 		Params.FilterType = Enum.RaycastFilterType.Include
 		Params.FilterDescendantsInstances = CollectionService:GetTagged("HitboxDetectable")
-		local AttackingPlayer = Players:GetPlayerFromCharacter(Attacker)
 		RunCheck = RunService.PostSimulation:Connect(function()
 			local SlashCFrame = GetHitboxCFrame(Root, SLASH_SIZE, VERTICAL_ROTATION)
 			for _, Target in HitboxService:GetCharactersInBoxArea(SlashCFrame, SLASH_SIZE, Params, Attacker) do
 				if Target == Attacker or Target.Parent == workspace.NPCs
-					or Target:GetAttribute("Downed") or not DamageService:CanDamage(Target, Attacker)
-					or PartyService:ArePartyMembers(AttackingPlayer, Players:GetPlayerFromCharacter(Target)) then
+					or Target:GetAttribute("Downed") or not DamageService:CanDamage(Target, Attacker) then
 					continue
 				end
 
@@ -237,7 +236,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 		EndApproach()
 		EmitFirstStar()
 		Render("FirstSlash")
-		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, VERTICAL_ROTATION), SLASH_SIZE, 7, false, Layer)
+		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, VERTICAL_ROTATION), SLASH_SIZE, SLASH_DAMAGE_SHARE, false, Layer)
 	end)
 
 	OnMarker("StartBarrage", function()
@@ -246,7 +245,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 			if Active then
 				RenderService:RenderNearby(SKILL_NAME, "BarrageSound", { Character = Attacker, Index = Index })
 				local Frame = CFrame.new(Root.Position) * HORIZONTAL_ROTATION
-				Strike(Attacker, Frame, BARRAGE_SIZE, 9, false, Layer, Enum.PartType.Cylinder)
+				Strike(Attacker, Frame, BARRAGE_SIZE, SLASH_DAMAGE_SHARE, false, Layer, Enum.PartType.Cylinder)
 			end
 		end
 
@@ -261,7 +260,7 @@ local function BeginCast(Attacker: Model, Root: BasePart, Track: AnimationTrack,
 
 	OnMarker("FinalSlash", function()
 		Render("FinalSlash")
-		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, HORIZONTAL_ROTATION), SLASH_SIZE, 11, true, Layer)
+		Strike(Attacker, GetHitboxCFrame(Root, SLASH_SIZE, HORIZONTAL_ROTATION), SLASH_SIZE, FINAL_SLASH_DAMAGE_SHARE, true, Layer)
 	end)
 
 	local NextMarker = 1

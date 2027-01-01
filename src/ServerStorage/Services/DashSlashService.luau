@@ -22,7 +22,6 @@ local KnockbackService
 local AnimationService
 local WeaponService
 local LayerService
-local PartyService
 
 local DashSlashAnimation = ReplicatedStorage.Assets.Animations.Combat.DashSlash
 
@@ -111,14 +110,13 @@ local function CreateApproachForce(Root: BasePart, Velocity: Vector3): Attachmen
 end
 
 local function HasEnemyAhead(
-	Character: Model, Player: Player?, Frame: CFrame, EnemyParams: OverlapParams, WallParams: RaycastParams
+	Character: Model, Frame: CFrame, EnemyParams: OverlapParams, WallParams: RaycastParams
 ): boolean
 	local Box = Frame * CFrame.new(0, 0, -APPROACH_SIZE.Z / 2)
 	for _, Target in HitboxService:GetCharactersInBoxArea(Box, APPROACH_SIZE, EnemyParams, Character) do
 		local TargetRoot = Target.PrimaryPart
 		if not TargetRoot or Target == Character or Target.Parent == workspace.NPCs or Target:GetAttribute("Downed")
-			or not DamageService:CanDamage(Target, Character)
-			or PartyService:ArePartyMembers(Player, Players:GetPlayerFromCharacter(Target)) then
+			or not DamageService:CanDamage(Target, Character) then
 			continue
 		end
 
@@ -328,7 +326,7 @@ function DashSlashService:TryStart(
 			local Frame = CFrame.lookAlong(Root.Position, Direction)
 			if workspace:GetServerTimeNow() >= ApproachEndsAt or Root.Anchored
 				or HitboxService:LayerRaycast(Character, Root.Position, Direction * Config.WallStopDistance, WallParams)
-				or HasEnemyAhead(Character, Player, Frame, EnemyParams, WallParams) then
+				or HasEnemyAhead(Character, Frame, EnemyParams, WallParams) then
 				StopApproach()
 				Track:AdjustSpeed(1)
 				return
@@ -416,7 +414,6 @@ function DashSlashService.KnitInit()
 	AnimationService = Knit.GetService("AnimationService")
 	WeaponService = Knit.GetService("WeaponService")
 	LayerService = Knit.GetService("LayerService")
-	PartyService = Knit.GetService("PartyService")
 end
 
 return DashSlashService

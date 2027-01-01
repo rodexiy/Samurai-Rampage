@@ -475,6 +475,7 @@ function YagyuTrainingService:StartLesson(Player: Player, Teacher: Model, Lesson
 		local HealthScale = PlayerMaxHealth / Duel.ReferenceHealth
 		Fight.PlayerDamageScale = HealthScale * BaseDamage / math.max(BaseDamage, WeaponDamage * (1 + Strength))
 		AIService:AddAI(Fighter, "Yagyu", {
+			Posture = Config.Posture,
 			Lifes = { ["1"] = { Health = FighterMaxHealth } },
 			OutgoingDamageMultiplier = HealthScale,
 			Opponent = Character,

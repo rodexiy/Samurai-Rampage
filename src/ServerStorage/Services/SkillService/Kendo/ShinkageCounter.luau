@@ -22,7 +22,7 @@ local MaxCastDuration = 10
 local WindupDuration = 0.25
 local HitDelay = 0.2
 local MissRecovery = 0.5
-local BaseDamage = 25
+local BaseDamage = 20
 local TargetDistance = 4
 
 local Animations = ReplicatedStorage.Assets.Animations.Skills.Kendo.ShinkageCounter
@@ -186,7 +186,7 @@ local function GetTargetFrame(Character: Model, Root: BasePart, Target: Model, T
 end
 
 local function Strike(Character: Model, Target: Model)
-	local Damage = DamageService:CalculateDamage(Character, Target, BaseDamage, { "Weapon" })
+	local Damage = DamageService:CalculateWeaponSkillDamage(Character, Target, BaseDamage)
 	local Data = { By = "Weapon", NoStun = true, CounterSlash = true }
 	local Result = HitService:Hit(Target, Character, Damage, Data)
 	HitService:ResolveHitResult(Target, Character, Damage, Data, Result)

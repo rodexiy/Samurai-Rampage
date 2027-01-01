@@ -24,6 +24,8 @@ local GetModelMass = require(ReplicatedStorage.Shared.Utils.GetModelMass)
 local Validate = require(ReplicatedStorage.Shared.Validate)
 local Debounce = 25
 local Speed = 0.5
+local BaseDamage = 25
+local SlashDamageShares = { 0.12, 0.16, 0.20, 0.24, 0.28 }
 
 local Assets = ReplicatedStorage.Assets.VFX.Skills.Kendo.FloatingPassage
 type Cast = { Animation: AnimationTrack, UnlockAttack: () -> () }
@@ -104,7 +106,7 @@ function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
 	Weld.Part1 = VFX
 	Weld.Parent = VFX
 	ChangeColor(Attacker, VFX)
-	local Current = 1
+	local NextSlash = 1
 	VFX.Parent = workspace.VFX
 	Animation:GetMarkerReachedSignal("StartHitbox"):Connect(function(duration)
 		if Attacker:GetAttribute("PostureBreak") or Attacker:GetAttribute("Ragdoll") or Attacker:GetAttribute("Clashed") then
@@ -112,14 +114,21 @@ function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
 			return
 		end
 
-		if Current == 4 or Current == 5 then
+		local Slash = NextSlash
+		local DamageShare = SlashDamageShares[Slash]
+		if not DamageShare then
+			return
+		end
+		NextSlash += 1
+
+		if Slash >= 4 then
 			local BodyVelocity = Instance.new("BodyVelocity")
 			BodyVelocity.MaxForce = Vector3.new(0, 1, 0) * 5000 * GetModelMass(Attacker)
-			BodyVelocity.Velocity = Attacker:GetPivot().UpVector * (4.25 * Current)
+			BodyVelocity.Velocity = Attacker:GetPivot().UpVector * (4.25 * Slash)
 			BodyVelocity.P = 850
 			BodyVelocity.Parent = RootPart
 			Debris:AddItem(BodyVelocity, 0.15)
-			if Current == 5 then
+			if Slash == 5 then
 				local AlignPosition = Instance.new("AlignPosition")
 				AlignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
 				AlignPosition.ForceLimitMode = Enum.ForceLimitMode.PerAxis
@@ -132,15 +141,14 @@ function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
 				Debris:AddItem(AlignPosition, 0.3)
 			end
 		end
-		RenderService:EmitParticles(VFX["A" .. Current])
-		Current = Current + 1
+		RenderService:EmitParticles(VFX["A" .. Slash])
 		duration = duration + (duration - (duration * Speed))
 		DebounceService:AddDebounce(Attacker, "Attack", duration)
 		local Swing = SoundEffectService:CustomSwordWoosh(Attacker, "M1")
 		SoundEffectService:AddPitchEffect(Swing, 0.9, 1.1)
 		local HeavyDeflect = SkillTreeService:IsSkillUnlocked(Attacker, "Heavy Deflect")
 		local function Hitted(Character: Model)
-			local Damage = DamageService:CalculateDamage(Attacker, Character, 5 + Current, { "Weapon" })
+			local Damage = DamageService:CalculateWeaponSkillDamage(Attacker, Character, BaseDamage) * DamageShare
 			task.delay(LagCompensationService:GetCompensation(Character), function()
 				if Casts[Attacker] ~= Active then
 					return
@@ -149,7 +157,7 @@ function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
 					Character,
 					Attacker,
 					Damage,
-					{ By = "Weapon", HeavyDeflect = (Current == 6 and HeavyDeflect) }
+					{ By = "Weapon", HeavyDeflect = (Slash == 5 and HeavyDeflect) }
 				)
 			end)
 		end
@@ -157,7 +165,7 @@ function FloatingPassage.Release(Attacker: Model, Data: { any }, Active: Cast)
 		if not RootPart:IsDescendantOf(workspace) or Attacker:GetAttribute("Clashed") or not Animation.IsPlaying then
 			return
 		end
-		if Current == 5 or Current == 6 then
+		if Slash >= 4 then
 			HitboxService:CreatePartHitbox(Attacker, {
 				Size = Vector3.new(15, 5.5, 13.5),
 				CFrame = RootPart:GetPivot() * CFrame.new(0, -3, -7) * CFrame.Angles(math.rad(-35), 0, 0),

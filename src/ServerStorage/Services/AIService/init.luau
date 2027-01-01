@@ -10,6 +10,7 @@ local AIService = Knit.CreateService({
 
 local LayerService
 local MobService
+local PostureRecoveryService
 
 local function ConfigureRunning(Character: Model, Life: { CanRun: boolean?, RunSpeed: number?, Actions: { string }? }?)
 	local CanRun = false
@@ -64,7 +65,7 @@ function AIService:PrepareMob(Character: Model)
 	LookAttachment.CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(0, math.rad(90), 0)
 	LookAttachment.Parent = Character.PrimaryPart
 
-	local AlignOrientation = Instance.new("AlignOrientation", Character.PrimaryPart)
+	local AlignOrientation = Instance.new("AlignOrientation")
 	AlignOrientation.Enabled = false
 	AlignOrientation.Name = "LookPlayer"
 	AlignOrientation.ReactionTorqueEnabled = false
@@ -75,6 +76,7 @@ function AIService:PrepareMob(Character: Model)
 	AlignOrientation.Responsiveness = 200
 	AlignOrientation.MaxTorque = 20000
 	AlignOrientation.MaxAngularVelocity = 30
+	AlignOrientation.Parent = Character.PrimaryPart
 
 	AlignOrientation:GetPropertyChangedSignal("Enabled"):Connect(function()
 		MobService:SetNetworkOwner(Character)
@@ -90,31 +92,31 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string | 
 		return
 	end
 
-	local Runner = script.Runners:FindFirstChild(AIRunner, true)
+	local RunnerTemplate = script.Runners:FindFirstChild(AIRunner, true) :: ModuleScript?
 
-	local Config
+	local ConfigSource
 	if typeof(AIConfig) == "string" then
-		Config = script.Configs:FindFirstChild(AIConfig, true)
+		ConfigSource = script.Configs:FindFirstChild(AIConfig, true) :: ModuleScript?
 	elseif typeof(AIConfig) == "table" then
-		Config = AIConfig
+		ConfigSource = AIConfig
 	end
 
-	if not Runner or not Config then
+	if not RunnerTemplate or not ConfigSource then
 		return
 	end
 
 	AIService:PrepareMob(Character)
 	Knit.GetService("WaterService"):TrackNPC(Character)
 
-	local Runner = Runner:Clone()
+	local Runner = RunnerTemplate:Clone()
 	Runner.Name = "Runner"
 	Runner.Parent = Character
 
-	local Health = Character:FindFirstChild("Health")
+	local Health = Character:FindFirstChild("Health") :: Script?
 	if Health then
 		Health.Enabled = true
 	end
-	local Config = if typeof(AIConfig) == "string" then require(Config) else Config
+	local Config = if typeof(ConfigSource) == "Instance" then require(ConfigSource) else ConfigSource
 
 	local OutgoingDamageMultiplier = Config.OutgoingDamageMultiplier
 	if typeof(OutgoingDamageMultiplier) == "number" and OutgoingDamageMultiplier >= 0
@@ -123,7 +125,7 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string | 
 	end
 
 	local TotalLifes = 0
-	for _, Life in Config.Lifes do
+	for _ in Config.Lifes do
 		TotalLifes += 1
 	end
 
@@ -131,20 +133,20 @@ function AIService:AddAI(Character: Model, AIRunner: string, AIConfig: string | 
 		Character:SetAttribute("Job", Job)
 	end
 
-	Character:SetAttribute("MaxHealth", Config.Lifes[tostring(TotalLifes)].Health or 100)
-	Character:SetAttribute("Health", Character:GetAttribute("MaxHealth"))
-	Character:SetAttribute("TotalLifes", TotalLifes)
-	Character:SetAttribute("Lifes", TotalLifes)
-	ConfigureRunning(Character, Config.Lifes[tostring(TotalLifes)])
-
-	Character:GetAttributeChangedSignal("Lifes"):Connect(function()
+	local function ConfigureLife()
 		local LifeData = Config.Lifes[tostring(Character:GetAttribute("Lifes"))]
 		ConfigureRunning(Character, LifeData)
 		if LifeData then
+			PostureRecoveryService:ConfigureNPC(Character, Config.Posture, LifeData.Posture)
 			Character:SetAttribute("MaxHealth", LifeData.Health or 100)
 			Character:SetAttribute("Health", Character:GetAttribute("MaxHealth"))
 		end
-	end)
+	end
+
+	Character:SetAttribute("TotalLifes", TotalLifes)
+	Character:SetAttribute("Lifes", TotalLifes)
+	ConfigureLife()
+	Character:GetAttributeChangedSignal("Lifes"):Connect(ConfigureLife)
 
 	task.spawn(function()
 		require(Runner).Start(Config)
@@ -172,6 +174,7 @@ end
 function AIService.KnitInit()
 	LayerService = Knit.GetService("LayerService")
 	MobService = Knit.GetService("MobService")
+	PostureRecoveryService = Knit.GetService("PostureRecoveryService")
 end
 
 function AIService.KnitStart()

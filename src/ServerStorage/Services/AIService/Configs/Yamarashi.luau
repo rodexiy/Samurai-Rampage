@@ -5,6 +5,12 @@ return {
 	Lifes = {
 		["2"] = {
 			Health = 1000,
+			Posture = {
+				Max = 200,
+				Recovery = 0.08,
+				BlockRecovery = 0.12,
+				RecoveryDelay = 4,
+			},
 			AttackDistance = 6,
 			TargetOffset = 3,
 			CanRun = true,
@@ -31,6 +37,12 @@ return {
 
 		["1"] = {
 			Health = 750,
+			Posture = {
+				Max = 250,
+				Recovery = 0.10,
+				BlockRecovery = 0.15,
+				RecoveryDelay = 3,
+			},
 			AttackDistance = 6,
 			TargetOffset = 3,
 			CanRun = true,

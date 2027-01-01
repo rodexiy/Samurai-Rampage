@@ -3,7 +3,6 @@ local UpSlash = {}
 local Knit = require(game.ReplicatedStorage.Packages.Knit)
 
 local DebounceService = Knit.GetService("DebounceService")
-local Players = game:GetService("Players")
 local StaminaService = Knit.GetService("StaminaService")
 local SkillService = Knit.GetService("SkillService")
 local AnimationService = Knit.GetService("AnimationService")
@@ -77,7 +76,7 @@ function UpSlash.Release(Attacker: Model, Data: { any })
 			CFrame = Attacker:GetPivot() * CFrame.new(0, 0, -4) * CFrame.Angles(0, 0, math.rad(-45)),
 			Layer = Data.Layer,
 		}, function(Character: Model)
-			local Damage = DamageService:CalculateDamage(Attacker, Character, 10, { "Weapon" })
+			local Damage = DamageService:CalculateWeaponSkillDamage(Attacker, Character, 8)
 			task.delay((Character:GetAttribute("Ping") or 0), function()
 				local Context =
 					HitService:NormalHit(Character, Attacker, Damage, { By = "Weapon", BlockBreak = DoesBlockBreak })

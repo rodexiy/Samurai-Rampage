@@ -245,6 +245,9 @@ return function(Sources: { [string]: string }): string
 		local DebounceCounts = {}
 		Services.DebounceService = {
 			RemoveCharacterDebounces = function() end,
+			RemoveDebounce = function(_: any, Model: any, Name: string)
+				Model:SetAttribute(Name, false)
+			end,
 			AddDebounce = function(_: any, Model: any, Name: string, Duration: number)
 				local Counts = DebounceCounts[Model] or {}
 				DebounceCounts[Model] = Counts
@@ -363,6 +366,7 @@ return function(Sources: { [string]: string }): string
 		}
 		local Env = setmetatable({
 			game = {
+				ReplicatedStorage = Replicated,
 				GetService = function(_: any, Name: string): any
 					return RobloxServices[Name]
 				end,
@@ -505,6 +509,10 @@ return function(Sources: { [string]: string }): string
 			Services.TalentService.Has = function(): boolean
 				return false
 			end
+			Services.TalentService.GetPostureBreakDuration = function(): number
+				return 2
+			end
+			Services.TalentService.OnGuardBreak = function() end
 			Posture.Deflected = function(): string
 				return "Deflect"
 			end
@@ -833,13 +841,15 @@ return function(Sources: { [string]: string }): string
 	Allies.Hit:MeleeHit(Allies.Boss, Allies.Character, 10, { By = "Weapon", TalentPosture = 90 })
 	Allies.Hit:MeleeHit(Allies.Character, Allies.Boss, 10, { By = "Weapon", TalentPosture = 90 })
 	Allies:Advance(0.06)
-	Check(#Allies.MeleeAnimations == 0, "Party allies cannot start a mutual Heavy Parry")
+	Check(#Allies.MeleeAnimations == 2, "Simultaneous swings between party members clash")
+	Check(Allies.Boss:GetAttribute("Health") == 100 and Allies.Character:GetAttribute("Health") == 100,
+		"A clash prevents both hits between party members")
 	Allies.Posture:DealPostureDamage(Allies.Character, 10, true, Allies.Boss)
-	Allies.Posture:PostureBreak(Allies.Boss, Allies.Character)
-	Check(Allies.Boss:GetAttribute("Posture") == 30 and Allies.Character:GetAttribute("Posture") == 15,
-		"Talent hits, deflects and forced guard breaks preserve allied posture in both directions")
-	Check(not Allies.Boss:GetAttribute("PostureBreak") and not Allies.Character:GetAttribute("PostureBreak"),
-		"Party allies cannot break each other's guard")
+	Check(Allies.Character:GetAttribute("Posture") == 25, "Party members deal posture damage")
+	Allies.Character:SetAttribute("ComboCounter", 3)
+	Allies.Posture:DealPostureDamage(Allies.Boss, 70, false, Allies.Character)
+	Check(Allies.Boss:GetAttribute("PostureBreak") and Allies.Boss:GetAttribute("Posture") == 0,
+		"Party members can break each other's guard")
 
 	local Enemies = Fixture()
 	Enemies:EnableMeleeClashes("Enemy")

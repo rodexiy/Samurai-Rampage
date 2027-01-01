@@ -25,7 +25,7 @@ local Progression = {
 		MaxXPPerStat = 120, -- Up to two minutes of reference training per reward and stat.
 	},
 	Bonuses = {
-		Strength = { WeaponDamage = 2 },
+		Strength = { WeaponDamage = 2, WeaponSkillDamage = 1 },
 		Resistance = { Stamina = 8, Posture = 5, WeaponResistance = 1 },
 		Vitality = { Health = 10 },
 		Agility = { RunMultiplier = 0.02, WalkSpeed = 0.3 },

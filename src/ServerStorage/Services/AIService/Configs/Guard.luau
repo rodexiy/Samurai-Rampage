@@ -6,6 +6,7 @@ return {
 	},
 	Lifes = {
 		["1"] = {
+			Posture = { Max = 120, Recovery = 0.05, RecoveryDelay = 4 },
 			AttackDistance = 6,
 			-- The watch steps up fast when a fight drags on (PressureConfigs).
 			Pressure = "Guard",

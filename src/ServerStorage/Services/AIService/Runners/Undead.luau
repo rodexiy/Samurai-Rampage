@@ -160,11 +160,6 @@ function Undead.Start(_Config: { Lifes: { [string]: any } })
 		Configure()
 	end)
 
-	Character:SetAttribute("MaxPosture", 30)
-	Character:GetAttributeChangedSignal("MaxPosture"):Connect(function()
-		Character:SetAttribute("MaxPosture", 30)
-	end)
-
 	Configure()
 
 	Character:SetAttribute("WeaponEquipped", true)

@@ -9,7 +9,6 @@ local DamageService = Knit.CreateService({
 
 local DamageApplied: BindableEvent?
 
-local PartyService
 local EquipmentService
 local ItemService
 local ValuesService
@@ -89,7 +88,8 @@ function DamageService:CalculateDamage(
 	Enemy: Model?,
 	BaseDamage: number,
 	Multipliers: { string },
-	WeaponSide: string?
+	WeaponSide: string?,
+	WeaponDamagePerStrengthLevel: number?
 ): number
 	local TotalStrength = 0
 	local TotalResistance = 0
@@ -104,7 +104,8 @@ function DamageService:CalculateDamage(
 			local StanceData = StanceService:GetStance(Attacker:GetAttribute("Stance")) or {}
 			local SwordBaseDamage = StanceData.BaseDamage or 0
 			SwordBaseDamage += ValuesService:GetWeaponAdditionalStat(Attacker, WeaponSide, "AdditionalDamage")
-			SwordBaseDamage += StatService:GetLevel(Attacker, "Strength") * Progression.Bonuses.Strength.WeaponDamage
+			local DamagePerLevel = WeaponDamagePerStrengthLevel or Progression.Bonuses.Strength.WeaponDamage
+			SwordBaseDamage += StatService:GetLevel(Attacker, "Strength") * DamagePerLevel
 
 			BaseDamage += SwordBaseDamage
 		end
@@ -131,6 +132,10 @@ function DamageService:CalculateDamage(
 	end
 
 	return FinalDamage
+end
+
+function DamageService:CalculateWeaponSkillDamage(Attacker: Model, Enemy: Model, BaseDamage: number): number
+	return self:CalculateDamage(Attacker, Enemy, BaseDamage, { "Weapon" }, nil, Progression.Bonuses.Strength.WeaponSkillDamage)
 end
 
 function DamageService:IncrementDamage(Character: Model, Damage: number, Attacker: Model?)
@@ -184,16 +189,6 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		Amount *= RaceTraitService:GetOutgoingDamageMultiplier(Attacker, Character)
 	end
 
-	local AttackerPlayer = Attacker and Players:GetPlayerFromCharacter(Attacker)
-	local AttackerParty = PartyService:GetPlayerParty(AttackerPlayer)
-
-	if AttackerParty then
-		local CharacterPlayer = Players:GetPlayerFromCharacter(Character)
-		if table.find(AttackerParty.Members, CharacterPlayer) then
-			return
-		end
-	end
-
 	if IntroCutsceneService:TryInterceptHit(Character, Amount, Attacker) then
 		return
 	end
@@ -212,6 +207,7 @@ function DamageService:DealDamage(Character: Model, Amount: number, Attacker: Mo
 		Amount = math.max(0, PreviousHealth - NextHealth)
 	end
 	if Character:GetAttribute("RoninCanSurrender") then
+		local AttackerPlayer = Attacker and Players:GetPlayerFromCharacter(Attacker)
 		local SurrenderHealth = Knit.GetService("RoninService"):TrySurrender(Character, AttackerPlayer, NextHealth)
 		if SurrenderHealth then
 			NextHealth = math.min(PreviousHealth, SurrenderHealth)
@@ -277,7 +273,6 @@ end
 function DamageService.KnitInit()
 	RaceTraitService = Knit.GetService("RaceTraitService")
 	ExecutionService = Knit.GetService("ExecutionService")
-	PartyService = Knit.GetService("PartyService")
 	EquipmentService = Knit.GetService("EquipmentService")
 	ItemService = Knit.GetService("ItemService")
 	ValuesService = Knit.GetService("ValuesService")

@@ -20,6 +20,8 @@ local BlockSequences: { [Model]: number } = setmetatable({}, { __mode = "k" })
 local PendingBlocks: { [Model]: RBXScriptConnection } = setmetatable({}, { __mode = "k" })
 local BlockObservers: { [Model]: RBXScriptConnection } = setmetatable({}, { __mode = "k" })
 local ParryRefreshAvailable: { [Model]: boolean } = setmetatable({}, { __mode = "k" })
+local DoubleParries: { [Model]: { FirstAttackerId: number, ExpiresAt: number } } = setmetatable({}, { __mode = "k" }) :: any
+local DOUBLE_PARRY_WINDOW = 0.15
 
 local DebounceService
 local AnimationService
@@ -29,7 +31,6 @@ local StaminaService
 local SkillTreeService
 local QuestService
 local TalentService
-local PartyService
 local DashSlashService
 local HitboxService
 local LayerService
@@ -89,10 +90,6 @@ local function LockHeavyDeflectRotation(Character: Model, RootPart: BasePart, Tr
 		table.insert(Connections, Track.Destroying:Once(FinishAnimation))
 	end
 	UpdateLock()
-end
-
-local function ArePartyMembers(Character: Model, Attacker: Model): boolean
-	return PartyService:ArePartyMembers(Players:GetPlayerFromCharacter(Attacker), Players:GetPlayerFromCharacter(Character))
 end
 
 local function FinishHeavyRecoil(Character: Model, RootPart: BasePart, Recoil: HeavyRecoil)
@@ -308,18 +305,38 @@ function PostureService:TryDuelClash(First: Model, Second: Model): boolean
 	return true
 end
 
-function PostureService:Deflected(Character: Model, Attacker: Model, Damage: number, Data: { any })
-	local HadParryWindow = Character:GetAttribute("DeflectTime") == true
-	if Data.ExtendDeflectTime and Character:GetAttribute("Blocking") then
-		DebounceService:AddDebounce(Character, "DeflectTime", Data.ExtendDuration or 0.125)
+function PostureService:CanDoubleParry(Character: Model, Attacker: Model): boolean
+	local Window = DoubleParries[Character]
+	if not Window or os.clock() >= Window.ExpiresAt or Character:GetAttribute("Rolling")
+		or Character:GetAttribute("Downed") or Character:GetAttribute("Ragdoll") or Character:GetAttribute("PostureBreak") then
+		return false
 	end
 
+	local Player = Players:GetPlayerFromCharacter(Attacker)
+	return Player ~= nil and Character ~= Attacker and Player.UserId ~= Window.FirstAttackerId
+end
+
+function PostureService:Deflected(Character: Model, Attacker: Model, Damage: number, Data: { any }, DoubleParry: boolean?)
 	if Character:GetAttribute("ForceField") then
 		return
 	end
 
-	if HadParryWindow and Players:GetPlayerFromCharacter(Character) then
+	local HadParryWindow = Character:GetAttribute("DeflectTime") == true
+	if DoubleParry then
+		-- Leave the spent window in place until the next manual parry, even during a barrage.
+		DoubleParries[Character].ExpiresAt = 0
+	elseif Data.ExtendDeflectTime and Character:GetAttribute("Blocking") then
+		DebounceService:AddDebounce(Character, "DeflectTime", Data.ExtendDuration or 0.125)
+	end
+
+	if HadParryWindow and not DoubleParry and Players:GetPlayerFromCharacter(Character) then
 		ParryRefreshAvailable[Character] = true
+		if not DoubleParries[Character] and not Data.Ranged and Damage > 0 and Character ~= Attacker then
+			local Player = Players:GetPlayerFromCharacter(Attacker)
+			if Player then
+				DoubleParries[Character] = { FirstAttackerId = Player.UserId, ExpiresAt = os.clock() + DOUBLE_PARRY_WINDOW }
+			end
+		end
 	end
 
 	local IsCounter = false
@@ -379,8 +396,10 @@ function PostureService:Deflected(Character: Model, Attacker: Model, Damage: num
 		end
 	end
 
-	local DeflectedPostureDamage = if Character:GetAttribute("IsAI") then Damage else Damage / 2
-	PostureService:DealPostureDamage(Character, DeflectedPostureDamage, true, Attacker)
+	if not DoubleParry then
+		local DeflectedPostureDamage = if Character:GetAttribute("IsAI") then Damage else Damage / 2
+		PostureService:DealPostureDamage(Character, DeflectedPostureDamage, true, Attacker)
+	end
 
 	RenderService:RenderNearby("Combat", "Deflect", {
 		Character = Character,
@@ -453,7 +472,7 @@ function PostureService:Dodged(Character: Model, _Attacker: Model)
 end
 
 function PostureService:PostureBreak(Character: Model, Attacker: Model)
-	if Character:GetAttribute("PostureBreak") or ArePartyMembers(Character, Attacker) then
+	if Character:GetAttribute("PostureBreak") then
 		return
 	end
 
@@ -461,6 +480,7 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 	DebounceService:RemoveDebounce(Attacker, "ComboDebounce")
 
 	ParryRefreshAvailable[Character] = nil
+	DoubleParries[Character] = nil
 	DebounceService:RemoveDebounce(Character, "BlockDebounce")
 
 	DebounceService:AddDebounce(Character, "PostureBreak", TalentService:GetPostureBreakDuration(Character))
@@ -477,7 +497,7 @@ function PostureService:PostureBreak(Character: Model, Attacker: Model)
 end
 
 function PostureService:DealPostureDamage(Character: Model, Damage: number, ByDeflect: boolean, Attacker: Model)
-	if Character:GetAttribute("Downed") or Character:GetAttribute("IntroWakeUp") or ArePartyMembers(Character, Attacker) then
+	if Character:GetAttribute("Downed") or Character:GetAttribute("IntroWakeUp") then
 		return
 	end
 	Character:SetAttribute(
@@ -499,6 +519,7 @@ end
 
 -- A parry can expire without leaving a standing guard.
 function PostureService:OpenParryWindow(Character: Model)
+	DoubleParries[Character] = nil
 	DebounceService:AddDebounce(Character, "DeflectTime", 0.175)
 end
 
@@ -640,7 +661,6 @@ function PostureService.KnitInit()
 	SkillTreeService = Knit.GetService("SkillTreeService")
 	QuestService = Knit.GetService("QuestService")
 	TalentService = Knit.GetService("TalentService")
-	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	HitboxService = Knit.GetService("HitboxService")
 	LayerService = Knit.GetService("LayerService")

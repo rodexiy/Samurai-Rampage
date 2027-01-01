@@ -23,7 +23,6 @@ local IntroCutsceneService
 local IntroCombatTutorialService
 local HorseService
 local LagCompensationService
-local PartyService
 local DashSlashService
 local LayerService
 local CombatTurnService
@@ -31,6 +30,17 @@ local RaceTraitService
 
 local CLASH_WINDOW = 0.05
 local SHOCK_EFFECT_SECONDS = 0.6
+local ESCAPE_ROLL_DELAY = 0.25
+
+type PlayerStun = {
+	FirstAttackerId: number,
+	ReadyAt: number,
+	EndsAt: number,
+	MultipleAttackers: boolean,
+	Release: () -> (),
+}
+
+local PlayerStuns: { [Model]: PlayerStun } = setmetatable({}, { __mode = "k" }) :: any
 
 type PendingMeleeHit = {
 	ContactTime: number,
@@ -70,11 +80,59 @@ local function CanClash(Character: Model): boolean
 		and Character:GetAttribute("IntroHealthFloor") == nil
 end
 
-local function AreEnemies(Character: Model, Attacker: Model): boolean
-	local Defender = Players:GetPlayerFromCharacter(Character)
-	local AttackingPlayer = Players:GetPlayerFromCharacter(Attacker)
-	local Party = Defender and AttackingPlayer and PartyService:GetPlayerParty(AttackingPlayer)
-	return not Party or table.find(Party.Members, Defender) == nil
+-- Keep one cancellable player stun for the entire uninterrupted sequence.
+-- NPC stuns and other movement locks have their own debounce entries.
+local function TrackPlayerStun(Character: Model, Attacker: Model, Duration: number, Release: () -> ())
+	local Player = Players:GetPlayerFromCharacter(Attacker)
+	if not Player or Character == Attacker or not Players:GetPlayerFromCharacter(Character) then
+		return
+	end
+
+	local Now = os.clock()
+	local Stun = PlayerStuns[Character]
+	if Stun and Now < Stun.EndsAt then
+		if Player.UserId ~= Stun.FirstAttackerId then
+			Stun.MultipleAttackers = true
+		end
+
+		-- The new debounce is already active. Retain the longer of the two.
+		if Stun.EndsAt >= Now + Duration then
+			Release()
+			return
+		end
+
+		Stun.Release()
+		Stun.EndsAt = Now + Duration
+		Stun.Release = Release
+	else
+		Stun = {
+			FirstAttackerId = Player.UserId,
+			ReadyAt = Now + ESCAPE_ROLL_DELAY,
+			EndsAt = Now + Duration,
+			MultipleAttackers = false,
+			Release = Release,
+		}
+		PlayerStuns[Character] = Stun
+	end
+
+	task.delay(Duration, function()
+		if PlayerStuns[Character] == Stun and Stun.Release == Release then
+			PlayerStuns[Character] = nil
+		end
+	end)
+end
+
+function HitService:TryEscapeRoll(Character: Model): boolean
+	local Stun = PlayerStuns[Character]
+	local Now = os.clock()
+	if not Stun or not Stun.MultipleAttackers or Now < Stun.ReadyAt or Now >= Stun.EndsAt
+		or not Character:GetAttribute("BeenHitted") then
+		return false
+	end
+
+	PlayerStuns[Character] = nil
+	Stun.Release()
+	return true
 end
 
 function HitService:IsInFront(Attacker: Model, Character: Model)
@@ -99,6 +157,10 @@ local function CanShellStop(Data: { By: string?, Ranged: boolean? }): boolean
 	return Data.By == "Weapon" or Data.Ranged == true
 end
 
+local function IsDoubleParry(Character: Model, Attacker: Model): boolean
+	return PostureService:CanDoubleParry(Character, Attacker) and HitService:IsInFront(Attacker, Character)
+end
+
 local function CanLandMeleeHit(Character: Model, Attacker: Model): boolean
 	if not CanClash(Character) or not DamageService:CanDamage(Character, Attacker) or Character:GetAttribute("RollIFrame")
 		or HitService:IsShieldedFrom(Attacker, Character) then
@@ -106,7 +168,7 @@ local function CanLandMeleeHit(Character: Model, Attacker: Model): boolean
 	end
 
 	local Guarding = Character:GetAttribute("DeflectTime") or Character:GetAttribute("Blocking")
-	return not Guarding or not HitService:IsGuardedFrom(Attacker, Character)
+	return not (Guarding and HitService:IsGuardedFrom(Attacker, Character)) and not IsDoubleParry(Character, Attacker)
 end
 
 function HitService:ResolveHitResult(Character: Model, Attacker: Model, Damage: number, Data: { any }, Result: string?)
@@ -155,8 +217,7 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 	end
 
 	local Counter = Counters[Character]
-	if Counter and Character ~= Attacker and Damage > 0 and not Data.NoCombat
-		and AreEnemies(Character, Attacker) and Counter(Attacker) then
+	if Counter and Character ~= Attacker and Damage > 0 and not Data.NoCombat and Counter(Attacker) then
 		InCombatService:SetInCombat(Character, true, Attacker)
 		return "Countered"
 	end
@@ -176,12 +237,17 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 		BuffService:AddBuff(Character, "Electrified", "Electrified", 0, SHOCK_EFFECT_SECONDS, "int")
 	end
 
+	local ReleaseStun: (() -> ())?
+	local StunSeconds = 0
 	if not Data.NoStun then
 		SkillService:TryCancelSkillData(Character)
 		-- Villagers (HitStunSeconds) stagger briefly and run; fighters reel for a full second.
 		if CombatTurnService:CanStun(Character, Attacker) then
-			local StunSeconds = (Character:GetAttribute("HitStunSeconds") or 1) + (ShockStun or 0)
-			DebounceService:AddDebounce(Character, "BeenHitted", StunSeconds)
+			if not Character:GetAttribute("BeenHitted") then
+				PlayerStuns[Character] = nil
+			end
+			StunSeconds = (Character:GetAttribute("HitStunSeconds") or 1) + (ShockStun or 0)
+			ReleaseStun = DebounceService:AddDebounce(Character, "BeenHitted", StunSeconds)
 		end
 		Character:SetAttribute("Blocking", false)
 		AnimationService:StopAnimationFind(Character, "Block")
@@ -228,7 +294,13 @@ function HitService:Hit(Character: Model, Attacker: Model, Damage: number, Data:
 		WeaponService:TryFling(Character, Attacker)
 	end
 
+	local PreviousHealth = Character:GetAttribute("Health")
 	DamageService:DealDamage(Character, Damage, Attacker)
+	if ReleaseStun and PreviousHealth and Character:GetAttribute("Health") < PreviousHealth
+		and not Data.NoCombat and not Character:GetAttribute("Downed") and not Character:GetAttribute("Died") then
+		TrackPlayerStun(Character, Attacker, StunSeconds, ReleaseStun)
+	end
+
 	if Character:GetAttribute("RoninYielding") then
 		return "Hit"
 	end
@@ -262,14 +334,15 @@ function HitService:NormalHit(Character: Model, Attacker: Model, Damage: number,
 		return self:ResolveHitResult(Character, Attacker, Damage, Data, PostureService:Dodged(Character, Attacker))
 	end
 
+	local DoubleParry = not Data.Ranged and Damage > 0 and IsDoubleParry(Character, Attacker)
 	local CanDeflect = Character:GetAttribute("DeflectTime")
 		or (Data.IsFirearm == true and PostureService:CanAutoParryShot(Character))
 	local IsBlocked = Character:GetAttribute("Blocking") and HitService:IsGuardedFrom(Attacker, Character)
 	local IsShielded = CanShellStop(Data) and not Character:GetAttribute("RollIFrame")
 		and HitService:IsShieldedFrom(Attacker, Character)
 	local Result
-	if CanDeflect and HitService:IsGuardedFrom(Attacker, Character) then
-		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
+	if DoubleParry or (CanDeflect and HitService:IsGuardedFrom(Attacker, Character)) then
+		Result = PostureService:Deflected(Character, Attacker, Damage, Data, DoubleParry)
 	elseif IsBlocked then
 		Result = PostureService:Blocked(Character, Attacker, Damage, Data)
 	elseif IsShielded then
@@ -330,7 +403,7 @@ function HitService:MeleeHit(
 	local ReverseTargets = PendingMeleeHits[Character]
 	local ReverseHit = ReverseTargets and ReverseTargets[Attacker]
 	if ReverseHit and ContactTime - ReverseHit.ContactTime < CLASH_WINDOW
-		and CanLandMeleeHit(Attacker, Character) and AreEnemies(Character, Attacker) then
+		and CanLandMeleeHit(Attacker, Character) then
 		ReverseHit.Clashed = true
 		UnregisterMeleeHit(Attacker, Character, ReverseHit)
 		PostureService:Clash(Character, Attacker)
@@ -393,8 +466,9 @@ function HitService:DeflectOnly(Character: Model, Attacker: Model, Damage: numbe
 	end
 
 	local Result
-	if Character:GetAttribute("DeflectTime") and HitService:IsGuardedFrom(Attacker, Character) then
-		Result = PostureService:Deflected(Character, Attacker, Damage, Data)
+	local DoubleParry = not Data.Ranged and Damage > 0 and IsDoubleParry(Character, Attacker)
+	if DoubleParry or (Character:GetAttribute("DeflectTime") and HitService:IsGuardedFrom(Attacker, Character)) then
+		Result = PostureService:Deflected(Character, Attacker, Damage, Data, DoubleParry)
 	else
 		Result = HitService:Hit(Character, Attacker, Damage, Data)
 	end
@@ -418,7 +492,6 @@ function HitService.KnitInit()
 	IntroCombatTutorialService = Knit.GetService("IntroCombatTutorialService")
 	HorseService = Knit.GetService("HorseService")
 	LagCompensationService = Knit.GetService("LagCompensationService")
-	PartyService = Knit.GetService("PartyService")
 	DashSlashService = Knit.GetService("DashSlashService")
 	LayerService = Knit.GetService("LayerService")
 	CombatTurnService = Knit.GetService("CombatTurnService")

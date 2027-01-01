@@ -2,6 +2,7 @@ return {
 	Lifes = {
 		["1"] = {
 			Health = 120,
+			Posture = { Max = 150, Recovery = 0.07, RecoveryDelay = 3.5 },
 			AttackDistance = 6,
 			TargetOffset = 3,
 			CanRun = true,

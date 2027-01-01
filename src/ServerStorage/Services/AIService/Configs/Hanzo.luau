@@ -1,4 +1,6 @@
 return {
+	-- Each life inherits these settings and can override individual fields.
+	Posture = { Max = 150, Recovery = 0.06, BlockRecovery = 0.09, RecoveryDelay = 4 },
 	Lifes = {
 		["2"] = {
 			Health = 150,
@@ -31,6 +33,7 @@ return {
 
 		["1"] = {
 			Health = 150,
+			Posture = { Recovery = 0.08, BlockRecovery = 0.11, RecoveryDelay = 3.5 },
 			AttackDistance = 6,
 			TargetOffset = 3,
 			CanRun = true,

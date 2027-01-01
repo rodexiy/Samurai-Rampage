@@ -220,7 +220,8 @@ end
 
 function StatService:RecordDamage(Character: Model, Attacker: Model?, Damage: number)
 	local Player = Players:GetPlayerFromCharacter(Character)
-	if Player and Attacker and Attacker ~= Character and Damage > 0 then
+	if Player and Attacker and Attacker ~= Character and Damage > 0
+		and not PartyService:ArePartyMembers(Players:GetPlayerFromCharacter(Attacker), Player) then
 		self:GiveXP(Player, "Vitality", Damage * Progression.Training.DamageTaken)
 	end
 end

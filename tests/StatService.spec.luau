@@ -381,6 +381,7 @@ return function(Sources: { [string]: string }): string
 		Stats:RecordHit(Defender, Attacker, Result, { By = "Weapon" }, 10)
 	end
 	Damage:DealDamage(Defender, 20, Attacker)
+	Check(Defender:GetAttribute("Health") == 80 and #TalentDamage == 1, "Party damage reduces health and triggers recovery")
 	Check(Training.Resistance.XP == 0 and Training.Dexterity.XP == 0 and Training.Agility.XP == 0,
 		"Defending against a party member grants no attribute XP")
 	Check(Profiles[AttackingPlayer].Stats.Strength.XP == 0 and Training.Vitality.XP == 0,
@@ -394,13 +395,13 @@ return function(Sources: { [string]: string }): string
 	Check(Training.Resistance.XP == Config.Training.Block and Training.Dexterity.XP == Config.Training.Parry and Training.Agility.XP == Config.Training.Dodge, "Defensive actions train their own attributes")
 	Check(Profiles[AttackingPlayer].Stats.Strength.XP == Config.Training.MeleeHit, "Landed melee attacks train strength")
 	Damage:DealDamage(Defender, 20, Attacker)
-	Check(Defender:GetAttribute("Health") == 80 and Training.Vitality.XP == 20 * Config.Training.DamageTaken, "Actual combat damage trains vitality")
-	Check(#TalentDamage == 1 and TalentDamage[1][1] == Defender and TalentDamage[1][2] == Attacker and TalentDamage[1][3] == 20,
+	Check(Defender:GetAttribute("Health") == 60 and Training.Vitality.XP == 20 * Config.Training.DamageTaken, "Actual combat damage trains vitality")
+	Check(#TalentDamage == 2 and TalentDamage[2][1] == Defender and TalentDamage[2][2] == Attacker and TalentDamage[2][3] == 20,
 		"Actual health loss notifies combat recovery on the server")
 	Defender:SetAttribute("ForceField", true)
 	Damage:DealDamage(Defender, 20, Attacker)
 	Check(Training.Vitality.XP == 20 * Config.Training.DamageTaken, "Protected damage grants no vitality XP")
-	Check(#TalentDamage == 1, "Protected damage cannot start or cancel talent recovery")
+	Check(#TalentDamage == 2, "Protected damage cannot start or cancel talent recovery")
 	Defender:SetAttribute("ForceField", false)
 	Stats:SampleTraining(1)
 	Defender:SetAttribute("Running", true)
